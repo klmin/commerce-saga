@@ -251,7 +251,7 @@ services:
 
   # 앞단 프록시: 설계 문서 7-1 표대로 화면·Gateway·SAS 로 나눈다. CADDY_MODE 로 Caddyfile 을 고른다 (caddy/Caddyfile.host·path)
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.11-alpine
     restart: unless-stopped
     depends_on:
       gateway: { condition: service_healthy }
