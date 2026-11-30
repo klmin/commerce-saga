@@ -60,26 +60,7 @@
 
 ## 2. 현재 아키텍처
 
-```mermaid
-flowchart LR
-    client([client]) -- "POST /orders (X-User-Id)" --> order
-
-    subgraph order-service [order-service · Saga 오케스트레이터]
-        order[Order API] --> odb[(order_db\norders · order_sagas · outbox\nprocessed_message)]
-    end
-
-    order -- "*.command" --> kafka{{Kafka\n(KRaft)}}
-    kafka -- "*.reply" --> order
-    kafka --> inventory[inventory-service\ninventory_db]
-    kafka --> point[point-service\npoint_db]
-    kafka --> payment[payment-service\npayment_db · 가짜 PG]
-    inventory & point & payment -- "*.reply" --> kafka
-    order -- "order.events" --> kafka
-    kafka -. 코레오그래피 .-> notification[notification-service]
-    kafka -. 판매 확정 .-> inventory
-    kafka -. "처리 불가 → *.DLT" .-> dlt[(DLT 토픽)]
-    dlt -. "scripts/dlt.sh replay" .-> kafka
-```
+그림·서비스 표·토픽·시퀀스는 [architecture.md](architecture.md). 요점만:
 
 - 서비스마다 자기 DB·계정 (Postgres 하나에 DB 분리). 서비스 간 상태 변경은 Kafka 메시지만. 동기 HTTP 는 주문 생성 때 order → product 가격 조회 하나(ADR 0016, Saga 와 무관)
 - Saga: `RESERVING_STOCK → USING_POINT → PAYING → COMPLETED`, 실패 시 `REFUNDING_POINT → RELEASING_STOCK → CANCELLED` (ADR 0003). 응답이 없으면 단계 타임아웃으로 재전송하다 포기 후 역순 보상, 결제는 `CANCELLING_PAYMENT`(`CancelPayment`)부터 (ADR 0007)
