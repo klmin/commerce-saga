@@ -24,6 +24,7 @@
 | 후속 7 | 관리자 재고 조정(입고·차감·이력) | |
 | 후속 8 | 주문 취소(진행 중이면 다음 응답에서 보상, 완료 후면 결제 환불 → 포인트 환불 → 재고 반환) | `v0.9-order-cancel` |
 | 후속 9 | 상품 카탈로그(카테고리·대표 이미지 RustFS·상품 상세)와 화면 개편 | `v0.10-catalog` |
+| 후속 10 | 단계 타임아웃 재전송·결제 보정도 주문의 trace 에 잇기 | |
 
 ## 화면
 
@@ -176,7 +177,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 8 | [알림 서비스 다운 → 주문은 정상 완료, 복구 후 밀린 이벤트 처리](docs/scenarios/08-notification-down.md) | 통과 (CI `e2e`) |
 | 9 | [인증: JWT 로 남의 주문 404·Gateway·서비스 이중 검증·rate limit](docs/scenarios/09-auth-refresh-reuse.md) (9a~9e 자체 refresh 회전은 후속 5 에서 지움 → 시나리오 19) | 통과 (로컬, CI `e2e`) |
 | 10 | [주문 Idempotency-Key: 같은 키 재요청·동시 5번 → 주문 1건, 다른 본문 422 / 내 주문·결제 목록](docs/scenarios/10-order-idempotency.md) | 통과 (CI `e2e`) |
-| 11 | [분산 트레이싱: Saga 한 건이 서비스 다섯 개를 지나도 trace 하나, 주문 id 로 검색](docs/scenarios/11-distributed-tracing.md) | 통과 (로컬, CI `e2e`) |
+| 11 | [분산 트레이싱: Saga 한 건이 서비스 다섯 개를 지나도 trace 하나, 주문 id 로 검색, 결제 보정 뒤 응답도 같은 trace](docs/scenarios/11-distributed-tracing.md) | 통과 (로컬, CI `e2e`) |
 | 12 | [메트릭·경보: 깨진 메시지·PG 지연을 넣으면 DLT·결제 UNKNOWN·재전송 포기 경보가 firing](docs/scenarios/12-metrics-alerts.md) | 통과 (로컬, CI `e2e`) |
 | 13 | [가입 → auth.events(UserRegistered, outbox) → 포인트 계정 하나·가입 축하 1,000P → 그 포인트로 주문](docs/scenarios/13-signup-point-account.md) | 통과 (CI `e2e`) |
 | 14 | [목록에서 본 가격과 주문 때 가격이 다름 → 409 + 지금 가격 → 같은 키로 새 가격 주문(스냅샷), 판매 중지 422, 장바구니 가격 변경 표시·장바구니 주문](docs/scenarios/14-price-change.md) | CI `e2e` |
@@ -212,6 +213,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0019 관리자 재고 조정: inventory 관리자 API 로 입고·차감 (증감 + 이력 + 요청 키)](docs/adr/0019-admin-stock-adjustment.md)
 - [0020 주문 취소: 진행 중이면 다음 응답에서 보상으로, 완료 후면 같은 Saga 의 취소 단계로](docs/adr/0020-order-cancellation.md)
 - [0021 상품 카탈로그: 카테고리·대표 이미지(RustFS)·상품 상세, 화면 개편](docs/adr/0021-product-catalog-images.md)
+- [0022 타임아웃 재전송·결제 보정도 주문의 trace 에 잇는다: Saga·결제 행에 마지막 trace 문맥 저장](docs/adr/0022-saga-trace-continuity.md)
 
 ## 구성
 

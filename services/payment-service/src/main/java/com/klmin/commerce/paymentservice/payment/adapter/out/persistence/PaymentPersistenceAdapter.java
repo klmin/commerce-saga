@@ -1,5 +1,8 @@
 package com.klmin.commerce.paymentservice.payment.adapter.out.persistence;
 
+import com.klmin.commerce.outbox.OutboxTraceContext;
+import com.klmin.commerce.paymentservice.payment.application.port.in.PendingPaymentResult;
+import org.springframework.beans.factory.ObjectProvider;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentPort;
 import com.klmin.commerce.paymentservice.payment.domain.Money;
 import com.klmin.commerce.paymentservice.payment.domain.Payment;
@@ -16,10 +19,14 @@ class PaymentPersistenceAdapter implements PaymentPort {
 
     private final PaymentJpaRepository repository;
     private final EntityManager entityManager;
+    // outbox 와 같은 방법으로 지금 trace 문맥을 꺼낸다 (ADR 0022)
+    private final OutboxTraceContext traceContext;
 
-    PaymentPersistenceAdapter(PaymentJpaRepository repository, EntityManager entityManager) {
+    PaymentPersistenceAdapter(PaymentJpaRepository repository, EntityManager entityManager,
+                              ObjectProvider<OutboxTraceContext> traceContext) {
         this.repository = repository;
         this.entityManager = entityManager;
+        this.traceContext = traceContext.getIfAvailable(() -> OutboxTraceContext.NONE);
     }
 
     @Override
@@ -33,8 +40,10 @@ class PaymentPersistenceAdapter implements PaymentPort {
     }
 
     @Override
-    public List<UUID> findPendingOrderIds(int limit) {
-        return repository.findPendingOrderIds(Limit.of(limit));
+    public List<PendingPaymentResult> findPending(int limit) {
+        return repository.findPending(Limit.of(limit)).stream()
+                .map(r -> new PendingPaymentResult(r.getOrderId(), r.getTraceparent()))
+                .toList();
     }
 
     // id 를 직접 정하므로 save() 는 merge(선조회)로 동작한다. 새 결제는 항상 persist 하고 바로 flush 해서
@@ -43,7 +52,7 @@ class PaymentPersistenceAdapter implements PaymentPort {
     public void insert(Payment payment) {
         entityManager.persist(new PaymentJpaEntity(payment.id(), payment.orderId(), payment.userId(),
                 payment.amount().value(), payment.status(), payment.transactionId(), payment.reason(),
-                payment.cancelRequested(), payment.createdAt(), payment.updatedAt()));
+                payment.cancelRequested(), payment.createdAt(), payment.updatedAt(), traceContext.currentTraceparent()));
         entityManager.flush();
     }
 
@@ -53,7 +62,7 @@ class PaymentPersistenceAdapter implements PaymentPort {
         PaymentJpaEntity entity = repository.findById(payment.id())
                 .orElseThrow(() -> new IllegalStateException("payment not found: " + payment.id()));
         entity.change(payment.status(), payment.transactionId(), payment.reason(), payment.cancelRequested(),
-                payment.updatedAt());
+                payment.updatedAt(), traceContext.currentTraceparent());
     }
 
     private static Payment toDomain(PaymentJpaEntity e) {

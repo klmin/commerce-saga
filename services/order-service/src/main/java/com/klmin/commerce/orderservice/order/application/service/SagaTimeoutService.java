@@ -1,6 +1,7 @@
 package com.klmin.commerce.orderservice.order.application.service;
 
 import com.klmin.commerce.orderservice.order.application.port.in.HandleSagaTimeoutUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.StuckSagaResult;
 import com.klmin.commerce.orderservice.order.application.port.out.LoadOrderPort;
 import com.klmin.commerce.orderservice.order.application.port.out.OrderEventPort;
 import com.klmin.commerce.orderservice.order.application.port.out.OrderSagaPort;
@@ -50,8 +51,8 @@ class SagaTimeoutService implements HandleSagaTimeoutUseCase {
 
     @Override
     @Transactional(readOnly = true)
-    public List<UUID> findStuckSagas() {
-        return sagaPort.findStuckOrderIds(clock.instant().minus(properties.stepTimeout()), properties.batchSize());
+    public List<StuckSagaResult> findStuckSagas() {
+        return sagaPort.findStuckSagas(clock.instant().minus(properties.stepTimeout()), properties.batchSize());
     }
 
     @Override

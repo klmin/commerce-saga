@@ -9,6 +9,7 @@
    - 요청에 `traceparent`를 직접 넣어 trace id를 알고 시작한다
    - **11a**: 정상 주문 → `COMPLETED` → Tempo(`GET /api/traces/<id>`)에 span이 다 모일 때까지 기다린 뒤 서비스 다섯 개가 다 있는지, 주문 id로 검색(`{ span.messaging.kafka.message.key = "<orderId>" }`)해서 같은 trace 하나가 나오는지
    - **11b**: 결제 실패 주입(`DECLINE`) → `CANCELLED` → 보상 커맨드·응답까지 같은 trace에 있는지
+   - **11d** (2026-11-30 추가, ADR 0022): 결제 지연 주입(`DELAY` 6초 > PG 클라이언트 타임아웃 3초) → 결제 `UNKNOWN` → 결제 보정이 PG 조회로 승인을 확정해 응답 → `COMPLETED`. 그 trace 에 `payment reconcile` span 이 있고, 주문 id 로 검색하면 trace 하나만 나오는지(보정 뒤 응답·그 뒤 단계가 새 trace 로 떨어지지 않음)
    - **11c** (2026-11-24 추가): 11b 의 trace id 로 Loki 를 검색(`{service_name=~".+"} | trace_id="<id>"`)해 order-service(`Saga 진행: …`)와 notification-service(`알림 발송: OrderCancelled …`) 로그가 찾히는지. 서비스 → OTLP → Alloy → Loki (ADR 0013 로그와 수집기)
 3. 눈으로 보려면 Grafana(http://localhost:3030) → Explore → Tempo → trace id 또는 TraceQL. span 을 열고 "Related logs" 를 누르면 그 서비스의 같은 trace_id 로그가 Loki 창으로 열린다
 
@@ -19,6 +20,7 @@ CI `e2e`가 두 relay 모드에서 시나리오 2 다음에 이 스크립트를 
 | | span (서비스) | 결과 |
 |---|---|---|
 | 11a 정상 | `http post /orders`(order) → `inventory.command`(inventory) → `inventory.reply`(order) → `point.command`(point) → `point.reply`(order) → `payment.command`(payment) → `payment.reply`(order) → `order.events` × 2(inventory 판매 확정, notification) | 9개, 서비스 5개, 주문 id 검색 = 같은 trace |
+| 11d 결제 보정 | 11a 와 같은 흐름에 `payment reconcile`(payment, `Pay` 리스너 span 을 이은 span) 아래로 `payment.reply`(order) 이후가 붙는다. 단계 타임아웃으로 `Pay` 를 재전송하면 `saga timeout`(order) span 도 같은 trace 에 | 주문 id 검색 = 같은 trace 하나 |
 | 11b 결제 실패 | 위 정방향 + `point.command`(`RefundPoint`) → `point.reply` → `inventory.command`(`ReleaseStock`) → `inventory.reply` → `order.events` | 보상까지 한 trace |
 
 각 리스너 span에는 `messaging.kafka.message.key`(orderId)와 `messaging.message.type`(`ReserveStock`, `PointUsed` …)이 붙는다.
@@ -81,7 +83,7 @@ debezium 모드도 11a(주문 …32aa13b0, span 9개 구성이 위와 같음, �
 ## 확인하면서 본 것
 
 - 주기 작업(단계 타임아웃 스캔 1초, 결제 보정 1초)은 trace를 만들지 않았다(Tempo 최근 10분 검색에 주기 작업 root trace 없음, Debezium 모드). 그래서 trace 목록이 주기 작업으로 덮이지 않는다. 스케줄러 relay는 span 없이 헤더만 옮긴다
-- traceparent가 없는 메시지(이 변경 전에 쌓인 이벤트, 단계 타임아웃 재전송)는 받는 쪽에서 새 trace로 시작한다. 알림 서비스가 밀린 예전 이벤트를 처리할 때 그런 trace가 수십 개 생겼다. 이때도 orderId 검색으로는 찾힌다
+- traceparent가 없는 메시지(이 변경 전에 쌓인 이벤트, ~~단계 타임아웃 재전송~~ → ADR 0022 로 이어짐)는 받는 쪽에서 새 trace로 시작한다. 알림 서비스가 밀린 예전 이벤트를 처리할 때 그런 trace가 수십 개 생겼다. 이때도 orderId 검색으로는 찾힌다
 - Debezium 모드에서 `traceparent`가 null인 행(타임아웃 재전송)도 커넥터 오류 없이 발행됐다
 
 ## 11c 로그 (2026-11-24, 로컬 Debezium 모드)

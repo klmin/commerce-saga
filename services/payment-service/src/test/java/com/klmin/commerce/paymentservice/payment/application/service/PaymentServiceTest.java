@@ -274,10 +274,12 @@ class PaymentServiceTest {
         }
 
         @Override
-        public List<UUID> findPendingOrderIds(int limit) {
+        public List<com.klmin.commerce.paymentservice.payment.application.port.in.PendingPaymentResult> findPending(
+                int limit) {
             return store.values().stream()
                     .filter(p -> p.status() == PaymentStatus.UNKNOWN || p.needsRefund())
-                    .map(Payment::orderId)
+                    .map(p -> new com.klmin.commerce.paymentservice.payment.application.port.in.PendingPaymentResult(
+                            p.orderId(), null))
                     .limit(limit)
                     .toList();
         }

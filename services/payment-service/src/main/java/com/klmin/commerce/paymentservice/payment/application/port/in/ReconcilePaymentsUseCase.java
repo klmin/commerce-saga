@@ -9,8 +9,8 @@ import java.util.UUID;
  */
 public interface ReconcilePaymentsUseCase {
 
-    /** 보정 대상 결제의 주문 id (오래된 순, 한 번에 batch-size 개) */
-    List<UUID> findPending();
+    /** 보정 대상 결제의 주문 id 와 trace 문맥 (오래된 순, 한 번에 batch-size 개) */
+    List<PendingPaymentResult> findPending();
 
     /** 결제 하나를 보정한다. PG 호출은 트랜잭션 밖, 결과 반영은 결제 행을 잠근 트랜잭션에서 */
     void reconcile(UUID orderId);

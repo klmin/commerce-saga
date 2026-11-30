@@ -1,5 +1,6 @@
 package com.klmin.commerce.paymentservice.payment.application.service;
 
+import com.klmin.commerce.paymentservice.payment.application.port.in.PendingPaymentResult;
 import com.klmin.commerce.paymentservice.payment.application.port.in.ReconcilePaymentsUseCase;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort.GatewayResult;
@@ -46,8 +47,8 @@ class PaymentReconcileService implements ReconcilePaymentsUseCase {
     }
 
     @Override
-    public List<UUID> findPending() {
-        return paymentPort.findPendingOrderIds(properties.batchSize());
+    public List<PendingPaymentResult> findPending() {
+        return paymentPort.findPending(properties.batchSize());
     }
 
     @Override

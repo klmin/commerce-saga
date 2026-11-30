@@ -101,11 +101,33 @@ class PaymentIntegrationTest {
                 .isEqualTo("DECLINED");
     }
 
+    // ADR 0022: PG 결과를 몰라(UNKNOWN) 보정에서 나가는 응답도 Pay 를 보낸 쪽과 같은 trace 에 남는다
+    @Test
+    void reconciledReply_staysInThePayTrace() {
+        // PG 클라이언트 타임아웃(3초)보다 늦게 승인 → UNKNOWN → 보정이 PG 조회로 승인을 확정하고 응답한다
+        paymentFaultUseCase.change(new Settings(Mode.DELAY, 4_000));
+        UUID orderId = UUID.randomUUID();
+        String traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+        send(new Pay(orderId, USER_1, 7_000L), "00-" + traceId + "-00f067aa0ba902b7-01");
+
+        ConsumerRecord<String, String> reply = awaitReplies(orderId, 1).getFirst();
+        assertThat(type(reply)).isEqualTo(PaymentApproved.TYPE);
+        assertThat(header(reply, "traceparent")).startsWith("00-" + traceId + "-");
+    }
+
     private void send(Pay command) {
+        send(command, null);
+    }
+
+    private void send(Pay command, String traceparent) {
         ProducerRecord<String, String> record = new ProducerRecord<>(Topics.PAYMENT_COMMAND,
                 command.orderId().toString(), json.writeValueAsString(command));
         record.headers().add(MessageHeaders.ID, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
         record.headers().add(MessageHeaders.TYPE, Pay.TYPE.getBytes(StandardCharsets.UTF_8));
+        if (traceparent != null) {
+            record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
+        }
         kafkaTemplate.send(record).join();
     }
 
@@ -118,7 +140,11 @@ class PaymentIntegrationTest {
     }
 
     private static String type(ConsumerRecord<?, ?> record) {
-        var header = record.headers().lastHeader(MessageHeaders.TYPE);
+        return header(record, MessageHeaders.TYPE);
+    }
+
+    private static String header(ConsumerRecord<?, ?> record, String name) {
+        var header = record.headers().lastHeader(name);
         return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
     }
 }

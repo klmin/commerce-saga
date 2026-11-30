@@ -1,5 +1,6 @@
 package com.klmin.commerce.paymentservice.payment.application.service;
 
+import com.klmin.commerce.paymentservice.payment.application.port.in.PendingPaymentResult;
 import com.klmin.commerce.paymentservice.payment.application.port.in.CancelPaymentCommand;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PayCommand;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort.GatewayResult;
@@ -50,7 +51,7 @@ class PaymentTimeoutTest {
 
     /** 스케줄러 한 번 분량 */
     private void reconcileAll() {
-        reconciler.findPending().forEach(reconciler::reconcile);
+        reconciler.findPending().forEach(p -> reconciler.reconcile(p.orderId()));
     }
 
     private Payment payment() {
@@ -70,7 +71,7 @@ class PaymentTimeoutTest {
 
         assertThat(payment().status()).isEqualTo(PaymentStatus.UNKNOWN);
         assertThat(replies.log).isEmpty();
-        assertThat(reconciler.findPending()).containsExactly(orderId);
+        assertThat(reconciler.findPending()).extracting(PendingPaymentResult::orderId).containsExactly(orderId);
     }
 
     @Test

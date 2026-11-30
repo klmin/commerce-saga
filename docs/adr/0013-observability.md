@@ -155,7 +155,7 @@ Prometheus (규칙 평가) ──firing/resolved──▶ Alertmanager (묶기·
 - 좋은 점: Saga 한 건이 서비스·relay 모드와 상관없이 trace 하나로 보인다. 어느 서비스에서 얼마나 걸렸는지, 메시지가 Kafka·relay에서 얼마나 머물렀는지(앞 span 끝 ~ 다음 span 시작)가 보인다. 메커니즘이 outbox 컬럼 하나와 헤더 하나라 단순하다
 - 나쁜 점: outbox 스키마에 컬럼이 하나 는다(서비스마다 Flyway). Debezium 커넥터 설정이 그 컬럼을 참조하므로 **서비스(마이그레이션)를 먼저 배포하고 커넥터 설정을 나중에** 바꾼다. 반대 순서면 Event Router가 없는 컬럼 때문에 실패한다(`table.field.additional.missing=error`)
 - 한계
-  - 문맥 없이 시작하는 작업은 새 trace가 된다: 단계 타임아웃 재전송(`SagaTimeoutService`), 결제 보정 후 응답(`PaymentReconcileService`), traceparent가 없던 예전 메시지. 이때도 리스너 span에 orderId가 붙어 있어 주문 id 검색으로 같은 주문의 trace들을 모아 볼 수 있다. 재전송까지 원래 trace에 잇고 싶다면 Saga 행에 처음 traceparent를 저장해 두는 방법이 있다(필요해지면)
+  - 문맥 없이 시작하는 작업은 새 trace가 된다: 단계 타임아웃 재전송(`SagaTimeoutService`), 결제 보정 후 응답(`PaymentReconcileService`), traceparent가 없던 예전 메시지. 이때도 리스너 span에 orderId가 붙어 있어 주문 id 검색으로 같은 주문의 trace들을 모아 볼 수 있다. 재전송까지 원래 trace에 잇고 싶다면 Saga 행에 처음 traceparent를 저장해 두는 방법이 있다(필요해지면) → 후속 10 에서 Saga·결제 행에 마지막 trace 문맥을 저장해 재전송·보정도 같은 trace 에 잇는다 ([ADR 0022](0022-saga-trace-continuity.md))
   - DB 쿼리(JDBC) span은 없다. 서비스 안에서 느린 곳은 지금은 처리 span 길이로만 본다
   - Tempo는 로컬 디스크·24시간 보존이다. 운영이면 오브젝트 스토리지와 보존 기간을 정한다. Loki 도 로컬 디스크이고 컨테이너를 내리면 사라진다
   - 로그 appender 는 기동이 끝난 뒤 붙으므로 기동 중 로그는 Loki 에 없다(콘솔에는 있다). trace 문맥 밖의 로그(주기 작업, 기동)는 trace_id 없이 들어간다
