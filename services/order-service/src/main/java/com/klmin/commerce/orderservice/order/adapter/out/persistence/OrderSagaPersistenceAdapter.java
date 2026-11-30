@@ -1,11 +1,14 @@
 package com.klmin.commerce.orderservice.order.adapter.out.persistence;
 
+import com.klmin.commerce.orderservice.order.application.port.in.StuckSagaResult;
 import com.klmin.commerce.orderservice.order.application.port.out.OrderSagaPort;
 import com.klmin.commerce.orderservice.order.domain.Money;
 import com.klmin.commerce.orderservice.order.domain.OrderSaga;
 import com.klmin.commerce.orderservice.order.domain.Points;
 import com.klmin.commerce.orderservice.order.domain.SagaHistoryEntry;
 import com.klmin.commerce.orderservice.order.domain.UserId;
+import com.klmin.commerce.outbox.OutboxTraceContext;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 
@@ -18,9 +21,12 @@ import java.util.UUID;
 class OrderSagaPersistenceAdapter implements OrderSagaPort {
 
     private final OrderSagaJpaRepository repository;
+    // outbox 와 같은 방법으로 지금 trace 문맥을 꺼낸다 (ADR 0022)
+    private final OutboxTraceContext traceContext;
 
-    OrderSagaPersistenceAdapter(OrderSagaJpaRepository repository) {
+    OrderSagaPersistenceAdapter(OrderSagaJpaRepository repository, ObjectProvider<OutboxTraceContext> traceContext) {
         this.repository = repository;
+        this.traceContext = traceContext.getIfAvailable(() -> OutboxTraceContext.NONE);
     }
 
     @Override
@@ -34,15 +40,17 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
     }
 
     @Override
-    public List<UUID> findStuckOrderIds(Instant updatedBefore, int limit) {
-        return repository.findStuckOrderIds(updatedBefore, Limit.of(limit));
+    public List<StuckSagaResult> findStuckSagas(Instant updatedBefore, int limit) {
+        return repository.findStuckSagas(updatedBefore, Limit.of(limit)).stream()
+                .map(r -> new StuckSagaResult(r.getOrderId(), r.getTraceparent()))
+                .toList();
     }
 
     @Override
     public void insert(OrderSaga saga) {
         repository.save(new OrderSagaJpaEntity(saga.orderId(), saga.userId().value(), saga.pointAmount().value(),
                 saga.paidAmount().value(), saga.state(), saga.pointUsed(), saga.failureReason(), saga.stepResends(),
-                saga.createdAt(), saga.updatedAt(), toEmbeddables(saga.history())));
+                saga.createdAt(), saga.updatedAt(), traceContext.currentTraceparent(), toEmbeddables(saga.history())));
     }
 
     // 같은 트랜잭션에서 잠가 조회한 영속 엔티티에 값만 옮긴다. 커밋 때 더티 체킹으로 UPDATE
@@ -51,7 +59,7 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
         OrderSagaJpaEntity entity = repository.findById(saga.orderId())
                 .orElseThrow(() -> new IllegalStateException("saga not found: " + saga.orderId()));
         entity.change(saga.state(), saga.pointUsed(), saga.failureReason(), saga.stepResends(),
-                saga.cancelRequested(), saga.afterCompletion(), saga.updatedAt(),
+                saga.cancelRequested(), saga.afterCompletion(), saga.updatedAt(), traceContext.currentTraceparent(),
                 toEmbeddables(saga.history()));
     }
 

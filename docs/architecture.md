@@ -227,7 +227,7 @@ flowchart LR
 
 ## 9. 관측성
 
-- **trace**: outbox 행에 넣는 순간의 `traceparent` 를 relay 가 Kafka 헤더로 옮기고, 리스너가 그 문맥을 이어서 주문 한 건이 서비스를 몇 개 지나도 trace 하나다
+- **trace**: outbox 행에 넣는 순간의 `traceparent` 를 relay 가 Kafka 헤더로 옮기고, 리스너가 그 문맥을 이어서 주문 한 건이 서비스를 몇 개 지나도 trace 하나다. 문맥 없이 도는 주기 작업(단계 타임아웃 재전송, 결제 보정)은 Saga·결제 행에 저장한 마지막 trace 문맥을 이어 처리해 같은 trace 에 남는다 ([ADR 0022](adr/0022-saga-trace-continuity.md))
 - **수집**: 서비스 → OTLP → Grafana Alloy → Tempo(trace)·Loki(로그)·Prometheus(메트릭) → Grafana
 - **경보**: 결제 결과 모름·환불 대기, 멈춘 Saga·보상, consumer lag, DLT 유입, replication slot 적체, 수집기 중단 → Alertmanager → Discord
 - 자세한 것은 [ADR 0013](adr/0013-observability.md)

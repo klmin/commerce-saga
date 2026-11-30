@@ -1,5 +1,6 @@
 package com.klmin.commerce.orderservice.order.application.port.out;
 
+import com.klmin.commerce.orderservice.order.application.port.in.StuckSagaResult;
 import com.klmin.commerce.orderservice.order.domain.OrderSaga;
 
 import java.time.Instant;
@@ -18,12 +19,14 @@ public interface OrderSagaPort {
     Optional<OrderSaga> findByOrderIdForUpdate(UUID orderId);
 
     /**
-     * 끝나지 않았고 {@code updatedBefore} 까지(포함) 마지막으로 바뀐 Saga 의 주문 id (오래 멈춘 순, 최대 {@code limit} 개).
+     * 끝나지 않았고 {@code updatedBefore} 까지(포함) 마지막으로 바뀐 Saga 의 주문 id 와 trace 문맥 (오래 멈춘 순, 최대 {@code limit} 개).
      * 잠그지 않는다. 처리할 때 {@link #findByOrderIdForUpdate} 로 잠근 뒤 다시 판단한다
      */
-    List<UUID> findStuckOrderIds(Instant updatedBefore, int limit);
+    List<StuckSagaResult> findStuckSagas(Instant updatedBefore, int limit);
 
+    /** 지금 trace 문맥도 함께 저장한다 (ADR 0022) */
     void insert(OrderSaga saga);
 
+    /** 지금 trace 문맥이 있으면 그것으로 바꾼다. 없으면 저장된 문맥을 그대로 둔다 (ADR 0022) */
     void update(OrderSaga saga);
 }

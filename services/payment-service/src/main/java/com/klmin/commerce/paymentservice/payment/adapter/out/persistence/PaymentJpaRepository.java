@@ -21,11 +21,17 @@ interface PaymentJpaRepository extends JpaRepository<PaymentJpaEntity, UUID> {
 
     // 부분 인덱스(idx_payments_pending_reconcile)와 같은 조건을 리터럴로 둔다
     @Query("""
-            select p.orderId from PaymentJpaEntity p
+            select p.orderId as orderId, p.traceparent as traceparent from PaymentJpaEntity p
             where p.status = com.klmin.commerce.paymentservice.payment.domain.PaymentStatus.UNKNOWN
                or (p.status = com.klmin.commerce.paymentservice.payment.domain.PaymentStatus.APPROVED
                    and p.cancelRequested = true)
             order by p.updatedAt
             """)
-    List<UUID> findPendingOrderIds(Limit limit);
+    List<PendingPaymentRow> findPending(Limit limit);
+
+    interface PendingPaymentRow {
+        UUID getOrderId();
+
+        String getTraceparent();
+    }
 }

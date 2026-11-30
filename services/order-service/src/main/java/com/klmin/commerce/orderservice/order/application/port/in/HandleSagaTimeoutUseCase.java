@@ -9,8 +9,8 @@ import java.util.UUID;
  */
 public interface HandleSagaTimeoutUseCase {
 
-    /** 단계 타임아웃이 지났을 수 있는 진행 중 Saga 의 주문 id (오래 멈춘 순, 한 번에 batch-size 개) */
-    List<UUID> findStuckSagas();
+    /** 단계 타임아웃이 지났을 수 있는 진행 중 Saga 와 그 trace 문맥 (오래 멈춘 순, 한 번에 batch-size 개) */
+    List<StuckSagaResult> findStuckSagas();
 
     /**
      * Saga 를 잠그고 다시 판단해 재전송하거나 보상을 시작한다 (Saga 변경 + 커맨드 outbox = 한 트랜잭션).

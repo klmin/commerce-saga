@@ -19,6 +19,8 @@ import com.klmin.commerce.orderservice.order.domain.OrderStatus;
 import com.klmin.commerce.orderservice.order.domain.SagaEventType;
 import com.klmin.commerce.orderservice.order.domain.SagaHistoryEntry;
 import com.klmin.commerce.orderservice.order.domain.SagaState;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -76,6 +78,9 @@ class SagaTimeoutIntegrationTest {
     @Autowired
     JsonMapper json;
 
+    @Autowired
+    Tracer tracer;
+
     private Consumer<String, String> consumer;
     private final List<ConsumerRecord<String, String>> received = new ArrayList<>();
 
@@ -131,6 +136,28 @@ class SagaTimeoutIntegrationTest {
         assertThat(getOrderSagaUseCase.getSaga(new GetOrderQuery(order.id(), order.userId().value())).state())
                 .isEqualTo(SagaState.PAYING);
         assertThat(count(order, ReleaseStock.TYPE)).isZero();
+    }
+
+    // ADR 0022: 재전송은 문맥 없는 주기 작업에서 나가지만, Saga 행에 저장한 문맥을 이어 주문 요청과 같은 trace 에 남는다
+    @Test
+    void resentCommand_staysInTheOrderRequestTrace() {
+        Span request = tracer.nextSpan().name("test order request").start();
+        Order order;
+        try (Tracer.SpanInScope ignored = tracer.withSpan(request)) {
+            order = place(uid(23));
+        } finally {
+            request.end();
+        }
+
+        awaitCount(order, ReserveStock.TYPE, 2);
+
+        List<String> traceparents = records(order, ReserveStock.TYPE).stream()
+                .map(r -> header(r, "traceparent")).toList();
+        String traceId = request.context().traceId();
+        assertThat(traceparents).allSatisfy(tp -> assertThat(tp).startsWith("00-" + traceId + "-"));
+        // 처음 커맨드는 요청 span 에서, 재전송은 그 trace 를 이은 타임아웃 span 에서 넣었다
+        assertThat(traceparents.get(0)).contains("-" + request.context().spanId() + "-");
+        assertThat(traceparents.get(1)).doesNotContain("-" + request.context().spanId() + "-");
     }
 
     private void awaitCount(Order order, String type, int expected) {
