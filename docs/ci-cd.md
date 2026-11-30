@@ -7,16 +7,26 @@
 | 이벤트 | 도는 것 |
 |---|---|
 | 기능 브랜치 push (PR 없음) | 없음. `push` 트리거는 전부 `main` 한정 |
-| PR 열기 / PR 에 push | 바뀐 경로에 맞는 CI(아래 표). PR 에 추가 push 하면 Codex 재리뷰 요청 |
+| PR 열기 / PR 에 push | `ci` 하나가 돌아 바뀐 경로에 맞는 CI(아래 표)를 부르고 `ci-passed` 로 판정. PR 에 추가 push 하면 Codex 재리뷰 요청 |
 | main 머지 (= main push) | 같은 CI 를 main 에서 한 번 더 + `release`(이미지 → `release/eks` → EKS ArgoCD) |
 | 정기 | `k8s` 매일 04:00 KST, CodeQL 매주 월 03:00 KST, Dependabot 매주 |
 | 워크플로가 끝날 때·PR 열림·머지 | `notify` 가 Discord 로 알림 (아래 "알림") |
 
-모든 워크플로에 `concurrency` 가 있다. CI 는 PR 에 연달아 push 하면 앞 실행을 취소하고 마지막 것만 돈다. **main 의 CI 는 취소하지 않는다**(실행마다 그룹이 다르다): `release` 가 커밋마다 그 커밋의 main CI 결과를 기다리기 때문이다. `release` 는 취소하지 않고 한 번에 하나씩 돈다.
+PR 은 `ci` 의 `concurrency` 로 연달아 push 하면 앞 실행(부른 워크플로 포함)을 취소하고 마지막 것만 돈다. **main 의 CI 는 취소하지 않는다**: `release` 가 커밋마다 그 커밋의 main CI 결과를 기다리기 때문이다. `release` 는 취소하지 않고 한 번에 하나씩 돈다.
+
+## PR 진입점 (`ci`)
+
+PR 에서는 아래 CI 워크플로가 각자 돌지 않고 `ci.yml` 하나가 돈다(경로 필터 없음, 모든 PR).
+
+1. `changes`: PR 의 바뀐 파일로 어느 CI 를 돌릴지 정한다. 정규식은 아래 표의 경로(각 워크플로의 `push: main` 경로)와 같게 유지한다. `ci.yml` 자신이 바뀌면 전부
+2. 고른 워크플로를 `workflow_call` 로 부른다. 체크 이름은 `backend / backend`, `e2e / saga (scheduler)` 처럼 앞에 워크플로 이름이 붙는다
+3. `ci-passed`: 부른 잡이 모두 성공(또는 건너뜀)이면 통과. **ruleset 필수 체크는 이것 하나**다. docs·md 만 바뀐 PR 은 아무것도 부르지 않아 몇 초 만에 통과한다
+
+main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 돈다. 그래서 경로가 두 군데(워크플로의 `push.paths`, `ci.yml` 의 정규식)에 있다. 하나를 바꾸면 다른 쪽도 같이 고친다.
 
 ## 워크플로별
 
-| 워크플로 | 체크 이름 | 도는 조건 (PR·main push 공통 경로) | 하는 일 |
+| 워크플로 | 체크 이름 | 도는 조건 (main push 경로 = PR 에서 `ci` 가 부르는 조건) | 하는 일 |
 |---|---|---|---|
 | `backend` | backend | `services/` `libs/` `tools/` `build-logic/` `gradle/` `*.gradle.kts` `gradlew` | 바뀐 서비스·도구만 빌드·테스트(Testcontainers 포함). `libs/`·`build-logic/`·Gradle 설정이 바뀌면 전체 |
 | `e2e` | saga (scheduler), saga (debezium) | `services/` `libs/` `tools/` `build-logic/` `infra/` `scripts/` | compose + 서비스 9개를 띄우고 시나리오 스모크. relay 두 모드(libs/outbox 스케줄러, Debezium) matrix |
@@ -27,16 +37,17 @@
 | `codeql` | analyze (java-kotlin), analyze (javascript-typescript), analyze (actions) | `docs/**`·`*.md` 만 바뀐 경우 제외 전부 (+ 주간 schedule) | 정적 분석(security-and-quality). javascript-typescript 는 `frontend/` |
 | `Codex review on push` | request-review | 열린 PR 에 push(`synchronize`). draft·fork·Dependabot push 제외 | `@codex review` 댓글로 재리뷰 요청. PR 을 열 때·ready 로 바꿀 때는 Codex 가 스스로 리뷰 |
 | `release` | ci, plan, images (amd64), images (arm64), manifest | main push, `docs/**`·`*.md` 만 바뀐 경우 제외 (+ 수동 실행) | 아래 "배포" |
-| `notify` | pr-event, workflow-result | 위 워크플로가 끝날 때(`workflow_run`), PR 열림·ready·머지·닫힘 | 아래 "알림" |
+| `notify` | pr-event, workflow-result, pr-passed | 위 워크플로가 끝날 때(`workflow_run`), PR 열림·ready·머지·닫힘 | 아래 "알림" |
 
-각 워크플로 파일 자기 자신이 바뀌어도 그 워크플로가 돈다. docs 만 바꾼 PR 은 CI 가 돌지 않고 Codex 리뷰만 받는다.
+각 워크플로 파일 자기 자신이 바뀌어도 그 워크플로가 돈다. docs 만 바꾼 PR 은 `ci` 의 `changes`·`ci-passed` 만 돌고 Codex 리뷰를 받는다.
 
 ## 머지
 
 - `main` 은 ruleset 으로 보호한다: 직접 push·삭제·force push 금지, PR 로만 머지(squash)
-- ruleset 에 필수 status check 는 없다. 경로로 건너뛴 워크플로가 머지를 막지 않는 대신, **머지 조건(CI 전부 통과 + 마지막 커밋에 Codex 지적 없음)은 사람이 확인한다** ([PROGRESS 0절](PROGRESS.md))
-- 체크를 필수로 바꾸려면 경로 필터(`paths`, `paths-ignore`)를 job 안의 경로 판단으로 바꿔야 한다. 건너뛴 워크플로의 필수 체크는 대기 상태로 남아 머지를 막는다
-- **배포는 main CI 가 통과한 커밋만 한다.** squash 머지라 PR 이 main 최신이 아니었으면 합친 결과는 머지 뒤 main CI 에서야 처음 돈다. 그래서 `release` 의 첫 잡(`ci`, `scripts/release-ci-gate.sh`)이 **마지막 배포 이후의 main 커밋들**의 CI(위 표의 CI 워크플로)가 끝나길 기다리고, **커밋 하나하나**의 실행(다시 돌렸으면 마지막 실행)이 모두 통과해야 다음으로 간다. 실패·취소면 이미지도 만들지 않고 멈춘다. 이번 커밋만 보면 부족하다: CI 는 경로로 골라 돌고 backend 는 바뀐 모듈만 빌드해서, A 에서 깨진 모듈이 B 에서는 다시 검증되지 않는다. 같은 이유로 B 의 통과가 A 의 실패를 대신하지 않는다. 실행이 아직 API 에 안 보이는 경우를 놓치지 않으려고, 문서만 바꾼 게 아닌 커밋은 codeql 실행(그런 push 마다 항상 돈다)이 보일 때까지 기다린다. 머지 자체는 막지 않는다(머지를 막으려면 위처럼 필수 체크 + ruleset 의 "브랜치 최신 상태 요구")
+- **필수 status check 는 `ci-passed` 하나**(출처 GitHub Actions, "브랜치 최신 상태 요구"는 끔). CI 가 통과하기 전에는 머지 버튼이 막힌다. 판정은 알림(`notify`)과 떨어져 있어 Discord 가 실패해도 머지에 영향이 없다
+- 머지 조건 중 **마지막 커밋에 Codex 지적 없음은 체크가 아니라 사람이 확인한다** ([PROGRESS 0절](PROGRESS.md))
+- `ci-passed` 이름을 바꾸면 ruleset 도 같이 바꾼다. 다른 워크플로에 같은 이름의 잡을 두지 않는다(필수 체크는 이름으로 매칭되고, 건너뛴 잡도 통과로 친다)
+- **배포는 main CI 가 통과한 커밋만 한다.** squash 머지라 PR 이 main 최신이 아니었으면 합친 결과는 머지 뒤 main CI 에서야 처음 돈다. 그래서 `release` 의 첫 잡(`ci`, `scripts/release-ci-gate.sh`)이 **마지막 배포 이후의 main 커밋들**의 CI(위 표의 CI 워크플로)가 끝나길 기다리고, **커밋 하나하나**의 실행(다시 돌렸으면 마지막 실행)이 모두 통과해야 다음으로 간다. 실패·취소면 이미지도 만들지 않고 멈춘다. 이번 커밋만 보면 부족하다: CI 는 경로로 골라 돌고 backend 는 바뀐 모듈만 빌드해서, A 에서 깨진 모듈이 B 에서는 다시 검증되지 않는다. 같은 이유로 B 의 통과가 A 의 실패를 대신하지 않는다. 실행이 아직 API 에 안 보이는 경우를 놓치지 않으려고, 문서만 바꾼 게 아닌 커밋은 codeql 실행(그런 push 마다 항상 돈다)이 보일 때까지 기다린다. PR 의 `ci-passed` 는 PR 을 main 과 합친 merge 커밋 기준이지만 "브랜치 최신 상태 요구"를 꺼 두어, 머지 사이에 main 이 바뀌면 합친 결과는 main CI 에서 처음 검증된다
 
 ## 배포 (`release`)
 
@@ -86,11 +97,11 @@ git push origin <옛 release 커밋>:refs/heads/release/eks --force
 | 채널 (저장소 시크릿) | 보내는 것 |
 |---|---|
 | `DISCORD_WEBHOOK_MAIN` | main push·매일·수동 실행의 워크플로 실패(실패한 잡, 실행 링크), `release` 성공(배포된 커밋 → `release/eks`) |
-| `DISCORD_WEBHOOK_PR` | PR 열림·머지·닫힘(draft 제외), PR 의 워크플로 실패, 커밋 하나의 체크가 모두 끝나고 실패가 없을 때 "모든 체크 통과" 한 번 |
+| `DISCORD_WEBHOOK_PR` | PR 열림·머지·닫힘(draft 제외), PR 의 `ci` 실패(실패한 잡), `ci` 가 성공했고 실제로 돌린 검사가 있을 때 "모든 체크 통과"(docs·md 만 바뀐 PR 은 보내지 않음) |
 
 - 웹훅 URL 은 저장소 시크릿에만 둔다(URL 만 있으면 누구나 그 채널에 쓸 수 있다). 없으면 그 채널 알림만 건너뛴다. 넣기: `gh secret set DISCORD_WEBHOOK_MAIN` (값은 입력창으로)
 - 실패 알림 앞의 멘션(`@here`, `<@&역할ID>`)은 저장소 변수 `DISCORD_FAILURE_MENTION` (선택)
-- "모든 체크 통과"는 그 커밋의 PR 워크플로 실행(위 표의 워크플로만, 워크플로마다 가장 최근 실행)을 조회해 남은 것도 실패도 없을 때 보내고, 커밋 status `notify/all-passed` 로 한 번만 보냈음을 남긴다. 조회가 실패하면 보내지 않는다. 같은 커밋의 판정은 `concurrency` 로 한 번에 하나씩(실패 알림은 실행마다 따로라 대기열에서 사라지지 않는다)
+- "모든 체크 통과"는 PR 의 `ci` 실행이 성공으로 끝날 때 그 실행의 잡을 조회해, 판정 잡(`changes`, `ci-passed`) 말고 성공한 잡이 있으면 보낸다. 알림일 뿐 머지 판정에는 쓰지 않는다
 - `workflow_run` 은 main 에 있는 `notify.yml` 기준으로 돈다. 이 파일을 바꾼 PR 은 머지 뒤부터 적용된다
 - 포크 PR 은 알리지 않는다(PR 이벤트는 시크릿이 없고, 워크플로 결과는 PR 번호가 비어 있다). 운영 경보(Alertmanager → Discord)는 별도 웹훅이라 채널을 나누는 편이 낫다
 
