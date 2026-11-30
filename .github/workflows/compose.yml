@@ -7,16 +7,11 @@ on:
   push:
     branches: [main]
     paths: ['infra/**', 'frontend/**', 'services/**', 'libs/**', 'build-logic/**', 'deploy/docker/**', 'scripts/smoke-bff-login.sh', '.github/workflows/compose.yml']
-  pull_request:
-    paths: ['infra/**', 'frontend/**', 'services/**', 'libs/**', 'build-logic/**', 'deploy/docker/**', 'scripts/smoke-bff-login.sh', '.github/workflows/compose.yml']
+  # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
+  workflow_call:
 
 permissions:
   contents: read
-
-# PR 은 새 push 가 오면 앞 실행을 취소한다. main(push·schedule 등)은 실행마다 그룹이 달라 취소되지 않는다
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: true
 
 jobs:
   stack:
