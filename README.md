@@ -6,7 +6,7 @@
 - DB 저장과 메시지 발행의 이중 쓰기 → **Transactional Outbox** + relay (스케줄러 → **Debezium CDC**)
 - at-least-once 전달로 같은 메시지가 여러 번 온다 → **멱등 처리**, 늦은 응답에 단계가 되돌아가지 않는 상태 머신
 
-왜 이 규모에 서비스를 나눴는지는 [ADR 0000](docs/adr/0000-why-msa.md), 전체 계획과 설계 근거는 [브리프](docs/commerce-msa-portfolio-brief.md), 진행 현황은 [PROGRESS](docs/PROGRESS.md).
+구조 전체는 [아키텍처](docs/architecture.md), 왜 이 규모에 서비스를 나눴는지는 [ADR 0000](docs/adr/0000-why-msa.md), 전체 계획과 설계 근거는 [브리프](docs/commerce-msa-portfolio-brief.md), 진행 현황은 [PROGRESS](docs/PROGRESS.md).
 
 ## 지금 상태
 
@@ -36,6 +36,8 @@
 화면은 토큰을 모른다. 같은 출처의 `/api/**` 를 Gateway 세션 쿠키(httpOnly)로 부르고, Gateway(BFF)가 토큰을 붙여 서비스로 넘긴다 ([ADR 0017](docs/adr/0017-auth-sas-gateway-bff-spa.md)). 명령과 구조는 [frontend/README.md](frontend/README.md).
 
 ## 아키텍처
+
+서비스·저장소·토픽 표, 주문 Saga·인증 시퀀스, outbox·멱등·검색 흐름은 [docs/architecture.md](docs/architecture.md) 에 한 문서로 모아 두었다. 아래는 전체 그림.
 
 ```mermaid
 flowchart LR
