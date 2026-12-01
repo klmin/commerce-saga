@@ -184,7 +184,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 15 | [PG 장애가 이어지면 서킷 브레이커가 열려 결제 즉시 실패·보상, 복구 후 시험 호출로 닫힘](docs/scenarios/15-pg-circuit-breaker.md) | CI `e2e` |
 | 16 | [상품 테이블 CDC: products 변경이 product.cdc.products 로 (키 = 상품 id, 변경 후 행, 헤더 __lsn)](docs/scenarios/16-product-cdc.md) | CI `e2e`·`k8s` |
 | 17 | [상품 검색: 가격 변경·판매 중지가 몇 초 안에 검색에 반영, 옛 변경 무시, ES 중단 중 검색만 503 → 재개 후 따라잡음, 카테고리 필터·이미지 경로](docs/scenarios/17-product-search.md) | CI `e2e`·`k8s` |
-| 18 | [인기 상품 재고 락: 한 상품에 몰린 예약은 약 150건/s 에서 막히고 인스턴스를 늘려도 그대로(락 대기), 상품이 나뉘면 늘어남 → 비관적 락 유지](docs/scenarios/18-hot-stock-lock.md) | 측정 (로컬) |
+| 18 | [인기 상품 재고 락: 한 상품에 몰린 예약은 약 150건/s 에서 막히고 인스턴스를 늘려도 그대로(락 대기), 상품이 나뉘면 늘어남 → 조건부 UPDATE 를 트랜잭션 끝에 두어(ADR 0023) 인스턴스 3개에서 약 153 → 217건/s](docs/scenarios/18-hot-stock-lock.md) | 측정 (로컬) |
 | 19 | [SSO·로그아웃(이 기기만)·로그인 기기(다른 기기 로그아웃 → 그 기기 refresh 거절·로그인 화면)·클라이언트 시크릿 교체](docs/scenarios/19-sso-logout-devices.md) | CI `browser-e2e`·`compose`·`k8s`, 통합 테스트 |
 | 20 | [주문 취소: 완료된 주문은 결제 환불 → 포인트 환불 → 재고 반환, 결제 중 취소는 승인 응답을 기다렸다 보상, 남의 주문 404](docs/scenarios/20-order-cancel.md) | CI `e2e`(두 relay 모드), 단위·통합 테스트 |
 
