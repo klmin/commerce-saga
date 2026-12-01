@@ -1,6 +1,7 @@
 package com.klmin.commerce.inventoryservice.stock.application.port.out;
 
 import com.klmin.commerce.inventoryservice.stock.domain.ProductId;
+import com.klmin.commerce.inventoryservice.stock.domain.ReservationLine;
 import com.klmin.commerce.inventoryservice.stock.domain.Stock;
 
 import java.time.Instant;
@@ -11,6 +12,17 @@ import java.util.Optional;
 public interface StockPort {
 
     Optional<Stock> findById(ProductId productId);
+
+    /** 잠그지 않고 읽는다(예약 전 확인용, ADR 0023). 없는 상품은 결과에서 빠진다 */
+    List<Stock> findAll(Collection<ProductId> productIds);
+
+    /**
+     * 예약 수량을 가용에서 예약으로 옮긴다. 상품마다 조건부 UPDATE(가용 >= 수량)를 productId 순서로 보낸다 (ADR 0023).
+     * 행 락은 여기서 처음 잡혀 커밋까지 간다. 그래서 같은 트랜잭션의 다른 쓰기(예약 기록 등)는 이보다 먼저 DB 에 나간다.
+     * <p>
+     * 한 상품이라도 가용이 모자라면 false 다. 앞 상품은 이미 차감됐으므로 호출한 쪽이 트랜잭션을 롤백해야 한다
+     */
+    boolean reserve(List<ReservationLine> lines, Instant now);
 
     /**
      * 재고 행을 비관적 락(SELECT ... FOR UPDATE)으로 잠가 가져온다. 트랜잭션이 끝날 때까지 다른 예약이 기다린다.
