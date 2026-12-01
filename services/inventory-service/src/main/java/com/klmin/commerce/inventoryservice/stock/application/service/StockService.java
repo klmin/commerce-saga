@@ -2,6 +2,7 @@ package com.klmin.commerce.inventoryservice.stock.application.service;
 
 import com.klmin.commerce.inventoryservice.common.error.InvariantViolationException;
 import com.klmin.commerce.inventoryservice.stock.application.StockNotFoundException;
+import com.klmin.commerce.inventoryservice.stock.application.StockReservationRaceException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ConfirmStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReleaseStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.GetStockUseCase;
@@ -60,7 +61,8 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
         this.clock = clock;
     }
 
-    // 재고 변경 + 예약 기록 + 응답(outbox) = 한 트랜잭션
+    // 재고 변경 + 예약 기록 + 응답(outbox) = 한 트랜잭션.
+    // 확인은 잠그지 않고, 차감(조건부 UPDATE)은 맨 끝에 둬서 인기 상품 행의 락 보유 시간을 줄인다 (ADR 0023)
     @Override
     @Transactional
     public void reserve(UUID messageId, ReserveStockCommand command) {
@@ -87,7 +89,8 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
                 .map(l -> ReservationLine.of(l.productId(), l.quantity()))
                 .toList();
 
-        Map<ProductId, Stock> stocks = stockPort.findAllForUpdate(lines.stream().map(ReservationLine::productId).toList())
+        // 잠그지 않고 확인한다 (ADR 0023). 없는 상품·재고 부족이면 락 없이 거절하고 끝난다
+        Map<ProductId, Stock> stocks = stockPort.findAll(lines.stream().map(ReservationLine::productId).toList())
                 .stream()
                 .collect(Collectors.toMap(Stock::productId, Function.identity()));
         for (ReservationLine line : lines) {
@@ -102,13 +105,15 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
             }
         }
 
-        for (ReservationLine line : lines) {
-            stocks.get(line.productId()).reserve(line.quantity(), now);
-        }
-        stockPort.update(stocks.values());
+        // 예약 기록·응답을 먼저 쓰고 재고 차감(행 락)은 맨 끝에 둔다. 락은 차감부터 커밋까지만 잡힌다
         StockReservation reservation = StockReservation.reserved(command.orderId(), lines, now);
         reservationPort.insert(reservation);
         reply(reservation);
+        if (!stockPort.reserve(lines, now)) {
+            // 확인과 차감 사이에 다른 예약이 재고를 가져갔다. 전부 롤백하고 다시 받아 확인 단계에서 거절한다
+            log.info("확인 뒤 재고가 바닥나 예약을 다시 처리한다 (orderId={})", command.orderId());
+            throw new StockReservationRaceException(command.orderId());
+        }
     }
 
     // 재고 되돌림 + 예약 기록 변경 + 응답(outbox) = 한 트랜잭션

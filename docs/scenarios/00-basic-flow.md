@@ -19,7 +19,7 @@ sequenceDiagram
     O-->>C: 201 PENDING
     O->>K: relay: inventory.command / key=orderId
     K->>I: ReserveStock
-    Note over I: tx: stocks FOR UPDATE, 예약<br/>+ stock_reservations INSERT<br/>+ outbox INSERT (StockReserved)
+    Note over I: tx: 재고 확인(락 없음)<br/>+ stock_reservations INSERT<br/>+ outbox INSERT (StockReserved)<br/>+ stocks 조건부 UPDATE (ADR 0023)
     I->>K: relay: inventory.reply / key=orderId
     K->>O: StockReserved
     Note over O: tx: PENDING -> CONFIRMED
