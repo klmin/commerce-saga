@@ -115,7 +115,9 @@ stateDiagram-v2
     USING_POINT --> RELEASING_STOCK: PointUseFailed
     PAYING --> COMPLETED: PaymentApproved
     PAYING --> REFUNDING_POINT: PaymentFailed
-    PAYING --> CANCELLING_PAYMENT: 결제 응답 없음 (재전송 한도 초과)
+    RESERVING_STOCK --> RELEASING_STOCK: 응답 없음 (재전송 한도 초과)
+    USING_POINT --> REFUNDING_POINT: 응답 없음 (재전송 한도 초과)
+    PAYING --> CANCELLING_PAYMENT: 응답 없음 (재전송 한도 초과)
     CANCELLING_PAYMENT --> REFUNDING_POINT: PaymentCancelled
     REFUNDING_POINT --> RELEASING_STOCK: PointRefunded
     RELEASING_STOCK --> CANCELLED: StockReleased
@@ -130,6 +132,8 @@ stateDiagram-v2
 - 포인트를 쓰지 않으면 `USING_POINT` 를, 결제 금액이 0 이면 `PAYING` 을 건너뛴다
 - 포인트를 차감하지 않았으면 보상에서 `REFUNDING_POINT` 를 건너뛴다
 - 완료 후 취소는 `COMPLETED → CANCELLING_PAYMENT → REFUNDING_POINT → RETURNING_STOCK → CANCELLED` 순서다. 팔린 재고는 해제(`ReleaseStock`)가 아니라 반환(`ReturnStock`)이다
+- 진행 중 취소 요청은 상태를 바로 바꾸지 않는다. 다음 정방향 성공 응답(`StockReserved`·`PointUsed`·`PaymentApproved`)이 오면 다음 단계 대신 보상으로 간다(`PaymentApproved` 면 `CANCELLING_PAYMENT`)
+- 타임아웃으로 포기할 때는 앞 단계가 반영됐는지 모르므로 반영됐다고 보고 보상한다. 재고 예약을 포기하면 `RELEASING_STOCK`, 포인트 차감을 포기하면 `REFUNDING_POINT` 로 간다. 보상 커맨드는 앞 단계가 없었어도 안전하다
 
 ## 5. 텍스트로 보면
 
@@ -156,13 +160,16 @@ CANCELLED        --order.events/OrderCancelled-->     notification
 
 [응답이 없을 때 (ADR 0007)]
 타임아웃 스캔이 5초마다 돈다. 한 단계에서 30초 동안 응답이 없으면 같은 커맨드를 다시 보낸다
- 재고 예약·포인트 차감: 3번 넘게 응답이 없으면 포기하고 역순 보상
- 결제: 10번까지 다시 보낸다. 넘으면 CANCELLING_PAYMENT(결제 취소)부터 보상
+ 재고 예약: 3번 다시 보내도 응답이 없으면 포기 → RELEASING_STOCK (예약됐다고 보고 해제)
+ 포인트 차감: 3번 다시 보내도 응답이 없으면 포기 → REFUNDING_POINT (차감됐다고 보고 환불) → RELEASING_STOCK
+ 결제: 10번까지 다시 보낸다(결제 서비스는 기록된 결과를 다시 응답). 넘으면 CANCELLING_PAYMENT(결제 취소)부터 보상
        포기한 뒤 늦게 승인된 결제는 payment 가 자동 환불한다. 결제 결과는 PG 조회로 확정한다
  보상 단계는 포기하지 않는다 (끝날 때까지 다시 보낸다)
 
 [사용자 취소 (ADR 0020)]
-진행 중 취소: 요청만 기록하고, 다음 정방향 응답이 오면 보상으로 돌린다 (결제가 승인됐으면 CANCELLING_PAYMENT 부터)
+진행 중 취소: 요청만 기록하고, 다음 정방향 성공 응답이 오면 다음 단계 대신 보상으로 돌린다
+             StockReserved → RELEASING_STOCK / PointUsed → REFUNDING_POINT / PaymentApproved → CANCELLING_PAYMENT
+             실패 응답이 먼저 오면 원래 실패 보상대로 간다
 완료 후 취소: COMPLETED → CANCELLING_PAYMENT → REFUNDING_POINT → RETURNING_STOCK → CANCELLED
 
 [지켜지는 것]

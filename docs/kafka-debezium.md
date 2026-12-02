@@ -65,7 +65,7 @@ flowchart LR
 [보내는 쪽: 한 트랜잭션]
 서비스 코드
  ├ 비즈니스 변경 (예: 주문 생성, 재고 예약)
- └ OutboxWriter.write(토픽, 키, type, payload)
+ └ OutboxWriter.append(토픽, 키, type, payload)
       → outbox 행 INSERT (traceparent 도 같이)
       → Debezium 모드면 같은 트랜잭션에서 바로 DELETE (outbox 테이블은 늘 비어 있다)
  COMMIT  ← 비즈니스 변경과 메시지가 같이 성공하거나 같이 실패한다
@@ -91,8 +91,8 @@ product_db.products 의 행 변경 (outbox 없이 테이블 그대로)
 
 [받는 쪽: 한 트랜잭션]
 @KafkaListener
- ├ 첫 줄: processed_message 에 헤더 id INSERT
- │   이미 있음 → 건너뜀 (같은 메시지 재전달)
+ ├ 첫 줄: processed_message 에 헤더 id INSERT ... ON CONFLICT DO NOTHING
+ │   0행(이미 있음) → 아무것도 하지 않고 끝냄 (같은 메시지 재전달)
  ├ 비즈니스 처리 (같은 주문의 재요청이면 처음 결과를 다시 응답)
  └ 응답·이벤트도 outbox 로 → 위 [보내는 쪽] 으로 돌아간다
  COMMIT 뒤에 offset 커밋 → 그 사이에 죽으면 재전달되지만 processed_message 가 막는다 (at-least-once + 멱등)
@@ -168,11 +168,11 @@ sequenceDiagram
     ODB-->>DBZ: WAL (order_outbox_slot)
     DBZ->>K: 키 orderId · 헤더 id/type/traceparent · 값 payload
     K->>I: 파티션 = hash(orderId) % 3
-    I->>IDB: BEGIN · processed_message INSERT(id)
+    I->>IDB: BEGIN · processed_message INSERT(id) ON CONFLICT DO NOTHING
     alt 처음 받은 메시지
         I->>IDB: 재고 예약 · outbox INSERT(StockReserved → inventory.reply) · COMMIT
     else 이미 처리한 id
-        I->>IDB: ROLLBACK (건너뜀)
+        I->>IDB: INSERT 가 0행 → 처리하지 않고 끝냄 (건너뜀)
     end
     I->>K: offset 커밋
 ```
