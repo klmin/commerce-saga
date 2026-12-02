@@ -74,8 +74,8 @@ flowchart TB
 
 | 종류 | 토픽 | 수신자 | 예 |
 |---|---|---|---|
-| 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock` / `point.command`: `UsePoint`·`RefundPoint` / `payment.command`: `Pay`·`CancelPayment` |
-| 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled` |
+| 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock` / `point.command`: `UsePoint`·`RefundPoint` / `payment.command`: `Pay`·`CancelPayment`·`RefundPaymentPartially` |
+| 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled`·`PaymentPartiallyRefunded` |
 | 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled` / `auth.events`: `UserRegistered` |
 | 테이블 CDC (읽기 모델 복제) | `<소유 서비스>.cdc.<테이블>` | 0~N | `product.cdc.products` (Debezium, 비즈니스 코드가 내지 않음) |
 | 처리 불가 | `<토픽>.DLT` | 운영 도구 | `scripts/dlt.sh` 로 조회·재처리 |

@@ -25,6 +25,12 @@ public interface PaymentGatewayPort {
     /** 승인된 거래 환불(취소). 같은 주문으로 여러 번 불러도 한 번만 환불된다. 승인 거래가 없으면 아무것도 하지 않는다 */
     void refund(UUID orderId);
 
+    /**
+     * 승인된 거래의 부분 환불 (ADR 0024). refundId 가 멱등 키라 같은 환불을 여러 번 불러도 한 번만 환불된다
+     * (실제 PG 의 부분 취소 요청 번호 중복 방지와 같은 계약)
+     */
+    void refundPartially(UUID orderId, UUID refundId, Money amount);
+
     record GatewayResult(boolean approved, String transactionId, String reason) {
 
         public static GatewayResult approved(String transactionId) {

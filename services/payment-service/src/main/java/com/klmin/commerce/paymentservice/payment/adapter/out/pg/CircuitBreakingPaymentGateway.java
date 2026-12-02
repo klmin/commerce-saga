@@ -93,6 +93,12 @@ class CircuitBreakingPaymentGateway implements PaymentGatewayPort {
         delegate.refund(orderId);
     }
 
+    // 부분 환불도 회로에 넣지 않는다: 보정 스케줄러가 회로와 무관하게 끝까지 환불한다
+    @Override
+    public void refundPartially(UUID orderId, UUID refundId, Money amount) {
+        delegate.refundPartially(orderId, refundId, amount);
+    }
+
     CircuitBreaker.State state() {
         return circuitBreaker.getState();
     }

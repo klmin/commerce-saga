@@ -112,5 +112,10 @@ class CircuitBreakingPaymentGatewayTest {
         public void refund(UUID orderId) {
             refunds.incrementAndGet();
         }
+
+        @Override
+        public void refundPartially(UUID orderId, UUID refundId, Money amount) {
+            refunds.incrementAndGet();
+        }
     }
 }

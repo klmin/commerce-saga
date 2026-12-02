@@ -55,6 +55,13 @@ class FakePaymentGateway implements PaymentGatewayPort, PaymentGatewayFaultPort,
             update fake_pg_transactions set refunded = true where order_id = ? and approved and not refunded
             """;
 
+    // 부분 환불: 승인 거래가 있을 때만 원장에 남긴다. refund_id 가 멱등 키라 같은 환불을 두 번 남기지 않는다
+    private static final String REFUND_PARTIALLY = """
+            insert into fake_pg_refunds (refund_id, order_id, amount)
+            select ?, order_id, ? from fake_pg_transactions where order_id = ? and approved
+            on conflict (refund_id) do nothing
+            """;
+
     private final AtomicReference<Settings> settings;
     // 트랜잭션에 참여하지 않는 별도 JdbcClient. 호출 시점에 바로 커밋된다 (PG 는 우리 트랜잭션을 모른다)
     private final JdbcClient ledger;
@@ -118,6 +125,11 @@ class FakePaymentGateway implements PaymentGatewayPort, PaymentGatewayFaultPort,
     @Override
     public void refund(UUID orderId) {
         ledger.sql(REFUND).param(orderId).update();
+    }
+
+    @Override
+    public void refundPartially(UUID orderId, UUID refundId, Money amount) {
+        ledger.sql(REFUND_PARTIALLY).params(refundId, amount.value(), orderId).update();
     }
 
     private GatewayResult find(UUID orderId) {
