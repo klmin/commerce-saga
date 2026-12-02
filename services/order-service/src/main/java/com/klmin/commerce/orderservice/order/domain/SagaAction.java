@@ -1,5 +1,7 @@
 package com.klmin.commerce.orderservice.order.domain;
 
+import java.util.UUID;
+
 /**
  * Saga 전이 결과로 해야 할 일. 도메인은 무엇을 할지만 정하고, 메시지 발행·주문 상태 반영은 애플리케이션이 한다.
  */
@@ -41,6 +43,25 @@ public sealed interface SagaAction {
         public Cancel(String reason) {
             this(reason, false);
         }
+    }
+
+    /** 부분 취소: 취소 건의 현금을 부분 환불 (ADR 0024) */
+    record RefundPaymentPartially(UUID cancellationId, Money amount) implements SagaAction {
+    }
+
+    /** 부분 취소: 취소 건의 포인트를 돌려줌 (ADR 0024) */
+    record RefundPointPartially(UUID cancellationId, Points amount) implements SagaAction {
+    }
+
+    /** 부분 취소: 취소 건의 줄을 가용 재고로 다시 들임. 상품 id 는 주문의 줄에서 읽는다 (ADR 0024) */
+    record ReturnStockLines(UUID cancellationId) implements SagaAction {
+    }
+
+    /**
+     * 부분 취소가 끝남: 취소 건 완료 처리 + 이벤트 (ADR 0024).
+     * orderCancelled 면 마지막 줄까지 취소돼 주문이 CANCELLED 가 된다 (OrderCancelled 만 낸다), 아니면 OrderPartiallyCancelled
+     */
+    record FinishPartialCancel(UUID cancellationId, boolean orderCancelled) implements SagaAction {
     }
 
     /** 현재 단계와 맞지 않는 응답 (중복·늦은 응답). 아무것도 하지 않는다 */

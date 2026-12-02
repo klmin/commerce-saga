@@ -10,6 +10,8 @@ import com.klmin.commerce.orderservice.order.application.port.in.ListMyOrdersQue
 import com.klmin.commerce.orderservice.order.application.port.in.ListMyOrdersUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderResult;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelResult;
+import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelUseCase;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -39,9 +41,12 @@ class OrderController {
     private final GetOrderUseCase getOrderUseCase;
     private final ListMyOrdersUseCase listMyOrdersUseCase;
     private final CancelOrderUseCase cancelOrderUseCase;
+    private final RequestPartialCancelUseCase partialCancelUseCase;
 
     OrderController(PlaceOrderUseCase placeOrderUseCase, GetOrderUseCase getOrderUseCase,
-                    ListMyOrdersUseCase listMyOrdersUseCase, CancelOrderUseCase cancelOrderUseCase) {
+                    ListMyOrdersUseCase listMyOrdersUseCase, CancelOrderUseCase cancelOrderUseCase,
+                    RequestPartialCancelUseCase partialCancelUseCase) {
+        this.partialCancelUseCase = partialCancelUseCase;
         this.cancelOrderUseCase = cancelOrderUseCase;
         this.placeOrderUseCase = placeOrderUseCase;
         this.getOrderUseCase = getOrderUseCase;
@@ -83,17 +88,34 @@ class OrderController {
     OrderResponse getOrder(
             @CurrentUserId UUID userId,
             @PathVariable UUID orderId) {
-        return OrderResponse.from(getOrderUseCase.getOrder(new GetOrderQuery(orderId, userId)));
+        return OrderResponse.from(getOrderUseCase.getOrder(new GetOrderQuery(orderId, userId)),
+                partialCancelUseCase.returnWindow());
     }
 
     /**
-     * 주문 취소 (ADR 0020). 본인 주문만(남의 주문은 404). 진행 중이면 다음 응답에서, 완료됐으면 결제 취소(환불)부터 되돌린다.
+     * 주문 취소 (ADR 0020). 본인 주문만(남의 주문은 404). 진행 중이면 다음 응답에서 되돌리고, 완료됐으면 남은 줄 전부의
+     * 취소 건으로 결제 환불부터 되돌린다 (ADR 0024, 완료 후 기한이 지났거나 다른 취소가 진행 중이면 409).
      * 접수되면 202(결과는 주문 상태·Saga 타임라인으로 본다), 이미 취소된 주문이면 200. 여러 번 보내도 한 번만 반영된다
      */
     @PostMapping("/{orderId}/cancel")
     ResponseEntity<OrderResponse> cancelOrder(@CurrentUserId UUID userId, @PathVariable UUID orderId) {
         CancelOrderResult result = cancelOrderUseCase.cancelOrder(new CancelOrderCommand(orderId, userId));
         return ResponseEntity.status(result.inProgress() ? HttpStatus.ACCEPTED : HttpStatus.OK)
-                .body(OrderResponse.from(result.order()));
+                .body(OrderResponse.from(result.order(), partialCancelUseCase.returnWindow()));
+    }
+
+    /**
+     * 완료된 주문의 상품을 골라 취소·반품 (ADR 0024). 본인 주문만(남의 주문은 404). 접수되면 202 + 취소 건 id.
+     * 400: 빈 목록·중복·주문에 없는 상품. 409: 완료되지 않은 주문, 기한 지남, 이미 취소된 상품, 진행 중인 다른 취소.
+     * 진행 중인 취소 건과 같은 상품으로 다시 보내면 같은 취소 건으로 202 (멱등)
+     */
+    @PostMapping("/{orderId}/cancellations")
+    ResponseEntity<PartialCancelResponse> requestPartialCancel(
+            @CurrentUserId UUID userId,
+            @PathVariable UUID orderId,
+            @Valid @RequestBody PartialCancelRequest request) {
+        RequestPartialCancelResult result = partialCancelUseCase.requestPartialCancel(request.toCommand(orderId, userId));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(new PartialCancelResponse(result.cancellationId(),
+                OrderResponse.from(result.order(), partialCancelUseCase.returnWindow())));
     }
 }

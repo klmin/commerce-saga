@@ -1,7 +1,8 @@
 // 주문·Saga 응답을 화면 문구와 단계로 바꾼다. 순수 함수라 서버·클라이언트 어디서나 쓴다.
 // Saga 상태 전이는 order-service OrderSaga 와 같다: 재고 예약 → 포인트 차감(쓸 때만) → 결제(낼 돈이 있을 때만) → 완료.
 // 실패하면 이미 한 단계를 역순으로 되돌린다: (결제 취소) → 포인트 환불(차감했을 때만) → 재고 해제 → 취소 (ADR 0003)
-// 사용자 취소(ADR 0020): 진행 중이면 다음 응답에서 위처럼 되돌리고, 완료 후면 결제 취소 → 포인트 환불 → 재고 반환 → 취소
+// 사용자 취소(ADR 0020): 진행 중이면 다음 응답에서 위처럼 되돌린다
+// 완료 후 취소·반품(ADR 0024): 취소 건마다 결제 환불 → 포인트 환불 → 재고 반환. 마지막 줄까지 취소되면 주문 취소
 
 type StatusTone = "progress" | "success" | "danger";
 
@@ -35,6 +36,9 @@ export const SAGA_STATE_LABEL: Record<string, string> = {
   REFUNDING_POINT: "포인트 환불 중",
   RELEASING_STOCK: "재고 해제 중",
   RETURNING_STOCK: "재고 반환 중",
+  PARTIAL_REFUNDING_PAYMENT: "결제 환불 중",
+  PARTIAL_REFUNDING_POINT: "포인트 환불 중",
+  PARTIAL_RETURNING_STOCK: "재고 반환 중",
   CANCELLED: "취소",
 };
 
@@ -53,6 +57,10 @@ export const SAGA_EVENT_LABEL: Record<string, string> = {
   TIMEOUT_GIVE_UP: "응답 없음, 되돌리기 시작",
   CANCEL_REQUESTED: "취소 요청",
   STOCK_RETURNED: "재고 반환됨",
+  PARTIAL_CANCEL_REQUESTED: "취소·반품 요청",
+  PAYMENT_PARTIALLY_REFUNDED: "결제 환불됨",
+  POINT_PARTIALLY_REFUNDED: "포인트 환불됨",
+  STOCK_LINES_RETURNED: "재고 반환됨",
 };
 
 export function orderStatusLabel(status: string) {
@@ -72,6 +80,9 @@ const COMPENSATION_STATES = new Set([
   "REFUNDING_POINT",
   "RELEASING_STOCK",
   "RETURNING_STOCK",
+  "PARTIAL_REFUNDING_PAYMENT",
+  "PARTIAL_REFUNDING_POINT",
+  "PARTIAL_RETURNING_STOCK",
   "CANCELLED",
 ]);
 const FAILURE_EVENTS = new Set([
@@ -135,6 +146,11 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
       undoingState: string;
       /** 같은 단계를 다른 방법으로 되돌리는 경우 (재고: 완료 후 취소면 해제 대신 반환, ADR 0020) */
       altUndo?: { event: string; label: string; state: string };
+      /**
+       * 완료된 주문의 취소·반품(ADR 0024)으로 되돌리는 경우. 일부 상품만 취소하면 주문은 완료로 남으므로
+       * 주문 전체가 취소됐을 때(CANCELLED)만 이 단계를 되돌린 것으로 본다. 줄 단위 표시는 주문 상세가 한다
+       */
+      partialUndo: { event: string; label: string; state: string };
     },
   ): SagaStep => {
     if (opts.skip) {
@@ -146,6 +162,9 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
     if (opts.altUndo && events.has(opts.altUndo.event)) {
       return { key, label, status: "undone", note: opts.altUndo.label };
     }
+    if (state === "CANCELLED" && events.has(opts.partialUndo.event)) {
+      return { key, label, status: "undone", note: opts.partialUndo.label };
+    }
     if (events.has(opts.fail)) {
       return { key, label, status: "failed" };
     }
@@ -154,6 +173,9 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
     }
     if (opts.altUndo && state === opts.altUndo.state) {
       return { key, label, status: "current", note: `${opts.altUndo.label} 중` };
+    }
+    if (state === opts.partialUndo.state) {
+      return { key, label, status: "current", note: `${opts.partialUndo.label} 중` };
     }
     if (events.has(opts.ok)) {
       return { key, label, status: "done" };
@@ -178,6 +200,11 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
       undoLabel: "재고 해제",
       undoingState: "RELEASING_STOCK",
       altUndo: { event: "STOCK_RETURNED", label: "재고 반환", state: "RETURNING_STOCK" },
+      partialUndo: {
+        event: "STOCK_LINES_RETURNED",
+        label: "재고 반환",
+        state: "PARTIAL_RETURNING_STOCK",
+      },
     }),
     step("point", "포인트 차감", {
       skip: order.pointAmount === 0,
@@ -187,6 +214,11 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
       undo: "POINT_REFUNDED",
       undoLabel: "포인트 환불",
       undoingState: "REFUNDING_POINT",
+      partialUndo: {
+        event: "POINT_PARTIALLY_REFUNDED",
+        label: "포인트 환불",
+        state: "PARTIAL_REFUNDING_POINT",
+      },
     }),
     step("payment", "결제", {
       skip: order.paidAmount === 0,
@@ -196,6 +228,11 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
       undo: "PAYMENT_CANCELLED",
       undoLabel: "결제 취소",
       undoingState: "CANCELLING_PAYMENT",
+      partialUndo: {
+        event: "PAYMENT_PARTIALLY_REFUNDED",
+        label: "결제 환불",
+        state: "PARTIAL_REFUNDING_PAYMENT",
+      },
     }),
   ];
 
@@ -204,7 +241,13 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
   const last: SagaStep = {
     key: "done",
     label: state === "CANCELLED" || events.has("CANCEL_REQUESTED") ? "주문 취소" : "주문 완료",
-    status: state === "COMPLETED" ? "done" : state === "CANCELLED" ? "failed" : "pending",
+    // 완료 후 취소·반품 중(PARTIAL_*)에도 주문은 아직 완료다. 마지막 줄까지 취소되면 CANCELLED 로 바뀐다
+    status:
+      state === "COMPLETED" || state.startsWith("PARTIAL_")
+        ? "done"
+        : state === "CANCELLED"
+          ? "failed"
+          : "pending",
   };
   return [...steps, last];
 }

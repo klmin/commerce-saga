@@ -4,6 +4,7 @@ import com.klmin.commerce.contract.MessageHeaders;
 import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.order.OrderCancelled;
 import com.klmin.commerce.contract.order.OrderCompleted;
+import com.klmin.commerce.contract.order.OrderPartiallyCancelled;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 import org.slf4j.Logger;
@@ -16,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /**
- * order.events 구독 (코레오그래피). 주문 완료·취소를 사용자 알림으로 남긴다 (실제 발송은 로그로 대신한다).
+ * order.events 구독 (코레오그래피). 주문 완료·취소·부분 취소(ADR 0024)를 사용자 알림으로 남긴다 (실제 발송은 로그로 대신한다).
  * <p>
  * order-service 는 이 서비스를 모른다. 이 서비스가 내려가 있어도 주문은 완료되고, 다시 뜨면 밀린 이벤트를 처리한다.
  * 같은 이벤트가 다시 와도 (order_id, type) 유니크로 알림은 한 번만 만든다. 관심 없는 이벤트 타입은 건너뛰고,
@@ -49,6 +50,22 @@ class OrderEventsListener {
         } else if (OrderCancelled.TYPE.equals(type)) {
             OrderCancelled e = read(record, OrderCancelled.class);
             notify(requireOrderId(e.orderId(), record), requireUserId(e.userId(), record), type, "주문이 취소되었습니다.");
+        } else if (OrderPartiallyCancelled.TYPE.equals(type)) {
+            // 한 주문에 여러 번 올 수 있어 취소 건마다 알림 하나 (ADR 0024)
+            OrderPartiallyCancelled e = read(record, OrderPartiallyCancelled.class);
+            UUID orderId = requireOrderId(e.orderId(), record);
+            UUID userId = requireUserId(e.userId(), record);
+            if (e.cancellationId() == null) {
+                throw new NonRetryableMessageException("cancellationId missing: " + describe(record));
+            }
+            String message = "주문의 일부 상품이 취소되었습니다. 환불 " + e.refundAmount() + "원, 포인트 "
+                    + e.refundPoint() + "P 반환";
+            if (repository.insertIfAbsent(orderId, userId, type, e.cancellationId(), message)) {
+                log.info("알림 발송: {} (orderId={}, userId={}, cancellationId={})", type, orderId, userId,
+                        e.cancellationId());
+            } else {
+                log.info("중복 이벤트, 알림 생략: {} (orderId={}, cancellationId={})", type, orderId, e.cancellationId());
+            }
         }
     }
 

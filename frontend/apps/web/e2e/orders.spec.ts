@@ -25,7 +25,7 @@ test("포인트를 써서 주문하면 Saga 가 재고 → 포인트 → 결제 
   await expect(page.getByText("700P")).toBeVisible();
 });
 
-// 주문 취소 (ADR 0020): 완료된 주문도 취소하면 결제 취소 → 포인트 환불 → 재고 반환으로 되돌아간다
+// 주문 취소 (ADR 0020·0024): 완료된 주문을 취소하면 남은 줄 전부의 취소 건으로 결제 환불 → 포인트 환불 → 재고 반환
 test("완료된 주문을 취소하면 결제·포인트가 환불되고 재고가 반환된다", async ({ page }) => {
   await signUpFresh(page);
   await page.goto(`/orders/new?productId=${SEED_PRODUCT.mouse}`);
@@ -44,8 +44,9 @@ test("완료된 주문을 취소하면 결제·포인트가 환불되고 재고�
   await expect(steps.nth(0)).toHaveAttribute("data-status", "undone");
   await expect(steps.nth(0)).toContainText("재고 반환");
   await expect(steps.nth(1)).toContainText("포인트 환불");
-  await expect(steps.nth(2)).toContainText("결제 취소");
-  await expect(page.getByText("STOCK_RETURNED")).toBeVisible();
+  // 완료 후 취소는 남은 줄 전부의 취소 건으로 결제 환불 → 포인트 환불 → 재고 반환 (ADR 0024)
+  await expect(steps.nth(2)).toContainText("결제 환불");
+  await expect(page.getByText("STOCK_LINES_RETURNED")).toBeVisible();
 
   // 포인트가 가입 축하 1,000P 그대로
   await page.goto("/");

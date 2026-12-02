@@ -3,6 +3,7 @@ package com.klmin.commerce.notificationservice;
 import com.klmin.commerce.contract.MessageHeaders;
 import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.order.OrderCompleted;
+import com.klmin.commerce.contract.order.OrderPartiallyCancelled;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.JacksonException;
@@ -42,6 +43,28 @@ class OrderEventsListenerTest {
                 + "\",\"userId\":\"" + USER + "\",\"totalAmount\":2000,\"pointAmount\":500,\"paidAmount\":1500}"));
 
         verify(repository).insertIfAbsent(eq(orderId), eq(USER), eq(OrderCompleted.TYPE), anyString());
+    }
+
+    // 부분 취소 (ADR 0024): 취소 건마다 알림 하나
+    @Test
+    void orderPartiallyCancelled_createsNotificationPerCancellation() {
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+
+        listener.onMessage(record(OrderPartiallyCancelled.TYPE, "{\"orderId\":\"" + orderId + "\",\"userId\":\"" + USER
+                + "\",\"cancellationId\":\"" + cancellationId + "\",\"productIds\":[\"" + UUID.randomUUID()
+                + "\"],\"refundAmount\":1500,\"refundPoint\":500}"));
+
+        verify(repository).insertIfAbsent(eq(orderId), eq(USER), eq(OrderPartiallyCancelled.TYPE), eq(cancellationId),
+                org.mockito.ArgumentMatchers.startsWith("주문의 일부 상품이 취소되었습니다."));
+    }
+
+    @Test
+    void orderPartiallyCancelled_withoutCancellationId_isNonRetryable() {
+        assertThatThrownBy(() -> listener.onMessage(record(OrderPartiallyCancelled.TYPE, "{\"orderId\":\""
+                + UUID.randomUUID() + "\",\"userId\":\"" + USER + "\",\"refundAmount\":1,\"refundPoint\":0}")))
+                .isInstanceOf(NonRetryableMessageException.class);
+        verifyNoInteractions(repository);
     }
 
     @Test

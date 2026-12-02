@@ -30,6 +30,11 @@ public record OrderSummaryResult(
         return totalAmount - pointAmount;
     }
 
-    public record Line(UUID productId, int quantity, long unitPrice) {
+    /** @param cancellationId 부분 취소로 이 줄을 취소한 취소 건 (ADR 0024, 없으면 null) */
+    public record Line(UUID productId, int quantity, long unitPrice, UUID cancellationId) {
+
+        public Line(UUID productId, int quantity, long unitPrice) {
+            this(productId, quantity, unitPrice, null);
+        }
     }
 }

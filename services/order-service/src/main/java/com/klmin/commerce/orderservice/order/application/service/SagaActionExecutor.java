@@ -8,10 +8,13 @@ import com.klmin.commerce.orderservice.order.application.port.out.SagaOutcomePor
 import com.klmin.commerce.orderservice.order.application.port.out.SaveOrderPort;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderSaga;
+import com.klmin.commerce.orderservice.order.domain.OrderStatus;
+import com.klmin.commerce.orderservice.order.domain.ProductId;
 import com.klmin.commerce.orderservice.order.domain.SagaAction;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -45,6 +48,32 @@ final class SagaActionExecutor {
             case SagaAction.ReleaseStock _ -> commandPort.releaseStock(orderId);
             case SagaAction.ReturnStock _ -> commandPort.returnStock(orderId);
             case SagaAction.CancelPayment cancel -> commandPort.cancelPayment(orderId, saga.userId(), cancel.amount());
+            case SagaAction.RefundPaymentPartially refund ->
+                    commandPort.refundPaymentPartially(orderId, refund.cancellationId(), refund.amount());
+            case SagaAction.RefundPointPartially refund ->
+                    commandPort.refundPointPartially(orderId, refund.cancellationId(), refund.amount());
+            case SagaAction.ReturnStockLines returning -> {
+                List<ProductId> productIds = loadOrder(orderId).productIdsOf(returning.cancellationId());
+                if (productIds.isEmpty()) {
+                    throw new InvariantViolationException("cancellation has no lines: orderId=" + orderId
+                            + ", cancellationId=" + returning.cancellationId());
+                }
+                commandPort.returnStockLines(orderId, returning.cancellationId(), productIds);
+            }
+            // 부분 취소는 Saga 처리 시간 지표에 넣지 않는다 (완료 때 이미 한 번 셌다)
+            case SagaAction.FinishPartialCancel finish -> {
+                Order order = loadOrder(orderId);
+                if (order.completeCancellation(finish.cancellationId(), now)) {
+                    saveOrderPort.update(order);
+                    // 마지막 줄까지 취소됐으면 주문 취소와 같다: OrderCancelled 만 낸다 (같은 일을 두 이벤트로 알리지 않는다)
+                    if (order.status() == OrderStatus.CANCELLED) {
+                        eventPort.orderCancelled(order, true);
+                    } else {
+                        eventPort.orderPartiallyCancelled(order, order.cancellation(finish.cancellationId())
+                                .orElseThrow());
+                    }
+                }
+            }
             case SagaAction.Complete _ -> {
                 Order order = loadOrder(orderId);
                 if (order.complete(now)) {

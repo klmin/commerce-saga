@@ -21,7 +21,8 @@ record OrderSummaryResponse(
     static OrderSummaryResponse from(OrderSummaryResult s) {
         return new OrderSummaryResponse(s.orderId(), s.status(), s.totalAmount(), s.pointAmount(), s.paidAmount(),
                 s.cancelReason(),
-                s.lines().stream().map(l -> new OrderResponse.Line(l.productId(), l.quantity(), l.unitPrice())).toList(),
+                s.lines().stream().map(l -> new OrderResponse.Line(l.productId(), l.quantity(), l.unitPrice(),
+                        l.cancellationId() != null, l.cancellationId())).toList(),
                 s.createdAt(), s.updatedAt(), s.cancelRequestedAt());
     }
 }

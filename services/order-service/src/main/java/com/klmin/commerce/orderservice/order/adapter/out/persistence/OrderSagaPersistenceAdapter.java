@@ -61,6 +61,13 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
         entity.change(saga.state(), saga.pointUsed(), saga.failureReason(), saga.stepResends(),
                 saga.cancelRequested(), saga.afterCompletion(), saga.updatedAt(), traceContext.currentTraceparent(),
                 toEmbeddables(saga.history()));
+        OrderSaga.PartialCancel current = saga.currentCancel();
+        if (current == null) {
+            entity.changeCurrentCancel(null, null, null, false);
+        } else {
+            entity.changeCurrentCancel(current.cancellationId(), current.refundAmount().value(),
+                    current.refundPoint().value(), current.cancelsRest());
+        }
     }
 
     private static List<SagaHistoryEmbeddable> toEmbeddables(List<SagaHistoryEntry> history) {
@@ -74,6 +81,9 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
                 Money.of(e.getPaidAmount()),
                 e.getState(), e.isPointUsed(), e.getFailureReason(), e.getStepResends(), e.isCancelRequested(),
                 e.isAfterCompletion(),
+                e.getCurrentCancellationId() == null ? null : new OrderSaga.PartialCancel(e.getCurrentCancellationId(),
+                        Money.of(e.getCurrentRefundAmount()), Points.of(e.getCurrentRefundPoint()),
+                        e.isCurrentCancelsRest()),
                 e.getHistory().stream()
                         .map(h -> new SagaHistoryEntry(h.getEvent(), h.getState(), h.getReason(), h.getOccurredAt()))
                         .toList(),

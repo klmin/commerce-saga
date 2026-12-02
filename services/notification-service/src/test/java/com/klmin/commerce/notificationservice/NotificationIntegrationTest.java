@@ -4,6 +4,7 @@ import com.klmin.commerce.contract.MessageHeaders;
 import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.order.OrderCancelled;
 import com.klmin.commerce.contract.order.OrderCompleted;
+import com.klmin.commerce.contract.order.OrderPartiallyCancelled;
 import com.jayway.jsonpath.JsonPath;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -80,6 +82,32 @@ class NotificationIntegrationTest {
                 .andExpect(jsonPath("$[0].type").value(OrderCompleted.TYPE));
         mvc.perform(get("/notifications/me").with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))))
                 .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    // 부분 취소 (ADR 0024): 한 주문의 취소 건마다 알림 하나. 같은 취소 건의 재전달은 하나로, 마지막 취소(OrderCancelled)는 따로
+    @Test
+    void partialCancellations_oneNotificationPerCancellation() {
+        UUID userId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID c1 = UUID.randomUUID();
+        UUID c2 = UUID.randomUUID();
+
+        send(orderId, OrderPartiallyCancelled.TYPE,
+                new OrderPartiallyCancelled(orderId, userId, c1, List.of(UUID.randomUUID()), 1_000L, 0L));
+        send(orderId, OrderPartiallyCancelled.TYPE,
+                new OrderPartiallyCancelled(orderId, userId, c1, List.of(UUID.randomUUID()), 1_000L, 0L));
+        send(orderId, OrderPartiallyCancelled.TYPE,
+                new OrderPartiallyCancelled(orderId, userId, c2, List.of(UUID.randomUUID()), 500L, 300L));
+        send(orderId, OrderCancelled.TYPE, new OrderCancelled(orderId, userId, "사용자 취소", true));
+
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(repository.findByUser(userId, null, 10)).hasSize(3));
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(repository.findByUser(userId, null, 10))
+                        .extracting(NotificationRepository.Notification::type)
+                        .containsExactly(OrderCancelled.TYPE, OrderPartiallyCancelled.TYPE,
+                                OrderPartiallyCancelled.TYPE));
+        assertThat(repository.findByUser(userId, null, 10).get(1).message()).contains("일부 상품이 취소");
     }
 
     @Test

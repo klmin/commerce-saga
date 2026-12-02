@@ -4,18 +4,23 @@ import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.inventory.ReleaseStock;
 import com.klmin.commerce.contract.inventory.ReserveStock;
 import com.klmin.commerce.contract.inventory.ReturnStock;
+import com.klmin.commerce.contract.inventory.ReturnStockLines;
 import com.klmin.commerce.contract.payment.CancelPayment;
 import com.klmin.commerce.contract.payment.Pay;
+import com.klmin.commerce.contract.payment.RefundPaymentPartially;
 import com.klmin.commerce.contract.point.RefundPoint;
+import com.klmin.commerce.contract.point.RefundPointPartially;
 import com.klmin.commerce.contract.point.UsePoint;
 import com.klmin.commerce.orderservice.order.application.port.out.SagaCommandPort;
 import com.klmin.commerce.orderservice.order.domain.Money;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.Points;
+import com.klmin.commerce.orderservice.order.domain.ProductId;
 import com.klmin.commerce.orderservice.order.domain.UserId;
 import com.klmin.commerce.outbox.OutboxWriter;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.UUID;
 
 /** Saga 커맨드를 각 서비스의 command 토픽 outbox 에 저장한다. 메시지 키 = orderId */
@@ -68,5 +73,23 @@ class SagaCommandOutboxAdapter implements SagaCommandPort {
     public void cancelPayment(UUID orderId, UserId userId, Money amount) {
         outboxWriter.append(Topics.PAYMENT_COMMAND, orderId.toString(), CancelPayment.TYPE,
                 new CancelPayment(orderId, userId.value(), amount.value()));
+    }
+
+    @Override
+    public void refundPaymentPartially(UUID orderId, UUID cancellationId, Money amount) {
+        outboxWriter.append(Topics.PAYMENT_COMMAND, orderId.toString(), RefundPaymentPartially.TYPE,
+                new RefundPaymentPartially(orderId, cancellationId, amount.value()));
+    }
+
+    @Override
+    public void refundPointPartially(UUID orderId, UUID cancellationId, Points amount) {
+        outboxWriter.append(Topics.POINT_COMMAND, orderId.toString(), RefundPointPartially.TYPE,
+                new RefundPointPartially(orderId, cancellationId, amount.value()));
+    }
+
+    @Override
+    public void returnStockLines(UUID orderId, UUID cancellationId, List<ProductId> productIds) {
+        outboxWriter.append(Topics.INVENTORY_COMMAND, orderId.toString(), ReturnStockLines.TYPE,
+                new ReturnStockLines(orderId, cancellationId, productIds.stream().map(ProductId::value).toList()));
     }
 }

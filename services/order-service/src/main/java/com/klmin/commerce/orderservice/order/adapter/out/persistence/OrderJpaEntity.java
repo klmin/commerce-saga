@@ -44,6 +44,10 @@ class OrderJpaEntity {
     @Column(name = "cancel_requested_at")
     private Instant cancelRequestedAt;
 
+    // 완료 시각 (ADR 0024, 완료 후 취소·반품 기한의 시작)
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -76,15 +80,35 @@ class OrderJpaEntity {
         this.lines = new ArrayList<>(lines);
     }
 
-    void changeStatus(OrderStatus status, String cancelReason, Instant cancelRequestedAt, Instant updatedAt) {
+    void changeStatus(OrderStatus status, String cancelReason, Instant cancelRequestedAt, Instant completedAt,
+                      Instant updatedAt) {
         this.status = status;
         this.cancelReason = cancelReason;
         this.cancelRequestedAt = cancelRequestedAt;
+        this.completedAt = completedAt;
         this.updatedAt = updatedAt;
+    }
+
+    /** 줄의 취소 건 표시만 바뀐다 (ADR 0024). 바뀐 줄만 갈아 끼워 그 줄만 UPDATE 된다 */
+    void changeLineCancellations(List<UUID> cancellationIds) {
+        if (cancellationIds.size() != lines.size()) {
+            throw new IllegalStateException("order lines changed: " + id);
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            OrderLineEmbeddable line = lines.get(i);
+            if (!java.util.Objects.equals(line.getCancellationId(), cancellationIds.get(i))) {
+                lines.set(i, new OrderLineEmbeddable(line.getProductId(), line.getQuantity(), line.getUnitPrice(),
+                        cancellationIds.get(i)));
+            }
+        }
     }
 
     Instant getCancelRequestedAt() {
         return cancelRequestedAt;
+    }
+
+    Instant getCompletedAt() {
+        return completedAt;
     }
 
     UUID getId() {
