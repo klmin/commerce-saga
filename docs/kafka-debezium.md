@@ -40,7 +40,7 @@ flowchart LR
     hb["__debezium-heartbeat.*"]
   end
 
-  subgraph CONS["받는 서비스"]
+  subgraph CONS["받는 서비스 (outbox 메시지: inventory · point · payment · order · notification)"]
     pm["processed_message INSERT<br/>(같은 트랜잭션 첫 줄)"]
     work["처리 + 응답 outbox"]
   end
@@ -56,7 +56,7 @@ flowchart LR
   cmd --> pm
   rep --> pm
   evt --> pm
-  cdc --> pm
+  cdc --> esv["search-service<br/>processed_message 없음<br/>ES 외부 버전 = 원본 LSN<br/>같은·옛 버전이면 건너뜀"]
   pm -->|"처음"| work
   pm -->|"이미 있음"| skip["건너뜀"]
   pm -->|"다시 해도 같은 오류"| dlt
@@ -92,8 +92,10 @@ product_db.products 의 행 변경 (outbox 없이 테이블 그대로)
  → product-cdc 커넥터 (필요한 컬럼만)
  → 변경 후 행만 꺼냄(ExtractNewRecordState) · 키 = 상품 id · 토픽 이름 product.cdc.products
  → 삭제는 tombstone (search-service 가 색인에서 지운다)
+ → search-service 는 processed_message·outbox 를 쓰지 않는다. 원본 LSN 을 Elasticsearch 외부 버전으로 써서
+   같은 버전·옛 버전(중복·늦게 온 변경)은 색인이 거절한다 (ProductIndexingService, ADR 0010)
 
-[받는 쪽: 한 트랜잭션]
+[받는 쪽: 한 트랜잭션 (outbox 로 온 커맨드·응답·이벤트. 상품 CDC 는 위처럼 ES 버전으로)]
 @KafkaListener
  ├ 첫 줄: processed_message 에 헤더 id INSERT ... ON CONFLICT DO NOTHING
  │   0행(이미 있음) → 아무것도 하지 않고 끝냄 (같은 메시지 재전달)
@@ -183,7 +185,7 @@ sequenceDiagram
 
 ## 7. 운영할 때 볼 것
 
-- **커넥터 상태:** `curl localhost:8083/connectors?expand=status` (compose), `kubectl -n commerce get kafkaconnector` (EKS)
+- **커넥터 상태:** `curl localhost:8088/connectors?expand=status` (compose. 컨테이너 8083 을 호스트 `CONNECT_PORT`, 기본 8088 로 연다), `kubectl -n commerce get kafkaconnector` (EKS)
 - **slot 지연:** 커넥터가 멈추면 slot 이 WAL 을 붙잡아 디스크가 찬다. `pg_replication_slots` 의 `confirmed_flush_lsn` 을 본다. Debezium 모드에서 slot(커넥터)이 아직 없으면 서비스는 기동 때 경고만 남기고, 그 사이의 outbox 쓰기는 `OutboxNotReadyException` 으로 롤백해 메시지를 잃지 않는다(`libs/outbox` 의 `DebeziumSlotCheck`·`OutboxWriter`). 순서: 서비스 기동 → 커넥터 등록 → 트래픽
 - **컨슈머 지연·DLT:** Grafana 대시보드 `commerce-saga` (kafka-exporter 의 lag, DLT 메시지 수)
 - **DLT 재처리:** `scripts/dlt.sh` ([시나리오 6](scenarios/06-poison-message-dlt.md))
