@@ -4,7 +4,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 
-import { cancelOrder, getOrder, getOrderSaga, type Order } from "@/api/orders";
+import {
+  cancelOrder,
+  getOrder,
+  getOrderSaga,
+  requestCancellation,
+  type Order,
+  type OrderCancellation,
+} from "@/api/orders";
 import { productNames } from "@/api/products";
 import { OrderStatusBadge } from "@/components/order-status-badge";
 import { LoadError, Page } from "@commerce/ui/page";
@@ -12,8 +19,15 @@ import { SagaStepList, SagaTimeline } from "@/components/saga-progress";
 import { OrderDetailSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
 import { formatTime, orderTitle } from "@/lib/orders/format";
+import {
+  canReturnItems,
+  hasCancellationInProgress,
+  isReturnWindowOver,
+  refundPreview,
+  remainingLines,
+} from "@/lib/orders/cancellation";
 import { canCancel, isFinished, sagaStateLabel, sagaSteps } from "@/lib/orders/saga-view";
-import { productName, won } from "@/lib/products";
+import { productName, won, type ProductId } from "@/lib/products";
 
 import { NotFoundPage } from "./not-found-page";
 
@@ -77,10 +91,14 @@ function CancelOrder({
     }
   }
 
+  // 완료된 주문은 남은 상품 전부를 취소·반품한다 (ADR 0024). 일부를 이미 돌려받았으면 남은 것만
+  const partlyReturned = order.lines.some((l) => l.cancelled);
   const question =
-    order.status === "COMPLETED"
-      ? "결제 금액과 포인트를 환불하고 주문을 취소할까요?"
-      : "진행 중인 주문을 취소할까요? 지금 처리 중인 단계가 끝나면 되돌립니다.";
+    order.status !== "COMPLETED"
+      ? "진행 중인 주문을 취소할까요? 지금 처리 중인 단계가 끝나면 되돌립니다."
+      : partlyReturned
+        ? "남은 상품의 결제 금액과 포인트를 환불하고 주문을 취소할까요?"
+        : "결제 금액과 포인트를 환불하고 주문을 취소할까요?";
   return (
     <div className="flex flex-col gap-2 border-t pt-3">
       {confirming ? (
@@ -124,6 +142,148 @@ function CancelOrder({
   );
 }
 
+/**
+ * 완료된 주문에서 상품을 골라 취소·반품 (ADR 0024). 줄 통째로, 완료 후 7일 안, 한 번에 하나씩.
+ * 확인 단계에서 돌려받을 현금·포인트(현금 먼저)를 보여 준다. 실제 금액은 서버가 정해 취소 건에 남긴다
+ */
+function ReturnItems({
+  order,
+  names,
+  onRequested,
+}: {
+  order: Order;
+  names?: Readonly<Record<ProductId, string>>;
+  onRequested: (updated: Order) => void;
+}) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const lines = remainingLines(order);
+  // 상품이 하나뿐이면 "주문 취소"와 같으므로 고르는 칸을 보이지 않는다
+  if (!canReturnItems(order, new Date()) || lines.length < 2) {
+    return null;
+  }
+  const preview = refundPreview(order, selected);
+
+  function toggle(productId: string, checked: boolean) {
+    setConfirming(false);
+    setSelected((now) => (checked ? [...now, productId] : now.filter((id) => id !== productId)));
+  }
+
+  async function submit() {
+    setPending(true);
+    setError(null);
+    try {
+      const result = await requestCancellation(order.orderId, selected);
+      setSelected([]);
+      setConfirming(false);
+      onRequested(result.order);
+    } catch (e) {
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <fieldset className="flex flex-col gap-2 border-t pt-3">
+      <legend className="text-sm font-medium">상품 골라 취소·반품</legend>
+      <ul className="flex flex-col gap-1 text-sm">
+        {lines.map((l) => (
+          <li key={l.productId}>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={selected.includes(l.productId)}
+                disabled={pending}
+                onChange={(e) => toggle(l.productId, e.target.checked)}
+              />
+              {productName(l.productId, names)} × {l.quantity} · {won(l.unitPrice * l.quantity)}
+            </label>
+          </li>
+        ))}
+      </ul>
+      {confirming ? (
+        <>
+          <p className="text-sm">
+            선택한 상품을 취소·반품할까요? 현금 {won(preview.cash)}
+            {preview.point > 0 && `, 포인트 ${preview.point.toLocaleString("ko-KR")}P`}를
+            돌려받습니다.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={pending}
+              onClick={() => void submit()}
+            >
+              {pending ? "요청 중..." : "취소·반품하기"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={pending}
+              onClick={() => setConfirming(false)}
+            >
+              아니요
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start"
+          disabled={selected.length === 0}
+          onClick={() => setConfirming(true)}
+        >
+          선택 상품 취소·반품
+        </Button>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** 취소·반품 내역 (취소 건마다 상품·돌려받는 금액·진행 상태) */
+function Cancellations({
+  cancellations,
+  names,
+}: {
+  cancellations: OrderCancellation[];
+  names?: Readonly<Record<ProductId, string>>;
+}) {
+  if (cancellations.length === 0) {
+    return null;
+  }
+  return (
+    <section className="flex flex-col gap-2 border-t pt-3" aria-label="취소·반품 내역">
+      <h3 className="text-sm font-medium">취소·반품 내역</h3>
+      <ul className="flex flex-col gap-2 text-sm">
+        {cancellations.map((c) => (
+          <li key={c.cancellationId} className="flex flex-col gap-0.5 rounded-md border p-2">
+            <span>{c.productIds.map((id) => productName(id, names)).join(", ")}</span>
+            <span className="text-muted-foreground">
+              환불 {won(c.refundAmount)}
+              {c.refundPoint > 0 && ` · 포인트 ${c.refundPoint.toLocaleString("ko-KR")}P`} ·{" "}
+              {c.status === "COMPLETED" ? "완료" : "처리 중"}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function OrderDetail({ orderId }: { orderId: string }) {
   const queryClient = useQueryClient();
   const [done, setDone] = useState(false);
@@ -148,10 +308,11 @@ function OrderDetail({ orderId }: { orderId: string }) {
   // 주문과 Saga 는 따로 읽어 같은 순간이 아닐 수 있다(그 사이 Saga 가 끝나면 주문은 아직 PENDING).
   // 둘 다 끝난 상태일 때만 갱신을 멈춘다. 렌더 중에 한 번만 바꾼다(끝난 뒤에는 다시 읽지 않아 값이 그대로다)
   // 완료된 주문에 취소를 요청했으면 취소가 끝날 때까지 계속 읽는다 (ADR 0020)
+  // 상품별 취소·반품(ADR 0024)이 진행 중이어도 끝날 때까지 읽는다
   const cancelling =
     order.data !== undefined &&
-    Boolean(order.data.cancelRequestedAt) &&
-    order.data.status !== "CANCELLED";
+    order.data.status !== "CANCELLED" &&
+    (Boolean(order.data.cancelRequestedAt) || hasCancellationInProgress(order.data));
   const finished =
     saga.data !== undefined &&
     order.data !== undefined &&
@@ -213,11 +374,20 @@ function OrderDetail({ orderId }: { orderId: string }) {
         <CardContent className="flex flex-col gap-4">
           <ul className="flex flex-col gap-1 text-sm">
             {order.data.lines.map((l) => (
-              <li key={l.productId} className="flex justify-between">
+              <li
+                key={l.productId}
+                className={`flex justify-between ${l.cancelled ? "text-muted-foreground" : ""}`}
+                data-cancelled={l.cancelled ? "true" : undefined}
+              >
                 <span>
-                  {productName(l.productId, names.data)} × {l.quantity}
+                  <span className={l.cancelled ? "line-through" : undefined}>
+                    {productName(l.productId, names.data)} × {l.quantity}
+                  </span>
+                  {l.cancelled && <span className="ml-2 text-xs">취소·반품</span>}
                 </span>
-                <span>{won(l.unitPrice * l.quantity)}</span>
+                <span className={l.cancelled ? "line-through" : undefined}>
+                  {won(l.unitPrice * l.quantity)}
+                </span>
               </li>
             ))}
           </ul>
@@ -230,6 +400,16 @@ function OrderDetail({ orderId }: { orderId: string }) {
             <dd className="text-right font-medium">{won(order.data.paidAmount)}</dd>
             <dt className="text-muted-foreground">주문 시각</dt>
             <dd className="text-right">{formatTime(order.data.createdAt)}</dd>
+            {order.data.status === "COMPLETED" && order.data.returnableUntil && (
+              <>
+                <dt className="text-muted-foreground">취소·반품 기한</dt>
+                <dd className="text-right" data-testid="returnable-until">
+                  {isReturnWindowOver(order.data, new Date())
+                    ? "지남"
+                    : `${formatTime(order.data.returnableUntil)}까지`}
+                </dd>
+              </>
+            )}
           </dl>
           {order.data.cancelReason && (
             <p role="alert" className="text-sm text-destructive">
@@ -241,6 +421,14 @@ function OrderDetail({ orderId }: { orderId: string }) {
               취소를 요청했습니다. 되돌리는 대로 아래에 진행 상황이 보입니다.
             </p>
           )}
+          {hasCancellationInProgress(order.data) && order.data.status !== "CANCELLED" && (
+            <p role="status" className="text-sm text-muted-foreground">
+              선택한 상품을 취소·반품하는 중입니다. 환불·재고 반환이 끝나면 아래 내역에 완료로
+              바뀝니다.
+            </p>
+          )}
+          <Cancellations cancellations={order.data.cancellations ?? []} names={names.data} />
+          <ReturnItems order={order.data} names={names.data} onRequested={onCancelRequested} />
           <CancelOrder order={order.data} onRequested={onCancelRequested} />
         </CardContent>
       </Card>

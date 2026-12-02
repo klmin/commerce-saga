@@ -22,9 +22,29 @@ export function orderBadge(order: { status: string; cancelRequestedAt?: string |
   return orderStatusLabel(order.status);
 }
 
-/** 사용자가 취소할 수 있는 주문 (취소되지 않았고 아직 요청하지 않음). 진행 중이든 완료됐든 기한 없이 (ADR 0020) */
-export function canCancel(order: { status: string; cancelRequestedAt?: string | null }): boolean {
-  return order.status !== "CANCELLED" && !order.cancelRequestedAt;
+/**
+ * 주문 전체를 취소할 수 있는가 (취소되지 않았고 아직 요청하지 않음, ADR 0020). 진행 중이면 기한이 없다.
+ * 완료된 주문은 남은 상품 전부의 취소·반품이라 기한(완료 후 7일) 안이고 진행 중인 취소 건이 없어야 한다 (ADR 0024)
+ */
+export function canCancel(
+  order: {
+    status: string;
+    cancelRequestedAt?: string | null;
+    returnableUntil?: string | null;
+    cancellations?: { status: string }[];
+  },
+  now: Date = new Date(),
+): boolean {
+  if (order.status === "CANCELLED" || order.cancelRequestedAt) {
+    return false;
+  }
+  if (order.status !== "COMPLETED") {
+    return true;
+  }
+  const windowOver =
+    Boolean(order.returnableUntil) && now.getTime() > Date.parse(order.returnableUntil as string);
+  const inProgress = (order.cancellations ?? []).some((c) => c.status === "REQUESTED");
+  return !windowOver && !inProgress;
 }
 
 export const SAGA_STATE_LABEL: Record<string, string> = {
