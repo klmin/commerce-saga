@@ -246,5 +246,6 @@ CI·배포 워크플로는 [ci-cd.md](ci-cd.md).
 
 - 왜 이 규모에 서비스를 나눴나: [ADR 0000](adr/0000-why-msa.md), 전체 배경: [브리프](commerce-msa-portfolio-brief.md)
 - 각 동작이 실제로 되는지: [시나리오](scenarios/) 0~20 (README 의 시나리오 표)
+- Kafka·Debezium 전달 경로 자세히: [kafka-debezium.md](kafka-debezium.md), 주문 Saga 의 커맨드·응답 흐름 자세히: [saga-orchestration-kafka.md](saga-orchestration-kafka.md)
 - 코드·리뷰 규칙: [AGENTS.md](../AGENTS.md)
 - 진행 기록: [PROGRESS](PROGRESS.md)
