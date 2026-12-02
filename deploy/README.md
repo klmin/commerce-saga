@@ -100,13 +100,108 @@ kubectl -n envoy-gateway-system port-forward svc/$(kubectl -n envoy-gateway-syst
 
 클러스터는 이미 있다고 본다. CI 는 이미지만 GHCR 에 올리고, 클러스터 안의 ArgoCD 가 Git 을 보고 가져간다(CI 에 클러스터 권한 없음).
 
+### 배포 흐름 (GitOps: CI 는 밀지 않고 ArgoCD 가 끌어간다)
+
+```mermaid
+flowchart LR
+  pr["PR"] --> ci["ci.yml<br/>바뀐 부분만 검사<br/>(이미지 안 올림)"] --> merge["main 머지<br/>(ci-passed 필수)"]
+  merge --> mainci["main CI"]
+  mainci --> release["release.yml<br/>① 마지막 배포 이후 main CI 통과 확인<br/>② 바뀐 이미지만 빌드 (amd64·arm64)"]
+  release -->|"push 이름:커밋 해시"| ghcr[("GHCR<br/>ghcr.io/klmin/commerce-saga/*<br/>public")]
+  release -->|"release 커밋<br/>(main 커밋 + release-tags.yaml)"| rel[("release/eks 브랜치")]
+
+  subgraph EKS["EKS 클러스터 · ns argocd"]
+    root["root Application<br/>eks/root.yaml + values-eks.yaml<br/>자동 sync · prune · selfHeal"]
+    w3["wave -3: Helm 저장소 등록<br/>(OCI: strimzi · envoyproxy)"]
+    w2["wave -2: strimzi 오퍼레이터 · envoy-gateway"]
+    w0["wave 0: commerce-saga 차트<br/>태그가 바뀐 Deployment 만 롤링"]
+    root --> w3 --> w2 --> w0
+  end
+
+  rel -->|"ArgoCD 가 감시하고 끌어감 (pull)"| root
+  ghcr -->|"노드가 이미지 pull"| w0
+  root -.->|"Notifications: 배포 완료·sync 실패·Degraded"| discord["Discord"]
 ```
-PR → CI(backend·e2e·k8s 등) → main 머지
-  → release 워크플로: 마지막 배포 이후 main CI 가 통과할 때까지 대기(실패면 중단)
-                     → 바뀐 이미지만 bootJar → GHCR push (amd64·arm64, 태그 = 이번 커밋 해시)
-                     → release/eks 에 release 커밋 (그 main 커밋 + release-tags.yaml: 이미지별 태그)
-  → EKS 의 ArgoCD: release/eks 가 움직이면 sync → 태그가 바뀐 Deployment 만 롤링 배포
+
+### 클러스터 안 구성 (`values-eks.yaml`, 경로 방식)
+
+```mermaid
+flowchart TB
+  user["사용자 브라우저"]
+
+  subgraph AWS["AWS (클러스터는 저장소 밖에서 준비)"]
+    lb["AWS 로드밸런서 (internet-facing)<br/>LB Controller 있으면 NLB, 없으면 CLB"]
+
+    subgraph EKS["EKS 클러스터 (노드 amd64·arm64, EBS CSI)"]
+      subgraph NS_ENVOY["ns: envoy-gateway-system"]
+        envoy["Envoy 프록시<br/>Service type=LoadBalancer"]
+        egc["Envoy Gateway 컨트롤러"]
+      end
+
+      subgraph NS_ARGO["ns: argocd"]
+        argo["ArgoCD<br/>root + 자식 Application"]
+      end
+
+      subgraph NS_APP["ns: commerce (commerce-saga 차트)"]
+        routes["Gateway commerce-edge + HTTPRoute<br/>/ · /admin/ · /auth/ · /api/*"]
+
+        subgraph SCREENS["화면 3개 · nginx"]
+          web["web /"]
+          admin["admin /admin/"]
+          authui["auth /auth/ 화면"]
+        end
+
+        gw["gateway<br/>SCG · BFF 세션 · rate limit"]
+        sas["auth-service (SAS)<br/>서명 키 Secret auth-jwt-key"]
+        svcs["서비스 7개 Deployment<br/>product · search · order · inventory<br/>point · payment · notification"]
+
+        subgraph STATE["상태 저장 · PVC = EBS"]
+          pg[("Postgres<br/>StatefulSet")]
+          kafka[("Kafka<br/>Strimzi KafkaNodePool")]
+          es[("Elasticsearch<br/>StatefulSet")]
+          rustfs[("RustFS (S3 호환)<br/>StatefulSet")]
+        end
+        redis[("Redis")]
+        connect["Kafka Connect + Debezium<br/>Strimzi KafkaConnect·KafkaConnector"]
+        strimzi["Strimzi 오퍼레이터"]
+        obs["관측성 (emptyDir)<br/>alloy · tempo · loki · prometheus<br/>alertmanager · grafana"]
+      end
+    end
+  end
+
+  ghcr[("GHCR")]
+  git[("GitHub release/eks")]
+
+  user --> lb --> envoy --> routes
+  egc -.->|"설정"| envoy
+  routes -->|"화면 경로"| SCREENS
+  routes -->|"/api/* · 로그인 콜백 · /logout"| gw
+  routes -->|"/auth/ 의 SAS 경로"| sas
+  gw -->|"서비스 이름:포트"| svcs
+  gw -->|"토큰 교환 · JWKS"| sas
+  gw --> redis
+  sas --> pg
+  sas --> redis
+  svcs -->|"DB · outbox"| pg
+  svcs -->|"사가 이벤트"| kafka
+  svcs -->|"검색 (search)"| es
+  svcs -->|"상품 이미지 (product)"| rustfs
+  pg -->|"WAL → outbox CDC"| connect --> kafka
+  strimzi -.->|"관리"| kafka
+  strimzi -.->|"관리"| connect
+  svcs -.->|"OTLP trace·로그 · 메트릭"| obs
+  argo -->|"Git 끌어감"| git
+  argo -.->|"sync (매니페스트 적용)"| NS_APP
+  EKS -.->|"이미지 pull"| ghcr
 ```
+
+| 구분 | EC2 (`deploy/ec2`) | EKS (여기) |
+|---|---|---|
+| 배포 방식 | CI 가 SSM 으로 서버에 명령을 밀어 넣는다 (push) | ArgoCD 가 클러스터 안에서 `release/eks` 를 끌어간다 (pull). CI 에 클러스터 권한 없음 |
+| 입구 | ALB → Caddy | AWS LB(NLB/CLB) → Envoy Gateway (Gateway API) |
+| 무중단 | 같은 서비스 컨테이너를 하나 더 띄우는 스크립트 롤링 | Deployment RollingUpdate (readiness probe 로 준비된 Pod 에만 트래픽) |
+| 상태 저장 | 인스턴스 루트 EBS 의 Docker 볼륨 | StatefulSet PVC (EBS) |
+| 인프라 준비 | Terraform 으로 VPC 부터 전부 | 클러스터는 이미 있다고 본다 (이 저장소에 없음) |
 
 | 파일 | 내용 |
 |---|---|
