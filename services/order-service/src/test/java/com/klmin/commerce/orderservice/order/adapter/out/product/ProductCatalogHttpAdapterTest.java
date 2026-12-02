@@ -1,12 +1,25 @@
 package com.klmin.commerce.orderservice.order.adapter.out.product;
 
-import com.sun.net.httpserver.HttpServer;
 import com.klmin.commerce.orderservice.order.application.ProductCatalogUnavailableException;
 import com.klmin.commerce.orderservice.order.application.port.out.ProductCatalogPort.CatalogProduct;
+import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.http.client.autoconfigure.HttpClientAutoConfiguration;
+import org.springframework.boot.http.client.autoconfigure.imperative.ImperativeHttpClientAutoConfiguration;
+import org.springframework.boot.http.client.autoconfigure.service.HttpServiceClientPropertiesAutoConfiguration;
+import org.springframework.boot.restclient.autoconfigure.RestClientAutoConfiguration;
+import org.springframework.boot.restclient.autoconfigure.service.HttpServiceClientAutoConfiguration;
+import org.springframework.boot.test.util.TestPropertyValues;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
 import java.net.ConnectException;
@@ -26,7 +39,11 @@ import static com.klmin.commerce.orderservice.TestProductIds.pid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** product-service 를 JDK HttpServer 로 흉내 내 응답·오류·타임아웃·연결 거절 재시도를 본다 */
+/**
+ * product-service 를 JDK HttpServer 로 흉내 내 응답·오류·타임아웃·연결 거절 재시도·서킷 브레이커를 본다.
+ * HTTP Interface 는 실제와 같이 Boot 자동 구성(HTTP 서비스 그룹 {@code product})으로 만들어
+ * {@code spring.http.serviceclient.product.*} 의 주소·타임아웃이 먹는지도 함께 본다
+ */
 class ProductCatalogHttpAdapterTest {
 
     private static final String ONE_ITEM = """
@@ -36,6 +53,7 @@ class ProductCatalogHttpAdapterTest {
     private final AtomicReference<String> query = new AtomicReference<>();
     private final AtomicInteger requests = new AtomicInteger();
     private HttpServer server;
+    private AnnotationConfigApplicationContext context;
 
     private HttpServer start(int port, int status, String body, long delayMillis) throws IOException {
         HttpServer started = HttpServer.create(new InetSocketAddress("localhost", port), 0);
@@ -58,20 +76,51 @@ class ProductCatalogHttpAdapterTest {
     }
 
     private ProductCatalogHttpAdapter adapter(int status, String body, long delayMillis) throws IOException {
+        return adapter(status, body, delayMillis, 10);
+    }
+
+    private ProductCatalogHttpAdapter adapter(int status, String body, long delayMillis, int minimumCalls)
+            throws IOException {
         server = start(0, status, body, delayMillis);
         // 타임아웃을 보는 테스트(지연 응답)만 짧게. 나머지는 첫 호출의 JVM·Jackson 준비 시간이 타임아웃에 걸리지 않게 넉넉히
         Duration timeout = delayMillis > 0 ? Duration.ofMillis(300) : Duration.ofSeconds(2);
-        return adapter("http://localhost:" + server.getAddress().getPort(), timeout, 2, Duration.ofMillis(50));
+        return adapter("http://localhost:" + server.getAddress().getPort(), timeout, 2, Duration.ofMillis(50),
+                minimumCalls);
     }
 
-    private static ProductCatalogHttpAdapter adapter(String baseUrl, int connectRetries, Duration interval) {
-        return adapter(baseUrl, Duration.ofSeconds(2), connectRetries, interval);
+    private ProductCatalogHttpAdapter adapter(String baseUrl, int connectRetries, Duration interval) {
+        return adapter(baseUrl, Duration.ofSeconds(2), connectRetries, interval, 10);
     }
 
-    private static ProductCatalogHttpAdapter adapter(String baseUrl, Duration timeout, int connectRetries,
-                                                     Duration interval) {
-        return new ProductCatalogHttpAdapter(RestClient.builder(),
-                new ProductCatalogProperties(baseUrl, timeout, connectRetries, interval));
+    /** 실제와 같이 Boot 자동 구성으로 ProductApi 를 만든다. 회로는 minimumCalls 건이 쌓여야 열린다 */
+    private ProductCatalogHttpAdapter adapter(String baseUrl, Duration timeout, int connectRetries, Duration interval,
+                                              int minimumCalls) {
+        context = new AnnotationConfigApplicationContext();
+        TestPropertyValues.of(
+                "spring.http.serviceclient.product.base-url=" + baseUrl,
+                "spring.http.serviceclient.product.connect-timeout=" + timeout.toMillis() + "ms",
+                "spring.http.serviceclient.product.read-timeout=" + timeout.toMillis() + "ms",
+                "order.product-catalog.connect-retries=" + connectRetries,
+                "order.product-catalog.connect-retry-interval=" + interval.toMillis() + "ms",
+                "order.product-catalog.circuit-breaker.sliding-window-size=" + Math.max(minimumCalls, 2),
+                "order.product-catalog.circuit-breaker.minimum-number-of-calls=" + minimumCalls,
+                "order.product-catalog.circuit-breaker.wait-duration-in-open-state=1m").applyTo(context);
+        context.register(Wiring.class);
+        context.refresh();
+        return context.getBean(ProductCatalogHttpAdapter.class);
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ImportAutoConfiguration({HttpClientAutoConfiguration.class, ImperativeHttpClientAutoConfiguration.class,
+            HttpServiceClientPropertiesAutoConfiguration.class, RestClientAutoConfiguration.class,
+            HttpServiceClientAutoConfiguration.class})
+    @Import({ProductApiConfig.class, ProductCatalogHttpAdapter.class})
+    static class Wiring {
+
+        @Bean
+        MeterRegistry meterRegistry() {
+            return new SimpleMeterRegistry();
+        }
     }
 
     private static int freePort() throws IOException {
@@ -84,6 +133,9 @@ class ProductCatalogHttpAdapterTest {
     void stop() {
         if (server != null) {
             server.stop(0);
+        }
+        if (context != null) {
+            context.close();
         }
     }
 
@@ -111,7 +163,7 @@ class ProductCatalogHttpAdapterTest {
         assertThat(requests).hasValue(1);
     }
 
-    // 응답 타임아웃도 다시 시도하지 않는다
+    // 응답 타임아웃(spring.http.serviceclient.product.read-timeout)도 다시 시도하지 않는다
     @Test
     void slowResponse_timesOut_withoutRetry() throws Exception {
         var adapter = adapter(200, "{\"items\":[]}", 2_000);
@@ -165,6 +217,34 @@ class ProductCatalogHttpAdapterTest {
         assertThatThrownBy(() -> adapter.findByIds(List.of(pid(1))))
                 .isInstanceOf(ProductCatalogUnavailableException.class);
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    }
+
+    // 실패가 이어지면 회로가 열리고, 열린 동안은 product 를 부르지 않고 바로 503 (가격 조회는 fail-closed)
+    @Test
+    void repeatedFailures_openCircuit_andFailFastWithoutCalling() throws Exception {
+        var adapter = adapter(500, "{}", 0, 2);
+
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> adapter.findByIds(List.of(pid(1))))
+                    .isInstanceOf(ProductCatalogUnavailableException.class);
+        }
+        assertThat(adapter.circuitState()).isEqualTo(CircuitBreaker.State.OPEN);
+
+        assertThatThrownBy(() -> adapter.findByIds(List.of(pid(1))))
+                .isInstanceOf(ProductCatalogUnavailableException.class);
+        assertThat(requests).hasValue(2);
+    }
+
+    // 성공은 회로를 열지 않는다
+    @Test
+    void successes_keepCircuitClosed() throws Exception {
+        var adapter = adapter(200, ONE_ITEM, 0, 2);
+
+        for (int i = 0; i < 3; i++) {
+            adapter.findByIds(List.of(pid(1)));
+        }
+        assertThat(adapter.circuitState()).isEqualTo(CircuitBreaker.State.CLOSED);
+        assertThat(requests).hasValue(3);
     }
 
     // 연결 타임아웃은 JDK 가 ConnectException 을 원인으로 달아 오지만 타임아웃이라 다시 시도하지 않는다

@@ -25,6 +25,14 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  # 서비스 간 동기 조회 (HTTP Interface 그룹, ADR 0016). Gateway 를 거치지 않는 클러스터 안 주소.
+  # 연결·응답 타임아웃 각각 2초, 넘으면 주문을 만들지 않고 503
+  http:
+    serviceclient:
+      product:
+        base-url: ${PRODUCT_SERVICE_URL:http://localhost:8087}
+        connect-timeout: ${PRODUCT_CATALOG_TIMEOUT:2s}
+        read-timeout: ${PRODUCT_CATALOG_TIMEOUT:2s}
   kafka:
     # 받은 메시지의 traceparent 헤더를 이어받아 처리 span 을 만든다 (ADR 0013).
     # 보내는 쪽(KafkaTemplate) observation 은 끈 채로 둔다. 켜면 outbox 에 저장한 traceparent 를 relay 문맥으로 덮어쓴다
@@ -48,17 +56,23 @@ outbox:
 # 멈춘 Saga 정리 (ADR 0007). 단계마다 step-timeout 동안 응답이 없으면 같은 커맨드를 다시 보내고,
 # 재고 예약·포인트 차감은 max-resends, 결제는 max-payment-resends 번 넘게 응답이 없으면 역순 보상한다
 # (결제는 결제 취소부터, 늦은 승인은 결제 서비스가 환불). 보상 단계는 포기하지 않는다
-# 주문 때 상품 가격 확인 (ADR 0016). Gateway 를 거치지 않는 클러스터 안 주소, 타임아웃이면 주문을 만들지 않고 503
-# 연결이 거절됐을 때(롤링 중 아직 포트를 열지 않은 새 컨테이너)만 간격을 두고 다시 시도한다. 타임아웃·5xx 는 다시 시도하지 않는다
 order:
   # 완료 후 취소·반품(부분·전체)을 받는 기간. 완료 시각부터 센다 (ADR 0024, 청약철회 7일)
   cancel:
     return-window: ${ORDER_RETURN_WINDOW:7d}
+  # 주문 때 상품 가격 확인 (ADR 0016). 주소·타임아웃은 spring.http.serviceclient.product.
+  # 연결이 거절됐을 때(롤링 중 아직 포트를 열지 않은 새 컨테이너)만 간격을 두고 다시 시도한다. 타임아웃·5xx 는 다시 시도하지 않는다.
+  # 최근 20건 중 10건 이상 쌓였고 실패 50% 이상이면 회로를 열어 product 를 부르지 않고 바로 503, open-wait 뒤 3건을 시험으로 보낸다
   product-catalog:
-    base-url: ${PRODUCT_SERVICE_URL:http://localhost:8087}
-    timeout: ${PRODUCT_CATALOG_TIMEOUT:2s}
     connect-retries: ${PRODUCT_CATALOG_CONNECT_RETRIES:2}
     connect-retry-interval: ${PRODUCT_CATALOG_CONNECT_RETRY_INTERVAL:1100ms}
+    circuit-breaker:
+      enabled: ${PRODUCT_CATALOG_CB_ENABLED:true}
+      failure-rate-threshold: 50
+      sliding-window-size: 20
+      minimum-number-of-calls: ${PRODUCT_CATALOG_CB_MIN_CALLS:10}
+      wait-duration-in-open-state: ${PRODUCT_CATALOG_CB_OPEN_WAIT:10s}
+      permitted-calls-in-half-open: 3
 
 saga:
   timeout:
