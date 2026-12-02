@@ -3,6 +3,9 @@
 EKS(ArgoCD 가 Git 을 끌어가는 pull 방식) 말고, **EC2 한 대에 compose 로 전체를 띄우고 CI 가 SSM 으로 배포 명령을 밀어 넣는** 방식(push)이다.
 VPC·서브넷·IGW·NAT·ALB·보안 그룹·IAM(OIDC)·SSM 을 직접 다뤄 보는 용도. 이미지는 EKS 와 같은 GHCR 이미지(release 워크플로가 올린 것)를 쓴다.
 
+> **실제로 띄우지 않은 구성이다.** 켜 두면 월 약 $190(아래 "비용")이 나가서 AWS 에 만들지 않았다. Terraform·배포 스크립트·워크플로는 그대로 쓸 수 있게 두었고, 이 문서는 "배포하면 이렇게 된다"를 그림과 표로 정리한 것이다.
+> 저장소 변수(`AWS_DEPLOY_ROLE_ARN`, `EC2_INSTANCE_ID`)가 없으므로 `deploy-ec2` 워크플로는 release 뒤에 돌아도 아무것도 하지 않고 성공으로 끝난다. 실제 동작은 로컬 compose(`infra/docker-compose.app.yml`)와 CI(compose·e2e)로 확인한다.
+
 ```mermaid
 flowchart TB
   user["사용자<br/>도메인 CNAME → ALB"]
@@ -62,9 +65,46 @@ flowchart TB
 보안 그룹과 타겟 그룹은 서브넷이 아니라 리소스(ALB·EC2)마다 붙는다. 서브넷 단위 방화벽(NACL)은 기본값(전부 허용) 그대로다.
 `private_app = false` 면 NAT 가 없고 EC2 가 public 서브넷에 들어가 IGW 로 바로 나간다(보안 그룹 규칙은 같다).
 
+### 배포 흐름 (main 머지 → 서버)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor dev as 개발자
+  participant gh as GitHub<br/>(main · release/eks)
+  participant rel as release 워크플로
+  participant ghcr as GHCR<br/>(public 이미지)
+  participant dep as deploy-ec2 워크플로<br/>(environment ec2)
+  participant iam as AWS STS · IAM<br/>(GitHub OIDC)
+  participant ssm as SSM Run Command
+  participant ec2 as EC2<br/>/opt/commerce-saga
+
+  dev->>gh: PR squash 머지 (main)
+  gh->>rel: push 이벤트
+  rel->>ghcr: 바뀐 이미지 빌드·push (태그 = 커밋)
+  rel->>gh: release/eks 에 release 커밋<br/>(release-tags.yaml = 이미지별 태그)
+  rel-->>dep: workflow_run (성공일 때만, 수동 실행이면 ref 로 롤백)
+  dep->>iam: OIDC 토큰으로 배포 역할 AssumeRole<br/>(sub = repo:…:environment:ec2 만 신뢰)
+  iam-->>dep: 임시 자격 증명 (이 인스턴스에만 send-command)
+  dep->>ssm: send-command (AWS-RunShellScript)
+  ssm->>ec2: git checkout --detach <release 커밋><br/>bash deploy/ec2/deploy.sh (flock 으로 하나씩)
+  ec2->>ec2: Parameter Store 사이트 설정 + 태그 → env 파일
+  ec2->>ghcr: docker compose pull
+  ec2->>ec2: 바뀐 앱 서비스만 하나씩 롤링 (아래 그림)
+  ec2->>ec2: compose up --wait (처음 배포·인프라 설정 변경), caddy reload
+  ssm-->>dep: 명령 결과·출력 (실행 취소하면 cancel-command)
 ```
-main 머지 → release(GHCR push, release/eks 에 release 커밋) → deploy-ec2
-  → OIDC 로 배포 역할 → SSM Run Command → 서버: git checkout <release 커밋> && deploy/ec2/deploy.sh
+
+### 서비스 하나 롤링 (`deploy.sh` 의 `rollout`)
+
+```mermaid
+flowchart LR
+  a["옛 컨테이너<br/>트래픽 받는 중"] --> b["up --scale svc=2 --no-recreate<br/>새 설정으로 하나 더"]
+  b --> c{"새 컨테이너<br/>healthy?<br/>(최대 300초)"}
+  c -- "아니오 · unhealthy" --> r["새 컨테이너 삭제<br/>배포 실패 (옛 것 그대로)"]
+  c -- "예" --> d["docker stop -t 40 옛 컨테이너<br/>(Spring graceful shutdown)"]
+  d --> e["scale svc=1<br/>새 컨테이너만 남음"]
+  b -. "새 주소가 DNS 에 먼저 들어감<br/>포트 열기 전엔 연결 거절" .-> f["부르는 쪽이 건너뜀<br/>Gateway: 다음 주소 · Caddy: 5초 재시도<br/>order→product: 1.1초 간격 2번 재시도"]
 ```
 
 | 파일 | 내용 |
