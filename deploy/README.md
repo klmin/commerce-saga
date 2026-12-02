@@ -120,7 +120,7 @@ flowchart LR
 
   rel -->|"ArgoCD 가 감시하고 끌어감 (pull)"| root
   ghcr -->|"노드가 이미지 pull"| w0
-  root -.->|"Notifications: 배포 완료·sync 실패·Degraded"| discord["Discord"]
+  root -.->|"ArgoCD Notifications: 배포 완료·sync 실패·Degraded"| discord["Discord"]
 ```
 
 ### 클러스터 안 구성 (`values-eks.yaml`, 경로 방식)
@@ -186,13 +186,13 @@ flowchart TB
   svcs -->|"사가 이벤트"| kafka
   svcs -->|"검색 (search)"| es
   svcs -->|"상품 이미지 (product)"| rustfs
-  pg -->|"WAL → outbox CDC"| connect --> kafka
+  pg -->|"WAL → outbox·상품 CDC"| connect --> kafka
   strimzi -.->|"관리"| kafka
   strimzi -.->|"관리"| connect
   svcs -.->|"OTLP trace·로그 · 메트릭"| obs
   argo -->|"Git 끌어감"| git
   argo -.->|"sync (매니페스트 적용)"| NS_APP
-  EKS -.->|"이미지 pull"| ghcr
+  EKS -.->|"우리 이미지 pull (서비스·화면·connect)"| ghcr
 ```
 
 | 구분 | EC2 (`deploy/ec2`) | EKS (여기) |
@@ -202,6 +202,8 @@ flowchart TB
 | 무중단 | 같은 서비스 컨테이너를 하나 더 띄우는 스크립트 롤링 | Deployment RollingUpdate (readiness probe 로 준비된 Pod 에만 트래픽) |
 | 상태 저장 | 인스턴스 루트 EBS 의 Docker 볼륨 | StatefulSet PVC (EBS) |
 | 인프라 준비 | Terraform 으로 VPC 부터 전부 | 클러스터는 이미 있다고 본다 (이 저장소에 없음) |
+
+그림 읽는 법: GHCR 에서는 우리 이미지(서비스·화면·connect)만 받고, Postgres·Redis·Elasticsearch·RustFS·관측성은 각 공개 레지스트리(Docker Hub·elastic 등) 이미지다. 서비스 중 search-service 는 DB 가 없고 product 의 상품 CDC 를 Kafka 로 받아 Elasticsearch 에 색인한다. outbox 를 쓰는 곳은 auth·order·inventory·point·payment 다 (`values.yaml` 의 `services.*.outbox`·`cdc`).
 
 | 파일 | 내용 |
 |---|---|
