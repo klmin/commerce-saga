@@ -2,6 +2,8 @@ package com.klmin.commerce.paymentservice.payment.adapter.in.scheduler;
 
 import com.klmin.commerce.paymentservice.common.tracing.TraceContinuation;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PendingPaymentResult;
+import com.klmin.commerce.paymentservice.payment.application.port.in.PendingRefundResult;
+import com.klmin.commerce.paymentservice.payment.application.port.in.ReconcilePartialRefundsUseCase;
 import com.klmin.commerce.paymentservice.payment.application.port.in.ReconcilePaymentsUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,12 +31,15 @@ class PaymentReconcileScheduler implements SchedulingConfigurer {
     private static final Logger log = LoggerFactory.getLogger(PaymentReconcileScheduler.class);
 
     private final ReconcilePaymentsUseCase useCase;
+    private final ReconcilePartialRefundsUseCase refundUseCase;
     private final TraceContinuation traces;
     private final Duration interval;
 
-    PaymentReconcileScheduler(ReconcilePaymentsUseCase useCase, TraceContinuation traces,
+    PaymentReconcileScheduler(ReconcilePaymentsUseCase useCase, ReconcilePartialRefundsUseCase refundUseCase,
+                              TraceContinuation traces,
                               @Value("${payment.reconcile.interval:2s}") Duration interval) {
         this.useCase = useCase;
+        this.refundUseCase = refundUseCase;
         this.traces = traces;
         this.interval = interval;
     }
@@ -51,6 +56,16 @@ class PaymentReconcileScheduler implements SchedulingConfigurer {
                         () -> useCase.reconcile(pending.orderId()));
             } catch (RuntimeException e) {
                 log.warn("결제 보정 실패, 다음 주기에 재시도 (orderId={})", pending.orderId(), e);
+            }
+        }
+        // 완료된 주문의 부분 환불: 요청만 기록된 환불을 PG 에서 환불한다 (ADR 0024)
+        for (PendingRefundResult pending : refundUseCase.findPendingRefunds()) {
+            try {
+                traces.run(pending.traceparent(), "payment partial refund", pending.orderId(),
+                        () -> refundUseCase.reconcileRefund(pending.refundId()));
+            } catch (RuntimeException e) {
+                log.warn("부분 환불 보정 실패, 다음 주기에 재시도 (orderId={}, refundId={})",
+                        pending.orderId(), pending.refundId(), e);
             }
         }
     }

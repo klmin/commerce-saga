@@ -248,6 +248,14 @@ class PaymentServiceTest {
             refunds.add(orderId);
         }
 
+        // 부분 환불 (refundId 멱등): 환불 id → 금액
+        final Map<UUID, Money> partialRefunds = new HashMap<>();
+
+        @Override
+        public void refundPartially(UUID orderId, UUID refundId, Money amount) {
+            partialRefunds.putIfAbsent(refundId, amount);
+        }
+
         @Override
         public Settings current() {
             return settings;
@@ -319,6 +327,11 @@ class PaymentServiceTest {
         @Override
         public void paymentCancelled(UUID orderId) {
             log.add("cancelled:" + orderId);
+        }
+
+        @Override
+        public void paymentPartiallyRefunded(UUID orderId, UUID cancellationId) {
+            log.add("partiallyRefunded:" + orderId + ":" + cancellationId);
         }
     }
 }

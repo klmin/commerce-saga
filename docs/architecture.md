@@ -74,8 +74,8 @@ flowchart TB
 
 | 종류 | 토픽 | 수신자 | 예 |
 |---|---|---|---|
-| 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock` / `point.command`: `UsePoint`·`RefundPoint` / `payment.command`: `Pay`·`CancelPayment` |
-| 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled` |
+| 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock` / `point.command`: `UsePoint`·`RefundPoint` / `payment.command`: `Pay`·`CancelPayment`·`RefundPaymentPartially` |
+| 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled`·`PaymentPartiallyRefunded` |
 | 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled` / `auth.events`: `UserRegistered` |
 | 테이블 CDC (읽기 모델 복제) | `<소유 서비스>.cdc.<테이블>` | 0~N | `product.cdc.products` (Debezium, 비즈니스 코드가 내지 않음) |
 | 처리 불가 | `<토픽>.DLT` | 운영 도구 | `scripts/dlt.sh` 로 조회·재처리 |
@@ -246,5 +246,6 @@ CI·배포 워크플로는 [ci-cd.md](ci-cd.md).
 
 - 왜 이 규모에 서비스를 나눴나: [ADR 0000](adr/0000-why-msa.md), 전체 배경: [브리프](commerce-msa-portfolio-brief.md)
 - 각 동작이 실제로 되는지: [시나리오](scenarios/) 0~20 (README 의 시나리오 표)
+- Kafka·Debezium 전달 경로 자세히: [kafka-debezium.md](kafka-debezium.md), 주문 Saga 의 커맨드·응답 흐름 자세히: [saga-orchestration-kafka.md](saga-orchestration-kafka.md)
 - 코드·리뷰 규칙: [AGENTS.md](../AGENTS.md)
 - 진행 기록: [PROGRESS](PROGRESS.md)

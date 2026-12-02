@@ -1,0 +1,34 @@
+output "public_url" {
+  description = "화면 주소 (/, /admin/, /auth/)"
+  value       = local.public_url
+}
+
+output "alb_dns_name" {
+  description = "도메인을 쓰면 DNS 에 CNAME 으로 이 주소를 건다"
+  value       = aws_lb.this.dns_name
+}
+
+output "instance_id" {
+  description = "GitHub 저장소 변수 EC2_INSTANCE_ID"
+  value       = aws_instance.app.id
+}
+
+output "deploy_role_arn" {
+  description = "GitHub 저장소 변수 AWS_DEPLOY_ROLE_ARN"
+  value       = aws_iam_role.deploy.arn
+}
+
+output "nat_public_ip" {
+  description = "private_app=true 일 때 EC2 가 밖으로 나가는 IP (외부 서비스 IP 허용 목록에 넣는다)"
+  value       = var.private_app ? aws_eip.nat[0].public_ip : null
+}
+
+output "ssm_shell" {
+  description = "서버 셸 접속 (Session Manager 플러그인 필요)"
+  value       = "aws ssm start-session --region ${var.region} --target ${aws_instance.app.id}"
+}
+
+output "ssm_grafana" {
+  description = "Grafana 를 내 PC 의 http://localhost:3030 으로"
+  value       = "aws ssm start-session --region ${var.region} --target ${aws_instance.app.id} --document-name AWS-StartPortForwardingSession --parameters portNumber=3030,localPortNumber=3030"
+}

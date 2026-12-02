@@ -1,0 +1,155 @@
+# EC2 한 대에 배포 (Terraform + GitHub Actions OIDC + SSM)
+
+EKS(ArgoCD 가 Git 을 끌어가는 pull 방식) 말고, **EC2 한 대에 compose 로 전체를 띄우고 CI 가 SSM 으로 배포 명령을 밀어 넣는** 방식(push)이다.
+VPC·서브넷·IGW·NAT·ALB·보안 그룹·IAM(OIDC)·SSM 을 직접 다뤄 보는 용도. 이미지는 EKS 와 같은 GHCR 이미지(release 워크플로가 올린 것)를 쓴다.
+
+```mermaid
+flowchart TB
+  user["사용자<br/>도메인 CNAME → ALB"]
+  ext["SSM · GHCR · GitHub<br/>(인터넷)"]
+  igw["IGW (인터넷 게이트웨이)"]
+
+  subgraph VPC["VPC 10.0.0.0/16"]
+    subgraph PUB["public 서브넷 ×2 AZ"]
+      subgraph SG_ALB["보안 그룹: ALB SG"]
+        alb["ALB<br/>리스너 80 (인증서 있으면 443 + 80→443)"]
+      end
+      nat["NAT 게이트웨이 (public-a)<br/>보안 그룹 없음 · private_app=true 일 때만"]
+    end
+
+    tg["타겟 그룹 (ALB 설정)<br/>EC2 인스턴스 :80 · 헬스체크 /"]
+
+    subgraph PRIV["private 서브넷 (AZ a)"]
+      subgraph SG_EC2["보안 그룹: EC2 SG"]
+        subgraph EC2["EC2 · docker compose"]
+          caddy["Caddy :80 (경로로 나눔)"]
+          subgraph UI["화면 3개 · 각자 nginx"]
+            web["web<br/>/"]
+            admin["admin<br/>/admin/"]
+            authui["auth<br/>/auth/ 로그인·가입 화면"]
+          end
+          gw["Gateway (SCG · BFF)<br/>/api/* · 로그인 콜백 · /logout"]
+          sas["auth-service (SAS)<br/>/auth/oauth2/* · /login · /signup 등"]
+          svcs["서비스 7개<br/>product · search · order · inventory<br/>point · payment · notification"]
+          infra["인프라<br/>Postgres · Kafka · Connect · Redis · ES · RustFS"]
+          obs["관측성<br/>Alloy · Tempo · Loki · Prometheus · Grafana(127.0.0.1)"]
+          caddy --> web & admin & authui
+          caddy -->|"/api/* 등"| gw
+          caddy -->|"/auth/ 의 SAS 경로"| sas
+          gw -->|"서비스 이름:포트"| svcs
+          gw -->|"토큰 교환 · JWKS"| sas
+          gw --> infra
+          sas --> infra
+          svcs -->|"DB · Kafka 사가"| infra
+        end
+      end
+    end
+  end
+
+  user -->|"들어옴"| igw --> alb -->|"리스너 → 타겟 그룹"| tg -->|":80 (EC2 SG: ALB SG 에서만)"| caddy
+  EC2 -.->|"나감 0.0.0.0/0 → NAT"| nat -.->|"0.0.0.0/0 → IGW"| ext
+```
+
+| 구분 | 붙는 곳 | 규칙 |
+|---|---|---|
+| ALB 보안 그룹 | ALB | 들어옴: 80(인증서 있으면 443도) ← `alb_ingress_cidrs`(기본 전체, Cloudflare 프록시면 Cloudflare 대역). 나감: EC2 SG 의 80 만 |
+| EC2 보안 그룹 | EC2 | 들어옴: 80 ← ALB SG 만 (22 없음, 접속은 SSM). 나감: 전부 (NAT 로 GHCR·GitHub·SSM) |
+| (없음) | NAT 게이트웨이 | 보안 그룹을 붙일 수 없다. 라우트 테이블로만 쓰인다 |
+| 타겟 그룹 | ALB 리스너 | 대상 = EC2 인스턴스 :80, 헬스체크 `/`. ALB 가 healthy 인 대상에만 보낸다 |
+| public 라우트 테이블 | public 서브넷 | `10.0.0.0/16 → local`, `0.0.0.0/0 → IGW` |
+| private 라우트 테이블 | private 서브넷 | `10.0.0.0/16 → local`, `0.0.0.0/0 → NAT`, S3 → 게이트웨이 엔드포인트 |
+
+보안 그룹과 타겟 그룹은 서브넷이 아니라 리소스(ALB·EC2)마다 붙는다. 서브넷 단위 방화벽(NACL)은 기본값(전부 허용) 그대로다.
+`private_app = false` 면 NAT 가 없고 EC2 가 public 서브넷에 들어가 IGW 로 바로 나간다(보안 그룹 규칙은 같다).
+
+```
+main 머지 → release(GHCR push, release/eks 에 release 커밋) → deploy-ec2
+  → OIDC 로 배포 역할 → SSM Run Command → 서버: git checkout <release 커밋> && deploy/ec2/deploy.sh
+```
+
+| 파일 | 내용 |
+|---|---|
+| `terraform/network.tf` | VPC, AZ 2개 × public·private 서브넷, IGW, NAT(하나, `private_app`), S3 게이트웨이 엔드포인트(무료) |
+| `terraform/security.tf` | 보안 그룹 체인: 인터넷 → ALB(80·443) → EC2(80, ALB 보안 그룹에서만). 22 없음 |
+| `terraform/alb.tf` | ALB → 대상 그룹(EC2:80, 헬스체크 `/`). 인증서가 있으면 443 + 80→443 |
+| `terraform/compute.tf` | EC2(Amazon Linux 2023, IMDSv2, gp3 암호화), 사이트 설정(Parameter Store) |
+| `terraform/user-data.sh.tftpl` | 첫 부팅: Docker·Compose, `vm.max_map_count`, swap, 저장소 clone 까지만 |
+| `terraform/iam.tf` | EC2 역할(SSM 연결·사이트 설정 읽기), GitHub OIDC 공급자, 배포 역할(이 인스턴스에만 Run Command) |
+| `docker-compose.ec2.yml` | 로컬 전체 실행(`infra/docker-compose.app.yml`) 위에 얹는 차이: GHCR 이미지·태그, 포트 닫기, 경로 방식, 메모리 한도 |
+| `deploy.sh` | 서버에서 도는 배포: 설정·태그 읽기 → pull → 바뀐 앱 서비스만 롤링 → 나머지 `compose up` |
+| `.github/workflows/deploy-ec2.yml` | release 가 끝나면(또는 수동) 같은 release 커밋을 SSM 으로 배포 |
+
+## 비용 (서울 리전, 켜 둔 채 한 달, 대략)
+
+| 항목 | 금액 | 줄이는 법 |
+|---|---|---|
+| EC2 t4g.xlarge (16GiB) | 약 $120 | 안 쓸 때 중지(디스크·IP 요금은 남음). 8GiB 는 모자란다(실사용 약 10GiB) |
+| NAT Gateway | 약 $45 + 처리량 | `private_app = false` (EC2 를 public 서브넷에) |
+| ALB | 약 $20 + 사용량 | |
+| public IPv4 (ALB 2개, NAT 1개, `private_app=false` 면 EC2 1개) | 개당 약 $3.6 | |
+| EBS gp3 50GB | 약 $5 | |
+
+처음 만들자마자 AWS Budgets 알림을 걸어 둔다. 다 쓰면 `terraform destroy`.
+
+## 처음 한 번
+
+필요: AWS CLI(로그인된 관리자, 예: `aws sso login`), Terraform 1.6+, [Session Manager 플러그인](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)(서버 접속·Grafana 용).
+
+1. **release/eks 에 이 디렉터리가 있어야 한다.** 이 변경이 main 에 머지되면 release 워크플로가 release 커밋을 만든다. GHCR 패키지는 public 이어야 한다(EKS 와 같다, [deploy/README.md](../README.md) "EKS 에 올리기")
+2. 인프라 만들기
+   ```bash
+   cd deploy/ec2/terraform
+   cp terraform.tfvars.example terraform.tfvars   # 필요하면 고친다 (NAT 없이, 도메인 등)
+   terraform init
+   terraform apply
+   ```
+   EC2 가 처음 부팅하며 Docker 를 깐다(2~3분). 아직 아무것도 안 떠 있어 ALB 는 502 가 정상이다
+3. GitHub 저장소 변수 (Settings → Secrets and variables → Actions → Variables)
+   ```bash
+   gh variable set AWS_DEPLOY_ROLE_ARN --body "$(terraform output -raw deploy_role_arn)"
+   gh variable set EC2_INSTANCE_ID --body "$(terraform output -raw instance_id)"
+   ```
+4. Actions → **deploy-ec2** → Run workflow (ref 비움 = release/eks 최신). 첫 배포는 이미지 13개를 받고 전부 띄워 10~15분
+5. `terraform output public_url` 로 접속: `/`(사용자), `/admin/`(관리자), `/auth/`(로그인). EKS 와 같이 개발용 시드 사용자는 없다(가입해서 쓴다)
+
+그 뒤로는 **main 머지만 하면 된다**: release 가 바뀐 이미지만 GHCR 에 올리고 → deploy-ec2 가 바뀐 서비스만 롤링한다.
+
+## 도메인 붙이기 (Cloudflare 등 어디서 산 도메인이든)
+
+1. ACM(서울 리전)에서 `shop.example.com` 인증서를 요청 → ACM 이 주는 검증용 CNAME 을 도메인 DNS 에 추가 → 발급됨
+2. `terraform.tfvars` 에 `domain`, `certificate_arn` 을 넣고 `terraform apply` (443 리스너, 80→443, 사이트 설정의 공개 주소가 https 로)
+3. 도메인 DNS 에 `CNAME shop → <terraform output alb_dns_name>`
+4. deploy-ec2 를 다시 실행 (공개 주소가 바뀌어 auth-service·Gateway 가 새 설정으로 롤링된다. 로그인 issuer·redirect URI 가 이 주소다)
+
+Cloudflare 프록시(주황 구름)를 켜면: SSL/TLS 모드는 Full(strict), `alb_ingress_cidrs` 를 [Cloudflare IP 대역](https://www.cloudflare.com/ips/)으로 좁혀 ALB 주소로 직접 들어오는 길을 막는다. 사용자 IP 제한은 Cloudflare(WAF·Access)에서 건다(ALB 에는 Cloudflare IP 만 보인다).
+
+## 운영
+
+```bash
+# 서버 셸 (22 포트·키 없이, IAM 권한으로)
+$(terraform output -raw ssm_shell)
+sudo -i && cd /opt/commerce-saga
+DC="docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml --env-file /var/lib/commerce-saga/site.env --env-file /var/lib/commerce-saga/release.env"
+$DC ps
+$DC logs -f --tail 100 order-service
+
+# Grafana → 내 PC http://localhost:3030 (서버 밖으로는 열지 않는다)
+$(terraform output -raw ssm_grafana)
+```
+
+- **롤백**: Actions → deploy-ec2 → Run workflow, ref 에 옛 release 커밋 (`git log --first-parent origin/release/eks`). EKS 의 롤백(release/eks 를 되돌림)과 달리 브랜치는 그대로 두고 EC2 만 옛 커밋으로 돌린다. 다음 release 가 끝나면 다시 최신으로 간다
+- **배포 로그**: 워크플로 로그(SSM 출력 앞 24,000자). 첫 부팅 로그는 서버의 `/var/log/cloud-init-output.log`
+- **멈춘 롤링**: deploy.sh 가 "컨테이너가 여러 개다" 로 멈추면 `$DC ps <서비스>` 로 보고 옛 컨테이너를 `docker rm -f` 한 뒤 다시 배포
+
+## 결정
+
+- **레지스트리는 GHCR 그대로**(ECR 아님): release 워크플로가 이미 이미지별 태그로 올리고, public 이라 서버에 레지스트리 로그인·토큰이 없다. ECR 로 바꾸려면 release 의 push 대상을 ECR 로, EC2 역할에 `AmazonEC2ContainerRegistryReadOnly`, deploy.sh 앞에 `aws ecr get-login-password | docker login`
+- **배포 명령은 SSM Run Command**(SSH·CodeDeploy 아님): 들어오는 포트·SSH 키가 없다. Actions 의 `concurrency` 와 별도로 서버에서도 `flock`(`/run/commerce-saga-deploy.lock`)으로 checkout 부터 배포 끝까지 하나씩만 돌고, Actions 실행을 취소하면 SSM 명령도 취소를 요청한다. CI 는 OIDC 로 1시간짜리 자격 증명만 받고, 배포 역할은 `AWS-RunShellScript` × 이 인스턴스에만 쓸 수 있다. 신뢰 정책이 `environment:ec2` 의 잡만 받아 PR·포크에서는 못 쓴다
+- **배포 단위는 release/eks 의 release 커밋**: EKS 와 같은 커밋·같은 이미지별 태그. 바뀐 이미지만 태그가 바뀌므로 그 서비스만 롤링된다. 서버는 그 커밋을 checkout 해 compose 파일·Caddyfile·deploy.sh 도 같은 커밋 것을 쓴다
+- **사이트 설정은 Parameter Store**(user-data 아님): user-data 는 첫 부팅 한 번뿐이다. 도메인을 바꾸면 `terraform apply` 후 다시 배포하면 된다. 비밀값이 아니라 `String`
+- **무중단 범위**: 앱·화면 12개는 롤링(같은 서비스를 하나 더 띄워 healthy → 옛 것 `stop -t 40`, Spring graceful shutdown). Caddy 는 서비스 이름으로 붙고 연결 실패를 5초 다시 시도한다(`CADDY_LB_TRY_DURATION`). Docker DNS 는 TTL 이 600초라, 서비스를 부르는 쪽의 DNS 캐시를 줄여 두었다(Gateway `GATEWAY_DNS_CACHE_MAX_TTL` 2초, 서비스 JVM `sun.net.inetaddr.ttl` 1초). 새 컨테이너는 포트를 열기 전부터 서비스 이름에 들어가는데, Gateway 는 연결이 거절된 주소를 건너 다음 주소로 붙는다. 남는 틈: 옛 컨테이너가 내려가는 몇 초 동안 Gateway 가 옛 주소로 보낸 요청, 그리고 JDK HttpClient 로 서비스끼리 부르는 곳(order → product 상품 조회)은 주소를 하나만 써서 product-service 롤링 중 새 컨테이너가 뜨는 동안 일부 실패할 수 있다. Caddyfile 만 바뀐 배포도 반영되도록 끝에 늘 `caddy reload` 한다. 상시 인프라는 `restart: unless-stopped` 라 재부팅·중지 후 시작하면 Docker 가 다시 띄운다. Kafka 컨슈머는 잠깐 둘이 되어 리밸런스가 일어난다(at-least-once·멱등이라 안전, ADR 0006). **인프라(Postgres·Kafka·ES·관측성) 설정이 바뀌면 재생성이라 끊긴다.** 인스턴스가 하나라 인스턴스 장애·교체는 전체 중단(SPOF, 이중화는 EKS 쪽)
+- **데이터는 루트 EBS**: Postgres·Kafka 등이 Docker 볼륨에 있다. 인스턴스가 교체되면 데이터가 사라지므로 Terraform 이 AMI·user-data 변경으로 인스턴스를 교체하지 않게 했다. 백업은 EBS 스냅샷(Data Lifecycle Manager)을 붙일 자리, 운영이면 RDS 등 관리형으로
+- **NAT 는 선택**(`private_app`): EC2 가 밖으로 나가야 하는 곳(GHCR·GitHub·SSM·Debezium 플러그인)이 있어 private 이면 NAT 가 필요하다. 연습·비용 절약이면 public 서브넷 + 보안 그룹(ALB 에서 오는 80 만)
+- **경로 방식만**: 주소 하나(ALB 주소든 도메인이든)로 끝난다. Caddy 는 `:80` 으로 받고(ALB 헬스체크는 Host 가 IP 다), VPC 대역(ALB)이 붙인 `X-Forwarded-Proto` 를 믿어 https 가 SAS·Gateway 까지 간다. 브라우저가 넣은 `X-Forwarded-Host` 는 버린다
+- **관측성은 같은 인스턴스**: Grafana 는 익명 관리자라 127.0.0.1 에만 열고 SSM 포트 포워딩으로 본다. Prometheus·Loki·Tempo 는 compose 네트워크 안에만. Discord 경보는 아직 잇지 않았다(웹훅 URL 은 비밀값이라 Parameter Store `SecureString` 에 두고 deploy.sh 가 읽어 `DISCORD_WEBHOOK_URL` 로 넘길 자리)
+- **Terraform 상태는 로컬 파일**: 혼자 쓰는 연습용. 여럿이면 S3 backend(+ 잠금)로
