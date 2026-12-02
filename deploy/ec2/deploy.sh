@@ -90,7 +90,9 @@ rollout() {
     sleep 3
   done
 
-  # Spring graceful shutdown 이 처리 중인 요청을 끝내도록 넉넉히
+  # Spring graceful shutdown 이 처리 중인 요청을 끝내도록 넉넉히.
+  # 부르는 쪽은 서비스 이름(Docker DNS, TTL 600초)으로 붙으므로 DNS 캐시를 몇 초로 줄여 두었다
+  # (Gateway: DnsCacheConfig, JVM: docker-compose.ec2.yml 의 sun.net.inetaddr.ttl, Caddy: 연결마다 조회)
   docker stop -t 40 "$old" > /dev/null
   docker rm "$old" > /dev/null
   # compose 가 아는 개수를 1 로 (남은 것은 새 설정이라 다시 만들지 않는다)
@@ -105,6 +107,11 @@ done
 # --- 4. 나머지 맞추기 ---
 log "compose up"
 "${DC[@]}" up -d --wait --wait-timeout 900
+
+# Caddyfile 은 디렉터리 마운트라 내용만 바뀌면 compose 가 Caddy 를 다시 만들지 않는다. 늘 reload 한다
+# (바뀐 게 없으면 그대로, 연결을 끊지 않는다)
+log "Caddy reload"
+"${DC[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile.path --adapter caddyfile
 
 # 일주일 넘게 안 쓴 이미지 정리 (롤백할 최근 이미지는 남는다)
 docker image prune -af --filter "until=168h" > /dev/null || true

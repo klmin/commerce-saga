@@ -21,6 +21,14 @@ x-ui: &ui
 
 x-otel: &otel
   OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=ec2
+  # 이미지 기본값(-XX:MaxRAMPercentage=75)에 JDK DNS 캐시 1초를 더한다(기본 30초). 롤링으로 바뀐 컨테이너 주소를
+  # 서비스끼리 부를 때(order → product, JWKS) 바로 따라가게. Gateway(Reactor Netty)는 DnsCacheConfig 가 따로 줄인다
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -Dsun.net.inetaddr.ttl=1
+
+# 상시 실행 인프라: 재부팅·중지 후 시작에도 Docker 가 다시 띄운다 (앱·Caddy 는 이미 unless-stopped. 일회성 init 은 제외)
+x-infra: &infra
+  restart: unless-stopped
+  ports: !reset []
 
 services:
   auth-service:
@@ -95,32 +103,23 @@ services:
     ports: !override
       - "80:80"
 
-  # --- 인프라·관측성: 호스트 포트를 닫는다 (compose 네트워크 안에서만) ---
-  postgres:
-    ports: !reset []
-  redis:
-    ports: !reset []
-  rustfs:
-    ports: !reset []
-  kafka:
-    ports: !reset []
-  elasticsearch:
-    ports: !reset []
-  connect:
-    ports: !reset []
-  alloy:
-    ports: !reset []
-  tempo:
-    ports: !reset []
-  loki:
-    ports: !reset []
-  prometheus:
-    ports: !reset []
-  alertmanager:
-    ports: !reset []
+  # --- 인프라·관측성: 호스트 포트를 닫고(compose 네트워크 안에서만) 늘 다시 띄운다 ---
+  postgres: *infra
+  redis: *infra
+  rustfs: *infra
+  kafka: *infra
+  elasticsearch: *infra
+  connect: *infra
+  alloy: *infra
+  tempo: *infra
+  loki: *infra
+  prometheus: *infra
+  alertmanager: *infra
+  kafka-exporter: *infra
 
   # 로컬처럼 익명 관리자라 서버 안(127.0.0.1)에만 연다. 내 PC 에서는 SSM 포트 포워딩 (terraform output ssm_grafana)
   grafana:
+    restart: unless-stopped
     ports: !override
       - "127.0.0.1:3030:3000"
 
