@@ -3,14 +3,66 @@
 EKS(ArgoCD 가 Git 을 끌어가는 pull 방식) 말고, **EC2 한 대에 compose 로 전체를 띄우고 CI 가 SSM 으로 배포 명령을 밀어 넣는** 방식(push)이다.
 VPC·서브넷·IGW·NAT·ALB·보안 그룹·IAM(OIDC)·SSM 을 직접 다뤄 보는 용도. 이미지는 EKS 와 같은 GHCR 이미지(release 워크플로가 올린 것)를 쓴다.
 
+```mermaid
+flowchart TB
+  user["사용자<br/>도메인 CNAME → ALB"]
+  ext["SSM · GHCR · GitHub<br/>(인터넷)"]
+  igw["IGW (인터넷 게이트웨이)"]
+
+  subgraph VPC["VPC 10.0.0.0/16"]
+    subgraph PUB["public 서브넷 ×2 AZ"]
+      subgraph SG_ALB["보안 그룹: ALB SG"]
+        alb["ALB<br/>리스너 80 (인증서 있으면 443 + 80→443)"]
+      end
+      nat["NAT 게이트웨이 (public-a)<br/>보안 그룹 없음 · private_app=true 일 때만"]
+    end
+
+    tg["타겟 그룹 (ALB 설정)<br/>EC2 인스턴스 :80 · 헬스체크 /"]
+
+    subgraph PRIV["private 서브넷 (AZ a)"]
+      subgraph SG_EC2["보안 그룹: EC2 SG"]
+        subgraph EC2["EC2 · docker compose"]
+          caddy["Caddy :80 (경로로 나눔)"]
+          subgraph UI["화면 3개 · 각자 nginx"]
+            web["web<br/>/"]
+            admin["admin<br/>/admin/"]
+            authui["auth<br/>/auth/ 로그인·가입 화면"]
+          end
+          gw["Gateway (SCG · BFF)<br/>/api/* · 로그인 콜백 · /logout"]
+          sas["auth-service (SAS)<br/>/auth/oauth2/* · /login · /signup 등"]
+          svcs["서비스 7개<br/>product · search · order · inventory<br/>point · payment · notification"]
+          infra["인프라<br/>Postgres · Kafka · Connect · Redis · ES · RustFS"]
+          obs["관측성<br/>Alloy · Tempo · Loki · Prometheus · Grafana(127.0.0.1)"]
+          caddy --> web & admin & authui
+          caddy -->|"/api/* 등"| gw
+          caddy -->|"/auth/ 의 SAS 경로"| sas
+          gw -->|"서비스 이름:포트"| svcs
+          gw -->|"토큰 교환 · JWKS"| sas
+          gw --> infra
+          sas --> infra
+          svcs -->|"DB · Kafka 사가"| infra
+        end
+      end
+    end
+  end
+
+  user -->|"들어옴"| igw --> alb -->|"리스너 → 타겟 그룹"| tg -->|":80 (EC2 SG: ALB SG 에서만)"| caddy
+  EC2 -.->|"나감 0.0.0.0/0 → NAT"| nat -.->|"0.0.0.0/0 → IGW"| ext
 ```
-                  ┌──────────────────────── VPC 10.0.0.0/16 ─────────────────────────────┐
-인터넷 ── IGW ──→ │ public-a/c : ALB (80·443, ACM)          NAT (public-a, private_app=true) │
- (도메인 CNAME)    │                │ :80 (보안 그룹: ALB 에서만)        ↑ 밖으로 (GHCR·GitHub·SSM) │
-                  │ private-a  : EC2 ─ Caddy :80 → 화면·Gateway·SAS (경로 방식 /, /admin/, /auth/) │
-                  │                    서비스 9개, Postgres, Kafka, Connect, Redis, ES, RustFS,  │
-                  │                    Alloy·Tempo·Loki·Prometheus·Grafana(127.0.0.1)           │
-                  └───────────────────────────────────────────────────────────────────────┘
+
+| 구분 | 붙는 곳 | 규칙 |
+|---|---|---|
+| ALB 보안 그룹 | ALB | 들어옴: 80(인증서 있으면 443도) ← `alb_ingress_cidrs`(기본 전체, Cloudflare 프록시면 Cloudflare 대역). 나감: EC2 SG 의 80 만 |
+| EC2 보안 그룹 | EC2 | 들어옴: 80 ← ALB SG 만 (22 없음, 접속은 SSM). 나감: 전부 (NAT 로 GHCR·GitHub·SSM) |
+| (없음) | NAT 게이트웨이 | 보안 그룹을 붙일 수 없다. 라우트 테이블로만 쓰인다 |
+| 타겟 그룹 | ALB 리스너 | 대상 = EC2 인스턴스 :80, 헬스체크 `/`. ALB 가 healthy 인 대상에만 보낸다 |
+| public 라우트 테이블 | public 서브넷 | `10.0.0.0/16 → local`, `0.0.0.0/0 → IGW` |
+| private 라우트 테이블 | private 서브넷 | `10.0.0.0/16 → local`, `0.0.0.0/0 → NAT`, S3 → 게이트웨이 엔드포인트 |
+
+보안 그룹과 타겟 그룹은 서브넷이 아니라 리소스(ALB·EC2)마다 붙는다. 서브넷 단위 방화벽(NACL)은 기본값(전부 허용) 그대로다.
+`private_app = false` 면 NAT 가 없고 EC2 가 public 서브넷에 들어가 IGW 로 바로 나간다(보안 그룹 규칙은 같다).
+
+```
 main 머지 → release(GHCR push, release/eks 에 release 커밋) → deploy-ec2
   → OIDC 로 배포 역할 → SSM Run Command → 서버: git checkout <release 커밋> && deploy/ec2/deploy.sh
 ```
