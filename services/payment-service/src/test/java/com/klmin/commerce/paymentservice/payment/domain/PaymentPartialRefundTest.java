@@ -38,6 +38,15 @@ class PaymentPartialRefundTest {
     }
 
     @Test
+    void hugeRefund_afterEarlierRefund_isRejectedAsValidationErrorNotOverflow() {
+        Payment payment = approved(10_000);
+
+        assertThatThrownBy(() -> payment.checkPartialRefund(Money.of(1), Money.of(Long.MAX_VALUE)))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("exceeds");
+    }
+
+    @Test
     void zeroRefund_isRejected() {
         assertThatThrownBy(() -> approved(10_000).checkPartialRefund(Money.of(0), Money.of(0)))
                 .isInstanceOf(DomainValidationException.class);

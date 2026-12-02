@@ -146,7 +146,9 @@ public final class Payment {
             throw new DomainValidationException(
                     "partial refund needs an approved payment: status=" + status + ", cancelRequested=" + cancelRequested);
         }
-        if (Math.addExact(alreadyRefunded.value(), refund.value()) > amount.value()) {
+        // 더하지 않고 남은 금액과 비교한다(합이 long 을 넘쳐 ArithmeticException 이 나면 재시도 불가로 분류되지 않는다).
+        // 둘 다 0 이상이라 뺄셈은 넘치지 않는다
+        if (refund.value() > amount.value() - alreadyRefunded.value()) {
             throw new DomainValidationException("refund exceeds payment: amount=" + amount.value()
                     + ", alreadyRefunded=" + alreadyRefunded.value() + ", refund=" + refund.value());
         }
