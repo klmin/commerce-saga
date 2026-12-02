@@ -5,8 +5,8 @@
 # 실행: scripts/smoke-order-cancel.sh
 #
 # 확인하는 것
-#   20a. 완료된 주문 취소: 202 → 결제 취소(환불) → 포인트 환불 → 재고 반환 → CANCELLED.
-#        결제는 REFUNDED, 포인트·재고(가용·예약)는 주문 전과 같다. 다시 취소하면 200 이고 아무것도 두 번 되돌리지 않는다
+#   20a. 완료된 주문 취소: 202 → 남은 줄 전부의 취소 건(ADR 0024) → 부분 결제 환불 → 부분 포인트 환불 → 줄 재고 반환 → CANCELLED.
+#        결제는 APPROVED + 부분 환불 기록, 포인트·재고(가용·예약)는 주문 전과 같다. 다시 취소하면 200 이고 아무것도 두 번 되돌리지 않는다
 #   20b. 결제 중 취소: 결제 응답을 기다렸다가(PG 지연) 승인되면 결제 취소부터 보상 → CANCELLED(사용자 취소).
 #        Saga 기록에 CANCEL_REQUESTED 가 결제 승인보다 앞서고, 결제는 REFUNDED, 포인트·재고는 그대로
 #   20c. 남의 주문 취소 → 404, 주문은 그대로
@@ -28,7 +28,8 @@ OTHER=$USER3
 PRODUCT=$PRODUCT_MOUSE
 PRICE=$(seed_price "$PRODUCT")
 
-field() { sed -nE "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/p" | head -1; }
+# 처음 나온 값 (주문 응답은 맨 위 status 가 먼저 나오고, 취소 건 목록 cancellations[] 의 status 가 뒤에 온다)
+field() { grep -oE "\"$1\":\"?[^\",}]*" | head -1 | sed -E "s/\"$1\":\"?//"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 expect_eq() { # name expected actual
   [ "$2" = "$3" ] || fail "$1 expected '$2' but was '$3'"
@@ -79,16 +80,19 @@ expect_eq "완료 뒤 가용 재고" "$((avail_before - 1))" "$(stock | field av
 expect_eq "취소 요청" 202 "$(cancel "$USER" "$order_a")"
 wait_until "주문 CANCELLED" status_is "$order_a" CANCELLED
 expect_eq "취소 사유" "사용자 취소" "$(order_json "$order_a" | field cancelReason)"
-wait_until "결제 REFUNDED" payment_is "$order_a" REFUNDED
-echo "  ok  결제 = REFUNDED"
+# 완료 후 전체 취소는 남은 줄 전부의 취소 건으로 부분 환불 경로를 탄다 (ADR 0024). 결제는 APPROVED 로 두고
+# 부분 환불(payment_refunds)로 돌려준다. 현금 먼저: 결제 금액 전부 현금, 쓴 포인트 전부 포인트로
+expect_eq "결제 상태" APPROVED "$(payment_status "$order_a")"
+expect_eq "취소 건 현금 환불" "$((PRICE - 300))" "$(order_json "$order_a" | field refundAmount)"
+expect_eq "취소 건 포인트 환불" 300 "$(order_json "$order_a" | field refundPoint)"
 expect_eq "포인트 원복" "$points_before" "$(points)"
 expect_eq "가용 재고 원복" "$avail_before" "$(stock | field available)"
 expect_eq "예약 재고 원복" "$reserved_before" "$(stock | field reserved)"
-# 단계 순서: 완료 → 결제 취소 → 포인트 환불 → 재고 반환 → 취소
+# 단계 순서: 완료 → 부분 결제 환불 → 부분 포인트 환불 → 줄 재고 반환 → 취소
 steps=$(saga "$order_a" | sed 's/.*"history"://' \
-  | grep -oE '"state":"(COMPLETED|CANCELLING_PAYMENT|REFUNDING_POINT|RETURNING_STOCK|CANCELLED)"' \
+  | grep -oE '"state":"(COMPLETED|PARTIAL_REFUNDING_PAYMENT|PARTIAL_REFUNDING_POINT|PARTIAL_RETURNING_STOCK|CANCELLED)"' \
   | sed -E 's/"state":"([A-Z_]+)"/\1/' | uniq | tr '\n' ' ')
-expect_eq "Saga 단계" "COMPLETED CANCELLING_PAYMENT REFUNDING_POINT RETURNING_STOCK CANCELLED " "$steps"
+expect_eq "Saga 단계" "COMPLETED PARTIAL_REFUNDING_PAYMENT PARTIAL_REFUNDING_POINT PARTIAL_RETURNING_STOCK CANCELLED " "$steps"
 
 expect_eq "다시 취소" 200 "$(cancel "$USER" "$order_a")"
 sleep 2

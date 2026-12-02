@@ -164,6 +164,53 @@ describe("사용자 취소 (ADR 0020)", () => {
     });
   });
 
+  it("완료 후 취소·반품 (ADR 0024): 일부만 취소하면 주문은 완료, 남은 줄까지 취소되면 되돌림", () => {
+    const done = h("STARTED", "STOCK_RESERVED", "POINT_USED", "PAYMENT_APPROVED");
+    const refunding = sagaSteps(
+      { state: "PARTIAL_REFUNDING_PAYMENT", history: [...done, ...h("PARTIAL_CANCEL_REQUESTED")] },
+      withPointAndPay,
+    );
+    expect(statuses(refunding)).toEqual({
+      stock: "done",
+      point: "done",
+      payment: "current:결제 환불 중",
+      done: "done",
+    });
+
+    const partialOnly = sagaSteps(
+      {
+        state: "COMPLETED",
+        history: [
+          ...done,
+          ...h("PARTIAL_CANCEL_REQUESTED", "PAYMENT_PARTIALLY_REFUNDED", "POINT_PARTIALLY_REFUNDED"),
+          ...h("STOCK_LINES_RETURNED"),
+        ],
+      },
+      withPointAndPay,
+    );
+    expect(statuses(partialOnly)).toEqual({ stock: "done", point: "done", payment: "done", done: "done" });
+    expect(partialOnly.at(-1)?.label).toBe("주문 완료");
+
+    const cancelled = sagaSteps(
+      {
+        state: "CANCELLED",
+        history: [
+          ...done,
+          ...h("PARTIAL_CANCEL_REQUESTED", "PAYMENT_PARTIALLY_REFUNDED", "POINT_PARTIALLY_REFUNDED"),
+          ...h("STOCK_LINES_RETURNED"),
+        ],
+      },
+      withPointAndPay,
+    );
+    expect(statuses(cancelled)).toEqual({
+      stock: "undone:재고 반환",
+      point: "undone:포인트 환불",
+      payment: "undone:결제 환불",
+      done: "failed",
+    });
+    expect(cancelled.at(-1)?.label).toBe("주문 취소");
+  });
+
   it("배지와 취소 버튼: 요청 뒤에는 취소 요청됨, 취소된 주문은 취소 불가", () => {
     expect(orderBadge({ status: "COMPLETED", cancelRequestedAt: null }).label).toBe("주문 완료");
     expect(
