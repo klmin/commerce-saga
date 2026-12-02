@@ -16,6 +16,8 @@
 
 > 이 프로젝트에서 **로컬과 compose 는 같이 쓴다**: compose 로 인프라(Postgres·Kafka·Redis·관측성)를 띄우고, 서비스는 `bootRun` 으로 띄운다.
 
+> k8s 없이 **EC2 한 대**에 같은 GHCR 이미지를 compose 로 띄우는 방식도 있다(CI 가 SSM 으로 밀어 넣는 push 방식, 같은 release 커밋). [deploy/ec2/README.md](../deploy/ec2/README.md)
+
 ---
 
 ## 용어

@@ -1,0 +1,44 @@
+#!/bin/bash
+# 처음 부팅 때 한 번 (cloud-init, root). 로그: /var/log/cloud-init-output.log
+# Docker·Compose 설치, 커널 설정, 저장소 clone 까지만. 컨테이너는 배포 워크플로(deploy.sh)가 띄운다
+set -euxo pipefail
+
+dnf install -y docker git
+
+# 컨테이너 로그가 디스크를 채우지 않게
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<'EOF'
+{ "log-driver": "json-file", "log-opts": { "max-size": "20m", "max-file": "3" } }
+EOF
+systemctl enable --now docker
+
+# Compose 플러그인 (Amazon Linux 저장소에 없다)
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
+  "https://github.com/docker/compose/releases/download/${compose_version}/docker-compose-linux-$(uname -m)"
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+docker compose version
+
+# Elasticsearch 요구값
+echo 'vm.max_map_count=262144' > /etc/sysctl.d/99-elasticsearch.conf
+sysctl --system
+
+# 롤링 배포 때 JVM 하나가 잠깐 두 개가 되는 순간 등을 위한 여유 (메모리가 모자라 OOM 으로 죽는 것보다 느린 편이 낫다)
+if [ ! -f /swapfile ]; then
+  fallocate -l 4G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+fi
+swapon -a
+
+# deploy.sh 가 읽는 값
+mkdir -p /etc/commerce-saga
+cat > /etc/commerce-saga/bootstrap.env <<EOF
+AWS_REGION=${region}
+SITE_ENV_PARAM=${site_env_param}
+EOF
+
+if [ ! -d /opt/commerce-saga/.git ]; then
+  git clone "https://github.com/${github_repo}.git" /opt/commerce-saga
+fi

@@ -1,0 +1,97 @@
+variable "region" {
+  description = "AWS 리전"
+  type        = string
+  default     = "ap-northeast-2"
+}
+
+variable "name" {
+  description = "리소스 이름 앞부분 (ALB 이름 제한 때문에 짧게)"
+  type        = string
+  default     = "commerce-saga"
+}
+
+variable "azs" {
+  description = "서브넷을 둘 AZ 2개. ALB 가 최소 2개 AZ 를 요구한다"
+  type        = list(string)
+  default     = ["ap-northeast-2a", "ap-northeast-2c"]
+}
+
+variable "vpc_cidr" {
+  description = "VPC 대역. public 은 x.x.0.0/24·x.x.1.0/24, private 은 x.x.10.0/24·x.x.11.0/24"
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+variable "private_app" {
+  description = <<-EOT
+    true: EC2 를 private 서브넷에 두고 NAT Gateway 로 밖에 나간다 (정석, NAT 비용 월 약 $40 이상).
+    false: EC2 를 public 서브넷에 public IP 와 함께 둔다 (NAT 없음). 보안 그룹이 ALB 에서 오는 80 만 받는다.
+  EOT
+  type        = bool
+  default     = true
+}
+
+variable "instance_type" {
+  description = "서비스 9개 JVM + Kafka·Connect·Elasticsearch·관측성 = 실사용 약 10GiB. 16GiB 아래는 모자란다"
+  type        = string
+  default     = "t4g.xlarge"
+}
+
+variable "instance_arch" {
+  description = "AMI 아키텍처. t4g·m7g 등 Graviton 은 arm64, t3·m7i 등은 x86_64 (GHCR 이미지는 둘 다 있다)"
+  type        = string
+  default     = "arm64"
+
+  validation {
+    condition     = contains(["arm64", "x86_64"], var.instance_arch)
+    error_message = "arm64 또는 x86_64"
+  }
+}
+
+variable "root_volume_gb" {
+  description = "루트 EBS (gp3). Docker 이미지·Postgres·Kafka·ES·관측성 데이터가 모두 여기에 쌓인다"
+  type        = number
+  default     = 50
+}
+
+variable "compose_version" {
+  description = "서버에 설치할 Docker Compose 플러그인 (Amazon Linux 저장소에 없어 GitHub 릴리스에서 받는다)"
+  type        = string
+  default     = "v5.7.0"
+}
+
+variable "domain" {
+  description = "공개 도메인 (예: shop.example.com). 비우면 ALB 주소(http://xxx.elb.amazonaws.com)로 연다"
+  type        = string
+  default     = ""
+}
+
+variable "certificate_arn" {
+  description = "ACM 인증서 ARN (domain 용, 같은 리전). 있으면 443 리스너를 열고 80 은 https 로 돌린다"
+  type        = string
+  default     = ""
+}
+
+variable "alb_ingress_cidrs" {
+  description = "ALB 에 들어올 수 있는 대역. Cloudflare 프록시를 쓰면 Cloudflare IP 대역만 넣는다"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "github_repo" {
+  description = "배포 역할을 쓸 저장소 (owner/name). 서버도 이 저장소를 clone 한다(public)"
+  type        = string
+  default     = "klmin/commerce-saga"
+}
+
+variable "github_environment" {
+  description = "배포 워크플로의 GitHub environment. OIDC 토큰의 sub 가 repo:<저장소>:environment:<이것> 일 때만 역할을 준다"
+  type        = string
+  default     = "ec2"
+}
+
+variable "create_github_oidc_provider" {
+  description = "GitHub OIDC 공급자는 계정에 하나. 이미 있으면 false (있는 것을 찾아 쓴다)"
+  type        = bool
+  default     = true
+}

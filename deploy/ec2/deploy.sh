@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# EC2 배포 (deploy/ec2/README.md). 배포 워크플로(.github/workflows/deploy-ec2.yml)가 SSM Run Command 로 root 로 부른다:
+#   cd /opt/commerce-saga && git checkout --force --detach <release 커밋> && bash deploy/ec2/deploy.sh
+# release 커밋 = release/eks 브랜치의 커밋. 그 main 커밋의 파일 + 이미지별 태그(deploy/argocd/apps/release-tags.yaml)
+#
+# 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
+# 2. GHCR 에서 이미지를 받는다 (public 패키지라 로그인 없음)
+# 3. 설정이 바뀐 앱 서비스만 하나씩 롤링한다: 같은 서비스 컨테이너를 하나 더 띄워 healthy 가 되면 옛 것을 내린다.
+#    Caddy 는 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다(CADDY_LB_TRY_DURATION 이 그 순간을 넘긴다)
+# 4. 나머지(처음 배포, 인프라·관측성 설정 변경)는 compose up 으로 맞춘다. 인프라 재생성은 무중단이 아니다
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$ROOT"
+
+STATE=/var/lib/commerce-saga
+mkdir -p "$STATE"
+# AWS_REGION, SITE_ENV_PARAM (user-data 가 만든다)
+# shellcheck disable=SC1091
+source /etc/commerce-saga/bootstrap.env
+
+log() { echo "[$(date +%H:%M:%S)] $*"; }
+
+# --- 1. env 파일 ---
+aws ssm get-parameter --region "$AWS_REGION" --name "$SITE_ENV_PARAM" --query Parameter.Value --output text > "$STATE/site.env"
+
+TAGS_FILE=deploy/argocd/apps/release-tags.yaml
+[ -f "$TAGS_FILE" ] || { echo "$TAGS_FILE 이 없다: release/eks 의 release 커밋으로 checkout 해야 한다" >&2; exit 1; }
+# auth-service: <커밋> → AUTH_SERVICE_TAG=<커밋>
+sed -n 's/^      \([a-z0-9-]*\): *\([0-9a-f]*\)$/\1 \2/p' "$TAGS_FILE" \
+  | awk '{ n = toupper($1); gsub("-", "_", n); print n "_TAG=" $2 }' > "$STATE/release.env"
+
+log "배포: $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
+cat "$STATE/release.env"
+
+DC=(docker compose
+  -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml
+  --env-file "$STATE/site.env" --env-file "$STATE/release.env")
+
+# --- 2. 이미지 ---
+log "이미지 받기"
+"${DC[@]}" pull --quiet --ignore-buildable
+"${DC[@]}" build --quiet connect
+
+# --- 3. 앱 롤링 ---
+# 백엔드 → Gateway → 화면 순 (Gateway·화면이 새 API 를 부르기 전에 서비스가 먼저 바뀌게)
+APP_SERVICES="auth-service product-service search-service order-service inventory-service point-service payment-service notification-service gateway web admin auth"
+
+# 컨테이너 상태: healthcheck 가 있으면 healthy/starting/unhealthy, 없으면(화면 nginx) running 등
+state() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
+
+rollout() {
+  local svc=$1 want old have new st deadline
+  old=$("${DC[@]}" ps -q "$svc")
+  # 아직 없으면 4 의 up 이 만든다
+  [ -n "$old" ] || return 0
+  if [ "$(echo "$old" | wc -l)" -ne 1 ]; then
+    echo "$svc 컨테이너가 여러 개다(지난 롤링이 중간에 멈춤?). docker compose ps 로 확인하고 정리한 뒤 다시 배포한다" >&2
+    return 1
+  fi
+  want=$("${DC[@]}" config --hash "$svc" | awk '{print $2}')
+  have=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$old")
+  [ "$want" != "$have" ] || return 0
+
+  log "$svc 롤링"
+  # 옛 컨테이너는 그대로 두고(--no-recreate) 새 설정으로 하나를 더 만든다
+  "${DC[@]}" up -d --no-deps --no-recreate --scale "$svc=2" "$svc"
+  new=$("${DC[@]}" ps -q "$svc" | grep -v "$old")
+
+  deadline=$((SECONDS + 300))
+  while :; do
+    st=$(state "$new")
+    case "$st" in
+      healthy) break ;;
+      running) sleep 3; break ;;   # healthcheck 없는 컨테이너
+      starting) ;;
+      *)
+        echo "$svc 새 컨테이너가 $st → 되돌린다" >&2
+        docker logs --tail 80 "$new" >&2 || true
+        docker rm -f "$new" > /dev/null
+        return 1
+        ;;
+    esac
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "$svc 새 컨테이너가 300초 안에 healthy 가 되지 않음 → 되돌린다" >&2
+      docker logs --tail 80 "$new" >&2 || true
+      docker rm -f "$new" > /dev/null
+      return 1
+    fi
+    sleep 3
+  done
+
+  # Spring graceful shutdown 이 처리 중인 요청을 끝내도록 넉넉히
+  docker stop -t 40 "$old" > /dev/null
+  docker rm "$old" > /dev/null
+  # compose 가 아는 개수를 1 로 (남은 것은 새 설정이라 다시 만들지 않는다)
+  "${DC[@]}" up -d --no-deps --no-recreate --scale "$svc=1" "$svc"
+  log "$svc 완료"
+}
+
+for svc in $APP_SERVICES; do
+  rollout "$svc"
+done
+
+# --- 4. 나머지 맞추기 ---
+log "compose up"
+"${DC[@]}" up -d --wait --wait-timeout 900
+
+# 일주일 넘게 안 쓴 이미지 정리 (롤백할 최근 이미지는 남는다)
+docker image prune -af --filter "until=168h" > /dev/null || true
+
+"${DC[@]}" ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
+log "끝"
