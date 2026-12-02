@@ -34,7 +34,7 @@ class CancelOrderServiceTest {
     private final InMemorySagaOutcomes outcomes = new InMemorySagaOutcomes();
     private final OrderService service = new OrderService(orders, orders, sagas, sent, sent,
             new InMemoryProcessedMessages(), new InMemoryIdempotencyKeys(), new InMemoryCart(),
-            outcomes, Clock.fixed(NOW, ZoneOffset.UTC));
+            outcomes, OrderServiceTest.CANCEL, Clock.fixed(NOW, ZoneOffset.UTC));
 
     /** 합계 2,500 */
     private Order place(long pointAmount) {
@@ -47,8 +47,16 @@ class CancelOrderServiceTest {
         service.handle(UUID.randomUUID(), new SagaReplyCommand(order.id(), type, null));
     }
 
+    private void reply(Order order, SagaEventType type, UUID cancellationId) {
+        service.handle(UUID.randomUUID(), SagaReplyCommand.ofCancellation(order.id(), type, cancellationId));
+    }
+
     private CancelOrderResult cancel(Order order) {
         return service.cancelOrder(new CancelOrderCommand(order.id(), uid(1)));
+    }
+
+    private UUID onlyCancellation(Order order) {
+        return orders.store.get(order.id()).cancellations().getFirst().id();
     }
 
     @Test
@@ -86,6 +94,7 @@ class CancelOrderServiceTest {
                 .containsExactly(SagaState.CANCELLED);
     }
 
+    // 완료 후 전체 취소는 남은 줄 전부의 취소 건으로 부분 취소 경로를 탄다 (ADR 0024)
     @Test
     void afterCompletion_refundsAndReturnsStock_andPublishesAfterCompletion() {
         Order order = place(1_000L);
@@ -96,19 +105,22 @@ class CancelOrderServiceTest {
         sent.log.clear();
 
         assertThat(cancel(order).inProgress()).isTrue();
-        assertThat(sent.log).containsExactly("cancelPayment:" + order.id() + ":" + uid(1) + ":1500");
+        UUID cid = onlyCancellation(order);
+        assertThat(sent.log).containsExactly("refundPaymentPartially:" + cid + ":1500");
         // 취소가 끝나기 전에는 완료 상태 그대로 (취소 요청됨만 표시)
         assertThat(orders.store.get(order.id()).status()).isEqualTo(OrderStatus.COMPLETED);
+        assertThat(orders.store.get(order.id()).cancelRequestedAt()).isEqualTo(NOW);
 
-        reply(order, SagaEventType.PAYMENT_CANCELLED);
-        reply(order, SagaEventType.POINT_REFUNDED);
-        reply(order, SagaEventType.STOCK_RETURNED);
+        reply(order, SagaEventType.PAYMENT_PARTIALLY_REFUNDED, cid);
+        reply(order, SagaEventType.POINT_PARTIALLY_REFUNDED, cid);
+        reply(order, SagaEventType.STOCK_LINES_RETURNED, cid);
 
         assertThat(sent.log).containsExactly(
-                "cancelPayment:" + order.id() + ":" + uid(1) + ":1500",
-                "refundPoint:" + order.id(),
-                "returnStock:" + order.id(),
+                "refundPaymentPartially:" + cid + ":1500",
+                "refundPointPartially:" + cid + ":1000",
+                "returnStockLines:" + cid + ":[" + pid(10) + ", " + pid(11) + "]",
                 "cancelled:" + order.id() + ":afterCompletion");
+        assertThat(orders.store.get(order.id()).cancelReason()).isEqualTo(OrderSaga.USER_CANCEL_REASON);
         assertThat(orders.store.get(order.id()).status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(sagas.store.get(order.id()).state()).isEqualTo(SagaState.CANCELLED);
         // Saga 처리 시간 지표는 완료 때 한 번만 (완료 후 취소는 다시 세지 않는다)
@@ -124,11 +136,13 @@ class CancelOrderServiceTest {
         sent.log.clear();
 
         cancel(order);
-        cancel(order);
-        assertThat(sent.log).containsExactly("cancelPayment:" + order.id() + ":" + uid(1) + ":2500");
+        assertThat(cancel(order).inProgress()).isTrue();
+        UUID cid = onlyCancellation(order);
+        assertThat(sent.log).containsExactly("refundPaymentPartially:" + cid + ":2500");
 
-        reply(order, SagaEventType.PAYMENT_CANCELLED);
-        reply(order, SagaEventType.STOCK_RETURNED);
+        // 포인트를 쓰지 않았으면 포인트 단계는 건너뛴다
+        reply(order, SagaEventType.PAYMENT_PARTIALLY_REFUNDED, cid);
+        reply(order, SagaEventType.STOCK_LINES_RETURNED, cid);
         CancelOrderResult again = cancel(order);
 
         assertThat(again.inProgress()).isFalse();

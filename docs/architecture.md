@@ -76,7 +76,7 @@ flowchart TB
 |---|---|---|---|
 | 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock`·`ReturnStockLines` / `point.command`: `UsePoint`·`RefundPoint`·`RefundPointPartially` / `payment.command`: `Pay`·`CancelPayment`·`RefundPaymentPartially` |
 | 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`·`StockLinesReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`·`PointPartiallyRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled`·`PaymentPartiallyRefunded` |
-| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled` / `auth.events`: `UserRegistered` |
+| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` |
 | 테이블 CDC (읽기 모델 복제) | `<소유 서비스>.cdc.<테이블>` | 0~N | `product.cdc.products` (Debezium, 비즈니스 코드가 내지 않음) |
 | 처리 불가 | `<토픽>.DLT` | 운영 도구 | `scripts/dlt.sh` 로 조회·재처리 |
 
@@ -119,19 +119,23 @@ sequenceDiagram
     K--)I: 판매 확정
 ```
 
-상태 전이 ([ADR 0003](adr/0003-orchestration-for-main-saga.md), [ADR 0007](adr/0007-saga-timeout.md), [ADR 0020](adr/0020-order-cancellation.md)):
+상태 전이 ([ADR 0003](adr/0003-orchestration-for-main-saga.md), [ADR 0007](adr/0007-saga-timeout.md), [ADR 0020](adr/0020-order-cancellation.md), [ADR 0024](adr/0024-partial-cancellation-and-return.md)):
 
 ```
 정방향:       RESERVING_STOCK -> USING_POINT -> PAYING -> COMPLETED
 보상:         (실패) -> REFUNDING_POINT -> RELEASING_STOCK -> CANCELLED
 결제 포기:    PAYING -(응답 없음)-> CANCELLING_PAYMENT -> REFUNDING_POINT -> RELEASING_STOCK -> CANCELLED
-완료 후 취소: COMPLETED -> CANCELLING_PAYMENT -> REFUNDING_POINT -> RETURNING_STOCK -> CANCELLED
+부분 취소:    COMPLETED -> PARTIAL_REFUNDING_PAYMENT -> PARTIAL_REFUNDING_POINT -> PARTIAL_RETURNING_STOCK
+              -> COMPLETED (남은 줄 있음) / CANCELLED (모든 줄 취소)
+(ADR 0020 의 완료 후 취소 COMPLETED -> CANCELLING_PAYMENT -> REFUNDING_POINT -> RETURNING_STOCK -> CANCELLED 는
+ 배포 전에 시작된 Saga 만 끝낸다. 새 완료 후 전체 취소는 "남은 줄 전부"의 부분 취소다)
 ```
 
 - 보상은 정방향의 역순이다. 보상 커맨드는 여러 번 와도, 앞 단계가 없었어도 안전하고 항상 같은 응답을 보낸다
 - Saga 는 지금 단계에서 기다리는 응답이 아니면 무시한다. 늦게 온 응답으로 상태가 되돌아가지 않는다
 - 응답이 없으면 단계 타임아웃 스캔이 재전송하고, 오래가면 포기하고 역순 보상한다. 결제는 PG 조회로 확정하고, 포기 뒤 늦게 승인된 결제는 자동 환불한다
-- 진행 중 취소는 요청만 기록하고 다음 정방향 응답에서 보상으로 돌린다. 완료 후 취소는 같은 Saga 의 취소 단계로 간다
+- 진행 중 취소는 요청만 기록하고 다음 정방향 응답에서 보상으로 돌린다. 완료 후 취소·반품은 줄 단위 "취소 건"으로 같은 Saga 의 부분 취소 단계로 간다(완료 후 7일까지, 한 번에 하나, 현금부터 환불). 응답의 취소 건 id 가 지금 취소 건과 다르면 무시한다
+- 부분 취소가 끝나면 `OrderPartiallyCancelled`, 마지막 줄까지 취소되면 `OrderCancelled`(afterCompletion) 만 낸다
 - 후속 처리(알림, 판매 확정)는 `order.events` 코레오그래피다
 
 ## 5. Outbox · 멱등 · 실패 처리

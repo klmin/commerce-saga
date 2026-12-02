@@ -26,12 +26,21 @@ class NotificationRepository {
      * @return 새로 만들었으면 true, 같은 주문·종류의 알림이 이미 있으면 false (중복 이벤트)
      */
     boolean insertIfAbsent(UUID orderId, UUID userId, String type, String message) {
+        return insertIfAbsent(orderId, userId, type, null, message);
+    }
+
+    /**
+     * 취소 건마다 하나인 알림 (부분 취소, ADR 0024). 유니크는 (order_id, type, cancellation_id), null 끼리도 같은 값으로 본다.
+     *
+     * @return 새로 만들었으면 true, 같은 주문·종류·취소 건의 알림이 이미 있으면 false (중복 이벤트)
+     */
+    boolean insertIfAbsent(UUID orderId, UUID userId, String type, UUID cancellationId, String message) {
         return jdbc.sql("""
-                        insert into notifications (id, order_id, user_id, type, message)
-                        values (?, ?, ?, ?, ?)
-                        on conflict (order_id, type) do nothing
+                        insert into notifications (id, order_id, user_id, type, cancellation_id, message)
+                        values (?, ?, ?, ?, cast(? as uuid), ?)
+                        on conflict (order_id, type, cancellation_id) do nothing
                         """)
-                .params(UuidCreator.getTimeOrderedEpoch(), orderId, userId, type, message)
+                .params(UuidCreator.getTimeOrderedEpoch(), orderId, userId, type, cancellationId, message)
                 .update() == 1;
     }
 

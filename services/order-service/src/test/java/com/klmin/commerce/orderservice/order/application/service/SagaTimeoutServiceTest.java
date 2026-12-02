@@ -36,7 +36,7 @@ class SagaTimeoutServiceTest {
     private final InMemorySagaOutcomes outcomes = new InMemorySagaOutcomes();
     private final OrderService orderService =
             new OrderService(orders, orders, sagas, sent, sent, new InMemoryProcessedMessages(),
-                    new InMemoryIdempotencyKeys(), new InMemoryCart(), outcomes, clock);
+                    new InMemoryIdempotencyKeys(), new InMemoryCart(), outcomes, OrderServiceTest.CANCEL, clock);
     private final SagaTimeoutService timeouts = new SagaTimeoutService(orders, orders, sagas, sent, sent, outcomes,
             new SagaTimeoutProperties(STEP, 1, 2, 100), clock);
 

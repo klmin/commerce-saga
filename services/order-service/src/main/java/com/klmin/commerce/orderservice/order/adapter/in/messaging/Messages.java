@@ -53,6 +53,14 @@ final class Messages {
         return orderId;
     }
 
+    /** 부분 취소 응답의 취소 건 id (ADR 0024). 없으면 어느 취소 건의 응답인지 알 수 없어 재시도 불가 오류 */
+    static UUID requireCancellationId(UUID cancellationId, ConsumerRecord<?, ?> record) {
+        if (cancellationId == null) {
+            throw new NonRetryableMessageException("cancellationId missing: " + describe(record));
+        }
+        return cancellationId;
+    }
+
     static String describe(ConsumerRecord<?, ?> record) {
         return "topic=" + record.topic() + ", partition=" + record.partition() + ", offset=" + record.offset();
     }

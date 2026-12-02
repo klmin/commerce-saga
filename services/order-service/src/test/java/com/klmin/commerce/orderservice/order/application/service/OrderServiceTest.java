@@ -48,6 +48,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class OrderServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-22T00:00:00Z");
+    /** 완료 후 취소·반품 기간 7일 (ADR 0024) */
+    static final OrderCancelProperties CANCEL = new OrderCancelProperties(java.time.Duration.ofDays(7));
 
     private final InMemoryOrders orders = new InMemoryOrders();
     private final InMemorySagas sagas = new InMemorySagas();
@@ -57,7 +59,7 @@ class OrderServiceTest {
     private final InMemorySagaOutcomes outcomes = new InMemorySagaOutcomes();
     private final OrderService service =
             new OrderService(orders, orders, sagas, sent, sent, processed, keys, new InMemoryCart(), outcomes,
-                    Clock.fixed(NOW, ZoneOffset.UTC));
+                    CANCEL, Clock.fixed(NOW, ZoneOffset.UTC));
 
     /** 합계 2,500 */
     private Order place(UUID userId, long pointAmount) {
@@ -298,7 +300,7 @@ class OrderServiceTest {
 
         private static Order copy(Order o) {
             return Order.restore(o.id(), o.userId(), o.lines(), o.pointAmount(), o.status(), o.cancelReason(),
-                    o.cancelRequestedAt(), o.createdAt(), o.updatedAt());
+                    o.cancelRequestedAt(), o.completedAt(), o.cancellations(), o.createdAt(), o.updatedAt());
         }
     }
 
@@ -343,7 +345,7 @@ class OrderServiceTest {
         private static OrderSaga copy(OrderSaga s) {
             return OrderSaga.restore(s.orderId(), s.userId(), s.pointAmount(), s.paidAmount(), s.state(),
                     s.pointUsed(), s.failureReason(), s.stepResends(), s.cancelRequested(), s.afterCompletion(),
-                    s.history(), s.createdAt(), s.updatedAt());
+                    s.currentCancel(), s.history(), s.createdAt(), s.updatedAt());
         }
     }
 
@@ -384,6 +386,29 @@ class OrderServiceTest {
         @Override
         public void cancelPayment(UUID orderId, UserId userId, Money amount) {
             log.add("cancelPayment:" + orderId + ":" + userId.value() + ":" + amount.value());
+        }
+
+        @Override
+        public void refundPaymentPartially(UUID orderId, UUID cancellationId, Money amount) {
+            log.add("refundPaymentPartially:" + cancellationId + ":" + amount.value());
+        }
+
+        @Override
+        public void refundPointPartially(UUID orderId, UUID cancellationId, Points amount) {
+            log.add("refundPointPartially:" + cancellationId + ":" + amount.value());
+        }
+
+        @Override
+        public void returnStockLines(UUID orderId, UUID cancellationId,
+                                     List<com.klmin.commerce.orderservice.order.domain.ProductId> productIds) {
+            log.add("returnStockLines:" + cancellationId + ":"
+                    + productIds.stream().map(p -> p.value().toString()).toList());
+        }
+
+        @Override
+        public void orderPartiallyCancelled(Order order,
+                                            com.klmin.commerce.orderservice.order.domain.OrderCancellation c) {
+            log.add("partiallyCancelled:" + c.id() + ":" + c.refundAmount().value() + ":" + c.refundPoint().value());
         }
 
         @Override

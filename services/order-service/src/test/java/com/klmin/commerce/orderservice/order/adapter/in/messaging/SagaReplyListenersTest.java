@@ -2,7 +2,10 @@ package com.klmin.commerce.orderservice.order.adapter.in.messaging;
 
 import com.klmin.commerce.contract.MessageHeaders;
 import com.klmin.commerce.contract.Topics;
+import com.klmin.commerce.contract.inventory.StockLinesReturned;
 import com.klmin.commerce.contract.inventory.StockReleased;
+import com.klmin.commerce.contract.payment.PaymentPartiallyRefunded;
+import com.klmin.commerce.contract.point.PointPartiallyRefunded;
 import com.klmin.commerce.contract.inventory.StockReservationFailed;
 import com.klmin.commerce.contract.inventory.StockReserved;
 import com.klmin.commerce.contract.payment.PaymentApproved;
@@ -88,6 +91,37 @@ class SagaReplyListenersTest {
         verify(useCase).handle(MESSAGE_ID, SagaReplyCommand.of(orderId, SagaEventType.PAYMENT_APPROVED));
         verify(useCase).handle(MESSAGE_ID, new SagaReplyCommand(orderId, SagaEventType.PAYMENT_FAILED, "declined"));
         verify(useCase).handle(MESSAGE_ID, SagaReplyCommand.of(orderId, SagaEventType.PAYMENT_CANCELLED));
+    }
+
+    // 부분 취소 응답 (ADR 0024): 취소 건 id 를 그대로 넘긴다
+    @Test
+    void partialCancelReplies_carryCancellationId() {
+        UUID cancellationId = UUID.randomUUID();
+        String body = "{\"orderId\":\"" + orderId + "\",\"cancellationId\":\"" + cancellationId + "\"}";
+
+        payment.onMessage(record(Topics.PAYMENT_REPLY, PaymentPartiallyRefunded.TYPE, body));
+        point.onMessage(record(Topics.POINT_REPLY, PointPartiallyRefunded.TYPE, body));
+        inventory.onMessage(record(Topics.INVENTORY_REPLY, StockLinesReturned.TYPE, body));
+
+        verify(useCase).handle(MESSAGE_ID, SagaReplyCommand.ofCancellation(orderId,
+                SagaEventType.PAYMENT_PARTIALLY_REFUNDED, cancellationId));
+        verify(useCase).handle(MESSAGE_ID, SagaReplyCommand.ofCancellation(orderId,
+                SagaEventType.POINT_PARTIALLY_REFUNDED, cancellationId));
+        verify(useCase).handle(MESSAGE_ID, SagaReplyCommand.ofCancellation(orderId,
+                SagaEventType.STOCK_LINES_RETURNED, cancellationId));
+    }
+
+    // 취소 건 id 가 없으면 어느 취소 건의 응답인지 알 수 없다: 재시도하지 않고 DLT
+    @Test
+    void partialCancelReply_withoutCancellationId_isNonRetryable() {
+        assertThatThrownBy(() -> payment.onMessage(record(Topics.PAYMENT_REPLY, PaymentPartiallyRefunded.TYPE, ok())))
+                .isInstanceOf(NonRetryableMessageException.class);
+        assertThatThrownBy(() -> point.onMessage(record(Topics.POINT_REPLY, PointPartiallyRefunded.TYPE, ok())))
+                .isInstanceOf(NonRetryableMessageException.class);
+        assertThatThrownBy(() -> inventory.onMessage(record(Topics.INVENTORY_REPLY, StockLinesReturned.TYPE, ok())))
+                .isInstanceOf(NonRetryableMessageException.class);
+        assertNonRetryable(inventory::onMessage, Topics.INVENTORY_REPLY, StockLinesReturned.TYPE);
+        verifyNoInteractions(useCase);
     }
 
     @Test

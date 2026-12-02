@@ -3,8 +3,11 @@ package com.klmin.commerce.orderservice.order.adapter.out.messaging;
 import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.order.OrderCancelled;
 import com.klmin.commerce.contract.order.OrderCompleted;
+import com.klmin.commerce.contract.order.OrderPartiallyCancelled;
 import com.klmin.commerce.orderservice.order.application.port.out.OrderEventPort;
 import com.klmin.commerce.orderservice.order.domain.Order;
+import com.klmin.commerce.orderservice.order.domain.OrderCancellation;
+import com.klmin.commerce.orderservice.order.domain.ProductId;
 import com.klmin.commerce.outbox.OutboxWriter;
 import org.springframework.stereotype.Component;
 
@@ -29,5 +32,13 @@ class OrderEventOutboxAdapter implements OrderEventPort {
     public void orderCancelled(Order order, boolean afterCompletion) {
         outboxWriter.append(Topics.ORDER_EVENTS, order.id().toString(), OrderCancelled.TYPE,
                 new OrderCancelled(order.id(), order.userId().value(), order.cancelReason(), afterCompletion));
+    }
+
+    @Override
+    public void orderPartiallyCancelled(Order order, OrderCancellation cancellation) {
+        outboxWriter.append(Topics.ORDER_EVENTS, order.id().toString(), OrderPartiallyCancelled.TYPE,
+                new OrderPartiallyCancelled(order.id(), order.userId().value(), cancellation.id(),
+                        order.productIdsOf(cancellation.id()).stream().map(ProductId::value).toList(),
+                        cancellation.refundAmount().value(), cancellation.refundPoint().value()));
     }
 }

@@ -15,9 +15,15 @@ import com.klmin.commerce.orderservice.order.application.port.in.OrderSummaryRes
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderResult;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelResult;
+import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelUseCase;
+import com.klmin.commerce.orderservice.common.error.DomainValidationException;
+import com.klmin.commerce.orderservice.order.domain.CancellationConflictException;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderLine;
 import com.klmin.commerce.orderservice.order.domain.Points;
+import com.klmin.commerce.orderservice.order.domain.ProductId;
 import com.klmin.commerce.orderservice.order.domain.UserId;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -27,6 +33,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -66,6 +73,9 @@ class OrderControllerTest {
 
     @MockitoBean
     CancelOrderUseCase cancelOrderUseCase;
+
+    @MockitoBean
+    RequestPartialCancelUseCase partialCancelUseCase;
 
     private static Order order(UUID userId) {
         return Order.place(UUID.randomUUID(), UserId.of(userId), List.of(OrderLine.of(pid(10), 2, 1_000L)), Points.ZERO,
@@ -211,6 +221,70 @@ class OrderControllerTest {
         mvc.perform(post("/orders/{id}/cancel", notMine).with(jwt().jwt(j -> j.subject(uid(7).toString()))))
                 .andExpect(status().isNotFound());
         mvc.perform(post("/orders/{id}/cancel", order.id())).andExpect(status().isUnauthorized());
+    }
+
+    // 부분 취소 (ADR 0024): 202 + 취소 건 id, 줄·취소 건·기한이 응답에 실린다
+    @Test
+    void requestPartialCancel_returns202_withCancellationAndReturnableUntil() throws Exception {
+        Instant t0 = Instant.parse("2026-11-22T00:00:00Z");
+        Order order = Order.place(UUID.randomUUID(), UserId.of(uid(7)),
+                List.of(OrderLine.of(pid(10), 2, 1_000L), OrderLine.of(pid(11), 1, 500L)), Points.of(1_000L), t0);
+        order.complete(t0);
+        UUID cancellationId = UUID.randomUUID();
+        order.requestPartialCancel(cancellationId, List.of(ProductId.of(pid(10))), "변심", t0.plusSeconds(60),
+                Duration.ofDays(7));
+        given(partialCancelUseCase.returnWindow()).willReturn(Duration.ofDays(7));
+        given(partialCancelUseCase.requestPartialCancel(
+                new RequestPartialCancelCommand(order.id(), uid(7), List.of(pid(10)), "변심")))
+                .willReturn(new RequestPartialCancelResult(order, cancellationId));
+
+        mvc.perform(post("/orders/{id}/cancellations", order.id())
+                        .with(jwt().jwt(j -> j.subject(uid(7).toString())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productIds\":[\"" + pid(10) + "\"],\"reason\":\"변심\"}"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.cancellationId").value(cancellationId.toString()))
+                .andExpect(jsonPath("$.order.orderId").value(order.id().toString()))
+                .andExpect(jsonPath("$.order.lines[0].cancelled").value(true))
+                .andExpect(jsonPath("$.order.lines[0].cancellationId").value(cancellationId.toString()))
+                .andExpect(jsonPath("$.order.lines[1].cancelled").value(false))
+                .andExpect(jsonPath("$.order.cancellations[0].productIds[0]").value(pid(10).toString()))
+                .andExpect(jsonPath("$.order.cancellations[0].refundAmount").value(1_500))
+                .andExpect(jsonPath("$.order.cancellations[0].refundPoint").value(500))
+                .andExpect(jsonPath("$.order.cancellations[0].status").value("REQUESTED"))
+                .andExpect(jsonPath("$.order.returnableUntil").value("2026-11-29T00:00:00Z"));
+    }
+
+    @Test
+    void requestPartialCancel_invalidBody_400_notOwned_404_conflict_409() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        // 빈 목록·본문 없음·UUID 아님은 Bean Validation·역직렬화에서 400
+        for (String body : List.of("{\"productIds\":[]}", "{}", "{\"productIds\":[\"x\"]}", "{\"productIds\":[null]}")) {
+            mvc.perform(post("/orders/{id}/cancellations", orderId)
+                            .with(jwt().jwt(j -> j.subject(uid(7).toString())))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(partialCancelUseCase, never()).requestPartialCancel(any());
+
+        given(partialCancelUseCase.requestPartialCancel(any()))
+                .willThrow(new DomainValidationException("product not in order"))
+                .willThrow(new OrderNotFoundException(orderId))
+                .willThrow(new CancellationConflictException(CancellationConflictException.Code.RETURN_WINDOW_EXPIRED));
+        String body = "{\"productIds\":[\"" + pid(10) + "\"]}";
+        mvc.perform(post("/orders/{id}/cancellations", orderId).with(jwt().jwt(j -> j.subject(uid(7).toString())))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/orders/{id}/cancellations", orderId).with(jwt().jwt(j -> j.subject(uid(7).toString())))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/orders/{id}/cancellations", orderId).with(jwt().jwt(j -> j.subject(uid(7).toString())))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RETURN_WINDOW_EXPIRED"));
+        mvc.perform(post("/orders/{id}/cancellations", orderId)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

@@ -30,6 +30,8 @@ public final class OrderSaga {
     public static final String CANCEL_REQUESTED = "CANCEL_REQUESTED";
     /** 사용자 취소로 끝난 주문의 취소 사유 */
     public static final String USER_CANCEL_REASON = "사용자 취소";
+    /** 완료된 주문의 부분 취소(취소 건)를 시작함 (ADR 0024) */
+    public static final String PARTIAL_CANCEL_REQUESTED = "PARTIAL_CANCEL_REQUESTED";
 
     private final UUID orderId;
     private final UserId userId;
@@ -43,14 +45,20 @@ public final class OrderSaga {
     private int stepResends;
     private boolean cancelRequested;
     private boolean afterCompletion;
+    private PartialCancel currentCancel;
     private Instant updatedAt;
 
     private OrderSaga(UUID orderId, UserId userId, Points pointAmount, Money paidAmount, SagaState state,
                       boolean pointUsed, String failureReason, int stepResends, boolean cancelRequested,
-                      boolean afterCompletion, List<SagaHistoryEntry> history, Instant createdAt, Instant updatedAt) {
+                      boolean afterCompletion, PartialCancel currentCancel, List<SagaHistoryEntry> history,
+                      Instant createdAt, Instant updatedAt) {
         if (afterCompletion && !cancelRequested) {
             throw new IllegalArgumentException("afterCompletion requires cancelRequested");
         }
+        if (state.isPartialCancel() && currentCancel == null) {
+            throw new IllegalArgumentException("partial cancel state requires current cancellation: " + state);
+        }
+        this.currentCancel = currentCancel;
         this.cancelRequested = cancelRequested;
         this.afterCompletion = afterCompletion;
         this.orderId = Objects.requireNonNull(orderId, "orderId");
@@ -72,16 +80,30 @@ public final class OrderSaga {
     /** Saga 시작. 첫 단계는 재고 예약이다 ({@link SagaAction.ReserveStock}) */
     public static OrderSaga start(Order order, Instant now) {
         return new OrderSaga(order.id(), order.userId(), order.pointAmount(), order.paidAmount(),
-                SagaState.RESERVING_STOCK, false, null, 0, false, false,
+                SagaState.RESERVING_STOCK, false, null, 0, false, false, null,
                 List.of(new SagaHistoryEntry(STARTED, SagaState.RESERVING_STOCK, null, now)), now, now);
     }
 
+    /**
+     * 저장소 복원 (ADR 0024 이후 전체 값).
+     *
+     * @param currentCancel 지금 처리 중인 취소 건 (부분 취소 단계가 아니면 null)
+     */
+    public static OrderSaga restore(UUID orderId, UserId userId, Points pointAmount, Money paidAmount, SagaState state,
+                                    boolean pointUsed, String failureReason, int stepResends, boolean cancelRequested,
+                                    boolean afterCompletion, PartialCancel currentCancel,
+                                    List<SagaHistoryEntry> history, Instant createdAt, Instant updatedAt) {
+        return new OrderSaga(orderId, userId, pointAmount, paidAmount, state, pointUsed, failureReason, stepResends,
+                cancelRequested, afterCompletion, currentCancel, history, createdAt, updatedAt);
+    }
+
+    /** 부분 취소 중이 아닌 Saga (부분 취소 도입 전 테스트·데이터) */
     public static OrderSaga restore(UUID orderId, UserId userId, Points pointAmount, Money paidAmount, SagaState state,
                                     boolean pointUsed, String failureReason, int stepResends, boolean cancelRequested,
                                     boolean afterCompletion, List<SagaHistoryEntry> history, Instant createdAt,
                                     Instant updatedAt) {
-        return new OrderSaga(orderId, userId, pointAmount, paidAmount, state, pointUsed, failureReason, stepResends,
-                cancelRequested, afterCompletion, history, createdAt, updatedAt);
+        return restore(orderId, userId, pointAmount, paidAmount, state, pointUsed, failureReason, stepResends,
+                cancelRequested, afterCompletion, null, history, createdAt, updatedAt);
     }
 
     /** 취소 요청이 없는 Saga (취소 도입 전 테스트·데이터) */
@@ -97,7 +119,8 @@ public final class OrderSaga {
      * <ul>
      *   <li>진행 중(재고 예약·포인트 차감·결제): 요청만 기록한다. 진행 중인 단계의 응답이 오면 {@link #handle} 이 보상으로 돌린다</li>
      *   <li>보상 중: 이미 취소로 가는 중이라 요청만 기록한다</li>
-     *   <li>완료: 결제 취소(환불) → 포인트 환불 → 재고 반환을 시작한다 (결제 금액이 0 이거나 포인트를 쓰지 않았으면 그 단계는 건너뜀)</li>
+     *   <li>완료: 결제 취소(환불) → 포인트 환불 → 재고 반환을 시작한다 (결제 금액이 0 이거나 포인트를 쓰지 않았으면 그 단계는 건너뜀).
+     *       ADR 0024 이후 애플리케이션은 완료된 주문에 이것을 쓰지 않고 남은 줄 전부로 {@link #startPartialCancel} 을 부른다</li>
      *   <li>취소됨, 이미 요청함: 아무것도 바꾸지 않는다 (멱등)</li>
      * </ul>
      */
@@ -124,6 +147,41 @@ public final class OrderSaga {
      * 취소 요청이 있으면 정방향 성공 응답에서 다음 단계로 가지 않고 보상으로 돌린다 (ADR 0020). 실패 응답은 원래대로 보상한다
      */
     public SagaAction handle(SagaEventType event, String reason, Instant now) {
+        return handle(event, reason, null, now);
+    }
+
+    /**
+     * 완료된 주문의 부분 취소(취소 건)를 시작한다 (ADR 0024). 순서는 정방향의 역순: 결제 부분 환불 -> 포인트 부분 환불 -> 줄 단위 재고 반환.
+     * 현금 환불이 0 이면 결제 단계, 포인트 환불이 0 이면 포인트 단계를 건너뛴다.
+     * <p>
+     * 완료 상태가 아니거나(진행 중·보상 중·ADR 0020 의 완료 후 취소 중) 다른 취소 건을 처리 중이면 409.
+     *
+     * @param cancelsRest 이 취소 건으로 남은 줄이 모두 취소된다. 끝나면 Saga 도 CANCELLED
+     */
+    public SagaAction startPartialCancel(UUID cancellationId, Money refundAmount, Points refundPoint,
+                                         boolean cancelsRest, Instant now) {
+        if (state != SagaState.COMPLETED || currentCancel != null || cancelRequested) {
+            throw new CancellationConflictException(CancellationConflictException.Code.CANCELLATION_IN_PROGRESS);
+        }
+        currentCancel = new PartialCancel(cancellationId, refundAmount, refundPoint, cancelsRest);
+        SagaAction action = refundAmount.isPositive()
+                ? moveTo(SagaState.PARTIAL_REFUNDING_PAYMENT,
+                new SagaAction.RefundPaymentPartially(cancellationId, refundAmount))
+                : afterPartialPaymentRefund();
+        history.add(new SagaHistoryEntry(PARTIAL_CANCEL_REQUESTED, state, cancellationReason(), now));
+        updatedAt = now;
+        return action;
+    }
+
+    /**
+     * {@link #handle(SagaEventType, String, Instant)} 에 응답의 취소 건 id 를 더한 것 (부분 취소 응답, ADR 0024).
+     * 부분 취소 단계에서는 지금 처리 중인 취소 건의 응답만 받는다. 다르거나 없으면 늦게 온 앞 취소의 응답이라 무시한다
+     */
+    public SagaAction handle(SagaEventType event, String reason, UUID cancellationId, Instant now) {
+        if (state.isPartialCancel() && !currentCancel.cancellationId().equals(cancellationId)) {
+            return ignore();
+        }
+        String historyReason = state.isPartialCancel() ? cancellationReason() : truncate(reason);
         SagaAction action = switch (state) {
             case RESERVING_STOCK -> switch (event) {
                 case STOCK_RESERVED -> cancelRequested ? compensate(USER_CANCEL_REASON) : afterStockReserved();
@@ -159,10 +217,16 @@ public final class OrderSaga {
             case REFUNDING_POINT -> event == SagaEventType.POINT_REFUNDED ? restoreStock() : ignore();
             case RELEASING_STOCK -> event == SagaEventType.STOCK_RELEASED ? cancel() : ignore();
             case RETURNING_STOCK -> event == SagaEventType.STOCK_RETURNED ? cancel() : ignore();
+            case PARTIAL_REFUNDING_PAYMENT ->
+                    event == SagaEventType.PAYMENT_PARTIALLY_REFUNDED ? afterPartialPaymentRefund() : ignore();
+            case PARTIAL_REFUNDING_POINT ->
+                    event == SagaEventType.POINT_PARTIALLY_REFUNDED ? returnStockLines() : ignore();
+            case PARTIAL_RETURNING_STOCK ->
+                    event == SagaEventType.STOCK_LINES_RETURNED ? finishPartialCancel() : ignore();
             case COMPLETED, CANCELLED -> ignore();
         };
         if (!(action instanceof SagaAction.Ignore)) {
-            history.add(new SagaHistoryEntry(event.name(), state, truncate(reason), now));
+            history.add(new SagaHistoryEntry(event.name(), state, historyReason, now));
             updatedAt = now;
         }
         return action;
@@ -223,8 +287,44 @@ public final class OrderSaga {
             case REFUNDING_POINT -> new SagaAction.RefundPoint();
             case RELEASING_STOCK -> new SagaAction.ReleaseStock();
             case RETURNING_STOCK -> new SagaAction.ReturnStock();
+            case PARTIAL_REFUNDING_PAYMENT ->
+                    new SagaAction.RefundPaymentPartially(currentCancel.cancellationId(), currentCancel.refundAmount());
+            case PARTIAL_REFUNDING_POINT ->
+                    new SagaAction.RefundPointPartially(currentCancel.cancellationId(), currentCancel.refundPoint());
+            case PARTIAL_RETURNING_STOCK -> new SagaAction.ReturnStockLines(currentCancel.cancellationId());
             case COMPLETED, CANCELLED -> throw new IllegalStateException("finished saga has no command: " + state);
         };
+    }
+
+    // 부분 취소: 결제 부분 환불 뒤 (또는 현금 환불이 0) -> 포인트 부분 환불(0 이면 건너뜀) -> 재고
+    private SagaAction afterPartialPaymentRefund() {
+        if (currentCancel.refundPoint().isPositive()) {
+            return moveTo(SagaState.PARTIAL_REFUNDING_POINT,
+                    new SagaAction.RefundPointPartially(currentCancel.cancellationId(), currentCancel.refundPoint()));
+        }
+        return returnStockLines();
+    }
+
+    private SagaAction returnStockLines() {
+        return moveTo(SagaState.PARTIAL_RETURNING_STOCK, new SagaAction.ReturnStockLines(currentCancel.cancellationId()));
+    }
+
+    // 취소 건이 끝남: 남은 줄이 있으면 다시 완료 상태로, 모든 줄이 취소됐으면 완료 후 취소와 같은 끝 상태로
+    private SagaAction finishPartialCancel() {
+        PartialCancel finished = currentCancel;
+        currentCancel = null;
+        if (finished.cancelsRest()) {
+            cancelRequested = true;
+            afterCompletion = true;
+            failureReason = USER_CANCEL_REASON;
+            return moveTo(SagaState.CANCELLED, new SagaAction.FinishPartialCancel(finished.cancellationId(), true));
+        }
+        return moveTo(SagaState.COMPLETED, new SagaAction.FinishPartialCancel(finished.cancellationId(), false));
+    }
+
+    // 타임라인에 취소 건 id 를 함께 남긴다 (ADR 0024)
+    private String cancellationReason() {
+        return "cancellationId=" + currentCancel.cancellationId();
     }
 
     private SagaAction afterStockReserved() {
@@ -348,5 +448,24 @@ public final class OrderSaga {
 
     public Instant updatedAt() {
         return updatedAt;
+    }
+
+    /** 지금 처리 중인 취소 건 (ADR 0024). 부분 취소 단계가 아니면 null */
+    public PartialCancel currentCancel() {
+        return currentCancel;
+    }
+
+    /**
+     * Saga 가 처리 중인 취소 건 (ADR 0024). 금액은 주문이 요청 때 정한 값 그대로 커맨드에 싣는다.
+     *
+     * @param cancelsRest 이 취소 건으로 남은 줄이 모두 취소된다 (끝나면 Saga·주문이 CANCELLED)
+     */
+    public record PartialCancel(UUID cancellationId, Money refundAmount, Points refundPoint, boolean cancelsRest) {
+
+        public PartialCancel {
+            Objects.requireNonNull(cancellationId, "cancellationId");
+            Objects.requireNonNull(refundAmount, "refundAmount");
+            Objects.requireNonNull(refundPoint, "refundPoint");
+        }
     }
 }
