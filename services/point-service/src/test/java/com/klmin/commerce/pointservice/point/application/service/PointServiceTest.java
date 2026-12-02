@@ -241,5 +241,10 @@ class PointServiceTest {
         public void pointRefunded(UUID orderId) {
             log.add("refunded:" + orderId);
         }
+
+        @Override
+        public void pointPartiallyRefunded(UUID orderId, UUID cancellationId) {
+            log.add("partiallyRefunded:" + orderId + ":" + cancellationId);
+        }
     }
 }

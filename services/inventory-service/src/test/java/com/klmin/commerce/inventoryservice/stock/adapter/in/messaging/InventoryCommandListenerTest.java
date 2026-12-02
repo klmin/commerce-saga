@@ -5,7 +5,11 @@ import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.inventory.ReleaseStock;
 import com.klmin.commerce.contract.inventory.ReserveStock;
 import com.klmin.commerce.contract.inventory.ReturnStock;
+import com.klmin.commerce.contract.inventory.ReturnStockLines;
 import com.klmin.commerce.inventoryservice.common.error.NonRetryableMessageException;
+import com.klmin.commerce.inventoryservice.stock.application.StockLinesReturnRejectedException;
+import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesCommand;
+import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReleaseStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockCommand;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockUseCase;
@@ -31,8 +35,56 @@ class InventoryCommandListenerTest {
     private final ReserveStockUseCase reserve = mock(ReserveStockUseCase.class);
     private final ReleaseStockUseCase release = mock(ReleaseStockUseCase.class);
     private final ReturnStockUseCase returnStock = mock(ReturnStockUseCase.class);
+    private final ReturnStockLinesUseCase returnLines = mock(ReturnStockLinesUseCase.class);
     private final InventoryCommandListener listener =
-            new InventoryCommandListener(reserve, release, returnStock, new JsonMapper());
+            new InventoryCommandListener(reserve, release, returnStock, returnLines, new JsonMapper());
+
+    private static String linesBody(UUID orderId, String cancellation, String productIds) {
+        return "{\"orderId\":\"" + orderId + "\"" + (cancellation == null ? "" : ",\"cancellationId\":\"" + cancellation + "\"")
+                + (productIds == null ? "" : ",\"productIds\":" + productIds) + "}";
+    }
+
+    @Test
+    void returnStockLines_callsUseCase() {
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+
+        listener.onMessage(record(ReturnStockLines.TYPE,
+                linesBody(orderId, cancellationId.toString(), "[\"" + PRODUCT_ID + "\"]")));
+
+        verify(returnLines).returnLines(MESSAGE_ID,
+                new ReturnStockLinesCommand(orderId, cancellationId, List.of(PRODUCT_ID)));
+    }
+
+    @Test
+    void returnStockLines_invalidBody_isNonRetryable() {
+        UUID orderId = UUID.randomUUID();
+        String cancellation = UUID.randomUUID().toString();
+        for (String body : List.of(
+                linesBody(orderId, null, "[\"" + PRODUCT_ID + "\"]"),
+                linesBody(orderId, cancellation, null),
+                linesBody(orderId, cancellation, "[]"),
+                linesBody(orderId, cancellation, "[null]"),
+                linesBody(orderId, cancellation, "[\"" + PRODUCT_ID + "\",\"" + PRODUCT_ID + "\"]"))) {
+            assertThatThrownBy(() -> listener.onMessage(record(ReturnStockLines.TYPE, body)))
+                    .isInstanceOf(NonRetryableMessageException.class);
+        }
+        verifyNoInteractions(returnLines);
+    }
+
+    @Test
+    void returnStockLines_rejectedByReservation_isNonRetryable() {
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new StockLinesReturnRejectedException("product not in reservation"))
+                .when(returnLines).returnLines(MESSAGE_ID,
+                        new ReturnStockLinesCommand(orderId, cancellationId, List.of(PRODUCT_ID)));
+
+        assertThatThrownBy(() -> listener.onMessage(record(ReturnStockLines.TYPE,
+                linesBody(orderId, cancellationId.toString(), "[\"" + PRODUCT_ID + "\"]"))))
+                .isInstanceOf(NonRetryableMessageException.class)
+                .hasMessageContaining("product not in reservation");
+    }
 
     static ConsumerRecord<String, String> record(String topic, String type, String value) {
         ConsumerRecord<String, String> record = new ConsumerRecord<>(topic, 0, 0L, "k", value);

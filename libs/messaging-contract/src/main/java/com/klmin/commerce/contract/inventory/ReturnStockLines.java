@@ -1,5 +1,7 @@
 package com.klmin.commerce.contract.inventory;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,7 +17,8 @@ public record ReturnStockLines(UUID orderId, UUID cancellationId, List<UUID> pro
 
     public static final String TYPE = "ReturnStockLines";
 
+    // List.copyOf 는 null 요소에서 예외라 역직렬화가 실패한다. 받는 쪽이 값을 검사해 DLT 로 보내도록 null 요소도 그대로 둔다
     public ReturnStockLines {
-        productIds = productIds == null ? null : List.copyOf(productIds);
+        productIds = productIds == null ? null : Collections.unmodifiableList(new ArrayList<>(productIds));
     }
 }

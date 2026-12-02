@@ -1,6 +1,7 @@
 package com.klmin.commerce.pointservice.point.adapter.out.messaging;
 
 import com.klmin.commerce.contract.Topics;
+import com.klmin.commerce.contract.point.PointPartiallyRefunded;
 import com.klmin.commerce.contract.point.PointRefunded;
 import com.klmin.commerce.contract.point.PointUseFailed;
 import com.klmin.commerce.contract.point.PointUsed;
@@ -34,5 +35,11 @@ class PointReplyOutboxAdapter implements SendPointReplyPort {
     @Override
     public void pointRefunded(UUID orderId) {
         outboxWriter.append(Topics.POINT_REPLY, orderId.toString(), PointRefunded.TYPE, new PointRefunded(orderId));
+    }
+
+    @Override
+    public void pointPartiallyRefunded(UUID orderId, UUID cancellationId) {
+        outboxWriter.append(Topics.POINT_REPLY, orderId.toString(), PointPartiallyRefunded.TYPE,
+                new PointPartiallyRefunded(orderId, cancellationId));
     }
 }
