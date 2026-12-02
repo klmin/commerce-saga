@@ -6,6 +6,21 @@ const line = z.object({
   productId: z.uuid(),
   quantity: z.number().int(),
   unitPrice: z.number().int(),
+  // 완료된 주문의 취소·반품으로 취소된 줄 (ADR 0024). 옛 응답에는 없다
+  cancelled: z.boolean().optional(),
+  cancellationId: z.string().nullish(),
+});
+
+// 취소 건: 완료된 주문에서 상품을 골라 한 번 취소·반품한 것 (ADR 0024). REQUESTED 면 환불·재고 반환 진행 중
+const cancellation = z.object({
+  cancellationId: z.string(),
+  productIds: z.array(z.string()),
+  refundAmount: z.number().int(),
+  refundPoint: z.number().int(),
+  reason: z.string().nullable(),
+  status: z.enum(["REQUESTED", "COMPLETED"]),
+  createdAt: z.string(),
+  completedAt: z.string().nullable(),
 });
 
 const orderStatus = z.enum(["PENDING", "COMPLETED", "CANCELLED"]);
@@ -22,6 +37,10 @@ const order = z.object({
   updatedAt: z.string(),
   // 사용자가 취소를 요청한 시각 (ADR 0020). 진행 중이면 "취소 요청됨". 옛 응답에는 없다
   cancelRequestedAt: z.string().nullish(),
+  // 완료 시각과 취소·반품을 받는 마지막 시각 (ADR 0024, 완료 후 7일). 완료 전이거나 목록 응답이면 없다
+  completedAt: z.string().nullish(),
+  returnableUntil: z.string().nullish(),
+  cancellations: z.array(cancellation).optional(),
 });
 
 const sagaStep = z.object({
@@ -43,6 +62,7 @@ const saga = z.object({
 
 export type Order = z.infer<typeof order>;
 export type OrderLine = z.infer<typeof line>;
+export type OrderCancellation = z.infer<typeof cancellation>;
 export type OrderSaga = z.infer<typeof saga>;
 
 export type PlaceOrderInput = {
@@ -83,12 +103,30 @@ export async function getOrder(orderId: string): Promise<Order> {
 }
 
 /**
- * 주문 취소 (ADR 0020). 진행 중이면 다음 단계 응답에서, 완료됐으면 결제 취소(환불)부터 되돌린다. 결과는 주문·Saga 를 다시 읽어 본다.
+ * 주문 취소 (ADR 0020). 진행 중이면 다음 단계 응답에서 되돌리고, 완료됐으면 남은 상품 전부를 취소·반품한다(ADR 0024, 기한 안).
+ * 결과는 주문·Saga 를 다시 읽어 본다.
  * 여러 번 보내도 한 번만 반영된다. 남의 주문이거나 없으면 ApiError(404)
  */
 export async function cancelOrder(orderId: string): Promise<Order> {
   return order.parse(
     await api<unknown>(`/api/orders/${encodeURIComponent(orderId)}/cancel`, { method: "POST" }),
+  );
+}
+
+/**
+ * 완료된 주문의 상품을 골라 취소·반품 (ADR 0024). 접수되면 환불(현금 먼저, 남으면 포인트)·재고 반환이 이어진다.
+ * 같은 상품으로 다시 보내면 진행 중인 취소 건을 그대로 돌려준다.
+ * 409(기한 지남·이미 취소됨·다른 취소 진행 중), 400(잘못된 상품), 404(남의 주문)는 ApiError
+ */
+export async function requestCancellation(
+  orderId: string,
+  productIds: string[],
+): Promise<{ cancellationId: string; order: Order }> {
+  return z.object({ cancellationId: z.string(), order }).parse(
+    await api<unknown>(`/api/orders/${encodeURIComponent(orderId)}/cancellations`, {
+      method: "POST",
+      body: JSON.stringify({ productIds }),
+    }),
   );
 }
 

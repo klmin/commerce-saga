@@ -133,3 +133,50 @@ test("장바구니에 담아 주문하면 주문한 상품이 장바구니에서
   await page.goto("/cart");
   await expect(page.getByText("장바구니가 비어 있습니다.")).toBeVisible();
 });
+
+// 완료된 주문의 상품별 취소·반품 (ADR 0024): 하나만 돌려받으면 주문은 완료 그대로, 나머지까지 취소하면 주문 취소
+test("완료된 주문에서 상품 하나만 취소·반품하고, 나머지는 주문 취소로 돌려받는다", async ({
+  page,
+}) => {
+  await signUpFresh(page);
+  await page.getByRole("button", { name: "무선 키보드 장바구니 담기" }).click();
+  await expect(page).toHaveURL(/\/cart$/);
+  await page.goto("/");
+  await page.getByRole("button", { name: "무선 마우스 장바구니 담기" }).click();
+  await expect(page).toHaveURL(/\/cart$/);
+  await expect(page.getByRole("list", { name: "장바구니 상품" }).getByRole("listitem")).toHaveCount(
+    2,
+  );
+  await page.getByRole("button", { name: "주문하기" }).click();
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId("saga-state")).toHaveText("완료", { timeout: 20_000 });
+  await expect(page.getByTestId("returnable-until")).toContainText("까지");
+
+  // 마우스만 골라 취소·반품: 현금 25,000원을 돌려받는다
+  const picker = page.getByRole("group", { name: "상품 골라 취소·반품" });
+  await picker.getByLabel(/무선 마우스/).check();
+  await picker.getByRole("button", { name: "선택 상품 취소·반품" }).click();
+  await expect(picker.getByText(/현금 25,000원/)).toBeVisible();
+  await picker.getByRole("button", { name: "취소·반품하기" }).click();
+
+  const history = page.getByRole("region", { name: "취소·반품 내역" });
+  await expect(history.getByRole("listitem")).toHaveCount(1);
+  await expect(history.getByRole("listitem").first()).toContainText("무선 마우스");
+  await expect(history.getByRole("listitem").first()).toContainText("환불 25,000원");
+  await expect(history.getByRole("listitem").first()).toContainText("완료", { timeout: 30_000 });
+  // 주문은 완료 그대로, 마우스 줄만 취소·반품으로 표시
+  await expect(page.getByTestId("saga-state")).toHaveText("완료");
+  await expect(page.locator("li[data-cancelled]")).toContainText("무선 마우스");
+  // 남은 상품이 하나라 고르는 칸은 없고, 주문 취소가 남은 상품 전부를 돌려받는다
+  await expect(picker).toHaveCount(0);
+
+  await page.getByRole("button", { name: "주문 취소" }).click();
+  await expect(
+    page.getByText("남은 상품의 결제 금액과 포인트를 환불하고 주문을 취소할까요?"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "취소하기" }).click();
+  await expect(page.getByTestId("saga-state")).toHaveText("취소", { timeout: 30_000 });
+  await expect(history.getByRole("listitem")).toHaveCount(2);
+  await expect(history.getByRole("listitem").nth(1)).toContainText("환불 39,000원");
+  await expect(page.getByRole("button", { name: "주문 취소" })).toHaveCount(0);
+});
