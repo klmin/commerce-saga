@@ -205,6 +205,47 @@ flowchart TB
 
 그림 읽는 법: GHCR 에서는 우리 이미지(서비스·화면·connect)만 받고, Postgres·Redis·Elasticsearch·RustFS·관측성은 각 공개 레지스트리(Docker Hub·elastic 등) 이미지다. 서비스 중 search-service 는 DB 가 없고 product 의 상품 CDC 를 Kafka 로 받아 Elasticsearch 에 색인한다. outbox 를 쓰는 곳은 auth·order·inventory·point·payment 다 (`values.yaml` 의 `services.*.outbox`·`cdc`).
 
+### 텍스트로 보면
+
+배포 흐름
+
+```
+1. PR 생성·push
+   → ci.yml: 바뀐 부분만 검사 (이미지는 올리지 않음). ci-passed 가 통과해야 머지 가능
+2. main 머지 → main CI → release.yml
+   2-1. 마지막 배포 이후 main 커밋들의 CI 가 모두 통과했는지 확인 (실패·취소면 중단, 이미지도 안 만듦)
+   2-2. 마지막 배포 커밋과 비교해 바뀐 이미지만 빌드 (amd64·arm64) → GHCR push (태그 = 그 main 커밋 해시)
+   2-3. release/eks 에 release 커밋 (그 main 커밋 + release-tags.yaml: 이미지별 태그)
+3. 클러스터 안 ArgoCD 의 root Application 이 release/eks 를 감시하다 끌어간다 (pull, 자동 sync·prune·selfHeal)
+   wave -3  Helm 저장소 등록 (OCI: strimzi · envoyproxy)
+   wave -2  Strimzi 오퍼레이터 · Envoy Gateway
+   wave  0  commerce-saga 차트 → 태그가 바뀐 Deployment 만 RollingUpdate (readiness 통과한 Pod 에만 트래픽)
+   노드는 GHCR 에서 우리 이미지를, 공개 레지스트리에서 인프라 이미지를 받는다
+4. 결과: ArgoCD Notifications → Discord (배포 완료 · sync 실패 · Degraded)
+롤백: release/eks 를 옛 release 커밋으로 되돌리면 ArgoCD 가 그 상태로 맞춘다
+```
+
+요청 흐름 (경로 방식)
+
+```
+브라우저
+ → AWS LB (internet-facing, LB Controller 있으면 NLB 없으면 CLB)
+ → Envoy 프록시 (ns envoy-gateway-system, Envoy Gateway 컨트롤러가 설정)
+ → Gateway commerce-edge + HTTPRoute (ns commerce)
+    ├ /  · /admin/ · /auth/ 화면        → web · admin · auth (nginx 정적 파일)
+    ├ /auth/ 의 SAS 경로                 → auth-service → Postgres · Redis
+    └ /api/* · 로그인 콜백 · /logout     → gateway (BFF 세션·rate limit: Redis)
+                                            ├ 토큰 교환·JWKS → auth-service
+                                            └ 서비스 이름:포트 → 서비스 7개
+서비스 7개
+ ├ Postgres        DB · outbox (search 제외)
+ ├ Kafka           사가 이벤트 (Strimzi)
+ ├ Elasticsearch   search-service 색인·검색
+ └ RustFS          product-service 상품 이미지
+Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · product 테이블 CDC)
+모든 서비스 → OTLP → alloy → tempo(trace) · loki(로그) · prometheus(메트릭) → grafana
+```
+
 | 파일 | 내용 |
 |---|---|
 | `.github/workflows/release.yml` | main push(문서만 바뀐 커밋 제외)·수동 실행(`all`: 전부 다시 빌드). `ghcr.io/klmin/commerce-saga/<이름>:<커밋 해시>` |
