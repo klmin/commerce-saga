@@ -9,6 +9,7 @@
 |---|---|
 | `docker/service.Dockerfile` | 백엔드 서비스 공용 이미지. bootJar 를 받아 Spring Boot 레이어로 풀어 실행(비 root) |
 | `helm/commerce-saga/` | 차트 하나: Postgres(StatefulSet, 서비스별 DB·계정), Redis, Kafka(Strimzi `Kafka`·`KafkaNodePool`·`KafkaTopic`), 서비스 8개, 화면 |
+| `ec2/` | k8s 없이 EC2 한 대에 compose 로: Terraform(VPC·ALB·NAT·IAM OIDC), GitHub Actions → SSM 배포, 앱 롤링 ([ec2/README.md](ec2/README.md)) |
 
 ## kind 에 올리기
 

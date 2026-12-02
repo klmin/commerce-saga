@@ -1,0 +1,111 @@
+# 두 역할
+#   app   : EC2 가 쓰는 역할 (인스턴스 프로파일). SSM 에이전트 연결 + 사이트 설정(Parameter Store) 읽기
+#   deploy: GitHub Actions 가 OIDC 로 빌려 쓰는 역할. 이 EC2 에만 SSM Run Command 를 보낼 수 있다
+# 액세스 키는 어디에도 만들지 않는다
+
+data "aws_iam_policy_document" "ec2_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "app" {
+  name               = "${var.name}-ec2"
+  assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
+}
+
+# Session Manager 접속, Run Command 수신
+resource "aws_iam_role_policy_attachment" "app_ssm" {
+  role       = aws_iam_role.app.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+data "aws_iam_policy_document" "app_site_env" {
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.site_env.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "app_site_env" {
+  name   = "read-site-env"
+  role   = aws_iam_role.app.id
+  policy = data.aws_iam_policy_document.app_site_env.json
+}
+
+resource "aws_iam_instance_profile" "app" {
+  name = "${var.name}-ec2"
+  role = aws_iam_role.app.name
+}
+
+# --- GitHub Actions (OIDC) ---
+
+resource "aws_iam_openid_connect_provider" "github" {
+  count = var.create_github_oidc_provider ? 1 : 0
+
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.create_github_oidc_provider ? 0 : 1
+
+  url = "https://token.actions.githubusercontent.com"
+}
+
+locals {
+  github_oidc_arn = var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+}
+
+# 이 저장소의 이 environment 에서 돈 잡만 (PR·다른 브랜치·포크에서는 역할을 못 빌린다)
+data "aws_iam_policy_document" "github_assume" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [local.github_oidc_arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repo:${var.github_repo}:environment:${var.github_environment}"]
+    }
+  }
+}
+
+resource "aws_iam_role" "deploy" {
+  name                 = "${var.name}-github-deploy"
+  assume_role_policy   = data.aws_iam_policy_document.github_assume.json
+  max_session_duration = 3600
+}
+
+data "aws_iam_policy_document" "deploy" {
+  # 셸 명령 문서 + 이 인스턴스 조합만
+  statement {
+    actions = ["ssm:SendCommand"]
+    resources = [
+      "arn:aws:ssm:${var.region}::document/AWS-RunShellScript",
+      aws_instance.app.arn,
+    ]
+  }
+  # 결과 조회·취소 (리소스 단위 권한이 없는 API)
+  statement {
+    actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations", "ssm:CancelCommand"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "deploy" {
+  name   = "ssm-deploy"
+  role   = aws_iam_role.deploy.id
+  policy = data.aws_iam_policy_document.deploy.json
+}

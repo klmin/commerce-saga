@@ -110,6 +110,8 @@ spring:
 # 로컬은 Next 가 같은 PC 에서 돈다. 배포에서는 BFF 대역만 둔다. 비우면 아무도 믿지 않는다
 gateway:
   trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:127.0.0.1,::1}
+  # 뒤 서비스 주소(DNS) 캐시 상한 (DnsCacheConfig). compose 롤링에서 사라진 컨테이너 주소를 오래 쓰지 않게
+  dns-cache-max-ttl: ${GATEWAY_DNS_CACHE_MAX_TTL:2s}
   # BFF: SAS 의 OAuth2 클라이언트 (ADR 0017, 설계 문서 6·7-3절). 주소는 모두 설정값이고 코드에 박지 않는다.
   # 전달 헤더(forwarded)를 처리하지 않는다: 켜면 X-Forwarded-For 맨 왼쪽(브라우저가 쓸 수 있는 값)이 연결 주소가 되어
   # rate limit IP(ClientIpResolver)가 무너진다. 그래서 redirect URI 는 요청 주소로 만들지 않고 아래 설정값을 쓴다

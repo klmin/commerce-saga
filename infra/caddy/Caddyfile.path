@@ -1,12 +1,28 @@
 # 경로 방식 (설계 문서 7-4): 한 호스트에 /, /admin/, /auth/. compose 의 caddy 가 쓴다(CADDY_MODE=path, infra/app-path.env)
 # 앱은 늘 루트에서 돈다: 앞 경로를 떼고 넘긴다. SAS 에는 X-Forwarded-Prefix: /auth 를 붙여 자기 주소에 /auth 를 붙이게 한다
+#
+# 환경변수 (없으면 로컬 기본값). EC2 처럼 앞에 ALB 가 있을 때 deploy/ec2/docker-compose.ec2.yml 이 넣는다
+#   CADDY_SITE             받을 주소. 기본 http://localhost, EC2 는 :80 (ALB 가 넘긴 어떤 호스트든)
+#   CADDY_TRUSTED_PROXIES  X-Forwarded-For·Proto 를 믿을 앞단 대역. 기본 127.0.0.1/32(사실상 아무도 안 믿음),
+#                          EC2 는 VPC 대역 → ALB 가 붙인 X-Forwarded-Proto: https 가 SAS·Gateway 까지 간다
+#   CADDY_LB_TRY_DURATION  upstream 연결이 실패하면 다시 시도할 시간. 기본 0s(안 함), EC2 는 5s
+#                          (롤링 배포로 옛 컨테이너가 내려가는 순간의 요청을 새 컨테이너로 다시 보낸다)
 {
 	auto_https off
+	servers {
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES:127.0.0.1/32}
+	}
 }
 
-http://localhost {
+(upstream) {
+	lb_try_duration {$CADDY_LB_TRY_DURATION:0s}
+}
+
+{$CADDY_SITE:http://localhost} {
 	# 브라우저가 보낸 값은 버린다 (/auth 에서만 다시 붙인다)
 	request_header -X-Forwarded-Prefix
+	# 앞단을 믿어도 X-Forwarded-Host 는 브라우저가 넣은 값일 수 있다(ALB 는 그대로 넘긴다) → 버리고 Host 로 다시 만든다
+	request_header -X-Forwarded-Host
 
 	# 1. /auth: SAS·로그인·가입 처리 경로만 auth-service 로, 그 밖(/auth/signin·/auth/register·정적 파일)은 인증 화면.
 	#    auth-service 의 관리 엔드포인트(/auth/actuator 등)는 열지 않는다(인증 화면의 SPA fallback 이 된다)
@@ -16,27 +32,36 @@ http://localhost {
 		handle @sas {
 			reverse_proxy auth-service:8086 {
 				header_up X-Forwarded-Prefix /auth
+				import upstream
 			}
 		}
 		handle {
-			reverse_proxy auth:8080
+			reverse_proxy auth:8080 {
+				import upstream
+			}
 		}
 	}
 
 	# 2. Gateway 경로 (그대로)
 	@scg path /api/* /oauth2/authorization/* /login/oauth2/code/* /logout
 	handle @scg {
-		reverse_proxy gateway:8000
+		reverse_proxy gateway:8000 {
+			import upstream
+		}
 	}
 
 	# 3. 관리자 화면 (/admin 을 뗀다. <base href> 가 /admin/ 이라 끝 / 가 있어야 자산이 맞는다)
 	redir /admin /admin/
 	handle_path /admin/* {
-		reverse_proxy admin:8080
+		reverse_proxy admin:8080 {
+			import upstream
+		}
 	}
 
 	# 4. 사용자 화면
 	handle {
-		reverse_proxy web:8080
+		reverse_proxy web:8080 {
+			import upstream
+		}
 	}
 }
