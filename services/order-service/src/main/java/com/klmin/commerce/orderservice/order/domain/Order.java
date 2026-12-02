@@ -2,17 +2,24 @@ package com.klmin.commerce.orderservice.order.domain;
 
 import com.klmin.commerce.orderservice.common.error.DomainValidationException;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * 주문 애그리거트 루트. Order + OrderLine 이 한 일관성 경계다.
+ * 주문 애그리거트 루트. Order + OrderLine + 취소 건(OrderCancellation) 이 한 일관성 경계다.
  * <p>
- * 결제 금액 = 합계 - 사용 포인트. 상태 전이는 PENDING 에서만 일어나고 결과(COMPLETED, CANCELLED)는 되돌아가지 않는다.
+ * 결제 금액 = 합계 - 사용 포인트. 상태 전이는 PENDING 에서 결과(COMPLETED, CANCELLED)로 가고,
+ * 완료된 주문은 사용자 취소로만 CANCELLED 가 된다 (ADR 0020, 0024). CANCELLED 는 되돌아가지 않는다.
+ * <p>
+ * 완료된 주문은 줄 단위로 나눠 취소할 수 있다 (ADR 0024). 취소 요청마다 취소 건을 만들고, 한 번에 진행 중인 취소 건은 하나다.
  */
 public final class Order {
 
@@ -21,17 +28,20 @@ public final class Order {
 
     private final UUID id;
     private final UserId userId;
-    private final List<OrderLine> lines;
+    private List<OrderLine> lines;
     private final Money totalAmount;
     private final Points pointAmount;
     private final Instant createdAt;
+    private final List<OrderCancellation> cancellations;
     private OrderStatus status;
     private String cancelReason;
     private Instant cancelRequestedAt;
+    private Instant completedAt;
     private Instant updatedAt;
 
     private Order(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, OrderStatus status,
-                  String cancelReason, Instant cancelRequestedAt, Instant createdAt, Instant updatedAt) {
+                  String cancelReason, Instant cancelRequestedAt, Instant completedAt,
+                  List<OrderCancellation> cancellations, Instant createdAt, Instant updatedAt) {
         this.cancelRequestedAt = cancelRequestedAt;
         this.id = Objects.requireNonNull(id, "id");
         this.userId = Objects.requireNonNull(userId, "userId");
@@ -45,18 +55,34 @@ public final class Order {
         this.pointAmount = pointAmount;
         this.status = Objects.requireNonNull(status, "status");
         this.cancelReason = cancelReason;
+        this.completedAt = completedAt;
+        this.cancellations = new ArrayList<>(Objects.requireNonNull(cancellations, "cancellations"));
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
     }
 
     public static Order place(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, Instant now) {
-        return new Order(id, userId, lines, pointAmount, OrderStatus.PENDING, null, null, now, now);
+        return new Order(id, userId, lines, pointAmount, OrderStatus.PENDING, null, null, null, List.of(), now, now);
     }
 
+    /**
+     * 저장소 복원 (ADR 0024 이후 전체 값).
+     *
+     * @param completedAt   완료 시각 (완료되지 않았으면 null)
+     * @param cancellations 취소 건 (요청 순)
+     */
+    public static Order restore(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, OrderStatus status,
+                                String cancelReason, Instant cancelRequestedAt, Instant completedAt,
+                                List<OrderCancellation> cancellations, Instant createdAt, Instant updatedAt) {
+        return new Order(id, userId, lines, pointAmount, status, cancelReason, cancelRequestedAt, completedAt,
+                cancellations, createdAt, updatedAt);
+    }
+
+    /** 부분 취소가 없는 주문 (부분 취소 도입 전 테스트) */
     public static Order restore(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, OrderStatus status,
                                 String cancelReason, Instant cancelRequestedAt, Instant createdAt, Instant updatedAt) {
-        return new Order(id, userId, lines, pointAmount, status, cancelReason, cancelRequestedAt, createdAt,
-                updatedAt);
+        return restore(id, userId, lines, pointAmount, status, cancelReason, cancelRequestedAt, null, List.of(),
+                createdAt, updatedAt);
     }
 
     /** 취소 요청이 없는 주문 (취소 도입 전 테스트) */
@@ -85,6 +111,7 @@ public final class Order {
             return false;
         }
         status = OrderStatus.COMPLETED;
+        completedAt = now;
         updatedAt = now;
         return true;
     }
@@ -116,6 +143,108 @@ public final class Order {
         return true;
     }
 
+    /**
+     * 완료된 주문의 줄 단위 취소(= 반품) 요청 (ADR 0024). 줄에 취소 건 id 를 남기고 환불 금액을 정해 취소 건을 만든다.
+     * <ul>
+     *   <li>400 ({@link DomainValidationException}): 빈 목록, 중복, 주문에 없는 상품</li>
+     *   <li>409 ({@link CancellationConflictException}): 완료되지 않은 주문, 진행 중인 다른 취소 건, 기한 지남, 이미 취소된 줄</li>
+     *   <li>진행 중인 취소 건과 상품이 같으면 그 취소 건을 그대로 돌려준다 (같은 요청의 재전송, 멱등)</li>
+     * </ul>
+     * 환불은 현금 먼저다: 현금 = min(취소 금액, 결제 금액 - 앞서 돌려준 현금), 포인트 = 나머지.
+     * 모든 줄을 취소하면 현금·포인트 환불 합이 결제 금액·사용 포인트와 정확히 같다.
+     *
+     * @param returnWindow 완료 후 취소·반품을 받는 기간
+     */
+    public CancellationRequest requestPartialCancel(UUID cancellationId, List<ProductId> productIds, String reason,
+                                                    Instant now, Duration returnWindow) {
+        Objects.requireNonNull(cancellationId, "cancellationId");
+        Set<ProductId> requested = validateCancelTargets(productIds);
+        if (status != OrderStatus.COMPLETED) {
+            throw new CancellationConflictException(CancellationConflictException.Code.NOT_COMPLETED);
+        }
+        Optional<OrderCancellation> inProgress = cancellationInProgress();
+        if (inProgress.isPresent()) {
+            if (Set.copyOf(productIdsOf(inProgress.get().id())).equals(requested)) {
+                return new CancellationRequest(inProgress.get(), false, remainingLines().isEmpty());
+            }
+            throw new CancellationConflictException(CancellationConflictException.Code.CANCELLATION_IN_PROGRESS);
+        }
+        if (now.isAfter(returnableUntil(returnWindow))) {
+            throw new CancellationConflictException(CancellationConflictException.Code.RETURN_WINDOW_EXPIRED);
+        }
+        List<OrderLine> targets = lines.stream().filter(l -> requested.contains(l.productId())).toList();
+        if (targets.stream().anyMatch(OrderLine::isCancelled)) {
+            throw new CancellationConflictException(CancellationConflictException.Code.ALREADY_CANCELLED);
+        }
+        Money amount = targets.stream().map(OrderLine::amount).reduce(Money.ZERO, Money::plus);
+        Money cashRefunded = cancellations.stream().map(OrderCancellation::refundAmount).reduce(Money.ZERO, Money::plus);
+        Money cashLeft = paidAmount().minus(cashRefunded);
+        Money cash = amount.isGreaterThan(cashLeft) ? cashLeft : amount;
+        Points point = Points.of(amount.minus(cash).value());
+
+        lines = lines.stream().map(l -> requested.contains(l.productId()) ? l.cancelledBy(cancellationId) : l).toList();
+        OrderCancellation cancellation = OrderCancellation.request(cancellationId, cash, point, truncate(reason), now);
+        cancellations.add(cancellation);
+        boolean cancelsRest = remainingLines().isEmpty();
+        if (cancelsRest && cancelRequestedAt == null) {
+            // 마지막 줄까지 취소하면 주문 전체 취소와 같다. 화면은 "취소 요청됨"을 보인다 (ADR 0020)
+            cancelRequestedAt = now;
+        }
+        updatedAt = now;
+        return new CancellationRequest(cancellation, true, cancelsRest);
+    }
+
+    /**
+     * 취소 건의 환불·재고 반환이 끝났을 때 (ADR 0024). 모든 줄이 취소됐으면 주문도 CANCELLED 가 된다(사유는 이 취소 건의 사유).
+     *
+     * @return 취소 건이 바뀌었으면 true. 없거나 이미 끝난 취소 건이면 false
+     */
+    public boolean completeCancellation(UUID cancellationId, Instant now) {
+        for (int i = 0; i < cancellations.size(); i++) {
+            OrderCancellation c = cancellations.get(i);
+            if (c.id().equals(cancellationId) && c.isInProgress()) {
+                cancellations.set(i, c.complete(now));
+                if (remainingLines().isEmpty() && status == OrderStatus.COMPLETED) {
+                    status = OrderStatus.CANCELLED;
+                    cancelReason = c.reason() == null ? OrderSaga.USER_CANCEL_REASON : c.reason();
+                }
+                updatedAt = now;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 완료 후 취소·반품을 받는 마지막 시각. 완료 상태가 아니면 null (완료 시각이 없는 옛 데이터는 마지막 변경 시각 기준) */
+    public Instant returnableUntil(Duration returnWindow) {
+        if (status != OrderStatus.COMPLETED || returnWindow == null) {
+            return null;
+        }
+        return (completedAt != null ? completedAt : updatedAt).plus(returnWindow);
+    }
+
+    /** 취소되지 않은 줄 */
+    public List<OrderLine> remainingLines() {
+        return lines.stream().filter(l -> !l.isCancelled()).toList();
+    }
+
+    /** 이 취소 건으로 취소된 줄의 상품 id (주문 줄 순서) */
+    public List<ProductId> productIdsOf(UUID cancellationId) {
+        return lines.stream()
+                .filter(l -> cancellationId.equals(l.cancellationId()))
+                .map(OrderLine::productId)
+                .toList();
+    }
+
+    public Optional<OrderCancellation> cancellation(UUID cancellationId) {
+        return cancellations.stream().filter(c -> c.id().equals(cancellationId)).findFirst();
+    }
+
+    /** 진행 중인 취소 건 (있으면 하나) */
+    public Optional<OrderCancellation> cancellationInProgress() {
+        return cancellations.stream().filter(OrderCancellation::isInProgress).findFirst();
+    }
+
     public boolean isOwnedBy(UserId userId) {
         return this.userId.equals(userId);
     }
@@ -123,6 +252,27 @@ public final class Order {
     /** 결제할 금액 (합계 - 사용 포인트) */
     public Money paidAmount() {
         return totalAmount.minus(pointAmount.toMoney());
+    }
+
+    private Set<ProductId> validateCancelTargets(List<ProductId> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            throw new DomainValidationException("productIds must not be empty");
+        }
+        Set<ProductId> requested = new HashSet<>();
+        Set<ProductId> ordered = new HashSet<>();
+        lines.forEach(l -> ordered.add(l.productId()));
+        for (ProductId productId : productIds) {
+            if (productId == null) {
+                throw new DomainValidationException("productId must not be null");
+            }
+            if (!requested.add(productId)) {
+                throw new DomainValidationException("duplicate productId: " + productId.value());
+            }
+            if (!ordered.contains(productId)) {
+                throw new DomainValidationException("product not in order: " + productId.value());
+            }
+        }
+        return requested;
     }
 
     private static List<OrderLine> validateLines(List<OrderLine> lines) {
@@ -182,11 +332,30 @@ public final class Order {
         return cancelRequestedAt;
     }
 
+    /** 완료 시각 (완료되지 않았거나 완료 시각 도입 전 데이터면 null) */
+    public Instant completedAt() {
+        return completedAt;
+    }
+
+    /** 취소 건 (요청 순) */
+    public List<OrderCancellation> cancellations() {
+        return List.copyOf(cancellations);
+    }
+
     public Instant createdAt() {
         return createdAt;
     }
 
     public Instant updatedAt() {
         return updatedAt;
+    }
+
+    /**
+     * 부분 취소 요청 결과.
+     *
+     * @param created     새로 만들었으면 true, 진행 중인 같은 요청이면 false (커맨드를 다시 보내지 않는다)
+     * @param cancelsRest 이 취소 건으로 남은 줄이 모두 취소된다 (끝나면 주문이 CANCELLED)
+     */
+    public record CancellationRequest(OrderCancellation cancellation, boolean created, boolean cancelsRest) {
     }
 }

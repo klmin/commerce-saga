@@ -14,7 +14,13 @@ import com.klmin.commerce.orderservice.order.application.port.in.GetOrderUseCase
 import com.klmin.commerce.orderservice.order.application.port.in.HandleSagaReplyUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderResult;
+import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelResult;
+import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.SagaReplyCommand;
+import com.klmin.commerce.orderservice.order.domain.CancellationConflictException;
+import com.klmin.commerce.orderservice.order.domain.OrderCancellation;
+import com.klmin.commerce.orderservice.order.domain.ProductId;
 import com.klmin.commerce.orderservice.order.application.port.out.CartPort;
 import com.klmin.commerce.orderservice.order.application.port.out.LoadOrderPort;
 import com.klmin.commerce.orderservice.order.application.port.out.OrderEventPort;
@@ -37,6 +43,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -49,7 +56,8 @@ import java.util.UUID;
  * Order 와 OrderSaga 두 애그리거트를 함께 바꾸는 것은 의도한 타협이다 (같은 서비스·같은 DB, ADR 0003).
  */
 @Service
-class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderSagaUseCase, CancelOrderUseCase {
+class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderSagaUseCase, CancelOrderUseCase,
+        RequestPartialCancelUseCase {
 
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
@@ -61,12 +69,14 @@ class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderS
     private final ProcessedMessagePort processedMessagePort;
     private final OrderIdempotencyPort idempotencyPort;
     private final CartPort cartPort;
+    private final OrderCancelProperties cancelProperties;
     private final Clock clock;
 
     OrderService(LoadOrderPort loadOrderPort, SaveOrderPort saveOrderPort, OrderSagaPort sagaPort,
                  SagaCommandPort commandPort, OrderEventPort eventPort, ProcessedMessagePort processedMessagePort,
                  OrderIdempotencyPort idempotencyPort, CartPort cartPort, SagaOutcomePort outcomePort,
-                 Clock clock) {
+                 OrderCancelProperties cancelProperties, Clock clock) {
+        this.cancelProperties = cancelProperties;
         this.loadOrderPort = loadOrderPort;
         this.saveOrderPort = saveOrderPort;
         this.sagaPort = sagaPort;
@@ -155,7 +165,7 @@ class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderS
         }
         OrderSaga saga = found.get();
         Instant now = clock.instant();
-        SagaAction action = saga.handle(reply.type(), reply.reason(), now);
+        SagaAction action = saga.handle(reply.type(), reply.reason(), reply.cancellationId(), now);
         if (action instanceof SagaAction.Ignore) {
             log.info("Saga 단계와 맞지 않는 응답 무시: {} (orderId={}, state={})",
                     reply.type(), reply.orderId(), saga.state());
@@ -168,22 +178,32 @@ class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderS
     }
 
     /**
-     * 취소 요청 기록 + (완료된 주문이면) 첫 보상 커맨드 outbox = 한 트랜잭션. Saga 행을 잠가 응답 처리와 순서대로 반영된다
+     * 취소 요청 기록 + 첫 보상 커맨드 outbox = 한 트랜잭션. Saga 행을 잠가 응답 처리와 순서대로 반영된다.
+     * <p>
+     * 완료된 주문은 "남은 줄 전부"의 취소 건으로 부분 취소 경로를 탄다 (ADR 0024, 기한 적용). 같은 전체 취소가 진행 중이면
+     * 그대로 202, 다른 부분 취소가 진행 중이면 409. 진행 중 주문은 ADR 0020 그대로 다음 응답에서 보상으로 돌린다
      */
     @Override
     @Transactional
     public CancelOrderResult cancelOrder(CancelOrderCommand command) {
-        // 소유권은 서비스 안에서 비교한다. 남의 주문은 없는 주문과 같게 404 (IDOR, ADR 0008)
-        OrderSaga saga = sagaPort.findByOrderIdForUpdate(command.orderId())
-                .filter(s -> s.isOwnedBy(UserId.of(command.userId())))
-                .orElseThrow(() -> new OrderNotFoundException(command.orderId()));
-        Order order = loadOrderPort.findById(command.orderId())
-                .orElseThrow(() -> new InvariantViolationException("saga exists but order is missing: "
-                        + command.orderId()));
+        OrderSaga saga = lockOwnSaga(command.orderId(), command.userId());
+        Order order = loadOrder(command.orderId());
         if (order.status() == OrderStatus.CANCELLED) {
             return new CancelOrderResult(order, false);
         }
         Instant now = clock.instant();
+        // saga.cancelRequested 면 ADR 0020 의 완료 후 취소가 이미 진행 중이다 (배포 전 요청). 아래가 멱등으로 처리한다
+        if (order.status() == OrderStatus.COMPLETED && !saga.cancelRequested()) {
+            if (order.cancellationInProgress().isPresent()) {
+                if (order.remainingLines().isEmpty()) {
+                    return new CancelOrderResult(order, true);
+                }
+                throw new CancellationConflictException(CancellationConflictException.Code.CANCELLATION_IN_PROGRESS);
+            }
+            List<ProductId> rest = order.remainingLines().stream().map(OrderLine::productId).toList();
+            startPartialCancel(saga, order, rest, null, now);
+            return new CancelOrderResult(order, true);
+        }
         SagaAction action = saga.requestCancel(now);
         if (order.requestCancel(now)) {
             saveOrderPort.update(order);
@@ -192,6 +212,58 @@ class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderS
         }
         executor.execute(action, saga, now);
         return new CancelOrderResult(order, true);
+    }
+
+    /**
+     * 취소 건 + 줄 표시 + Saga 부분 취소 단계 + 첫 커맨드 outbox = 한 트랜잭션 (ADR 0024).
+     * Saga 행을 잠가 같은 주문의 응답 처리·다른 취소 요청과 줄을 세운다
+     */
+    @Override
+    @Transactional
+    public RequestPartialCancelResult requestPartialCancel(RequestPartialCancelCommand command) {
+        OrderSaga saga = lockOwnSaga(command.orderId(), command.userId());
+        Order order = loadOrder(command.orderId());
+        List<ProductId> productIds = command.productIds().stream().map(ProductId::of).toList();
+        return startPartialCancel(saga, order, productIds, command.reason(), clock.instant());
+    }
+
+    @Override
+    public Duration returnWindow() {
+        return cancelProperties.returnWindow();
+    }
+
+    // 같은 요청의 재전송(진행 중인 취소 건과 상품이 같음)이면 커맨드를 다시 보내지 않고 그 취소 건을 돌려준다
+    private RequestPartialCancelResult startPartialCancel(OrderSaga saga, Order order, List<ProductId> productIds,
+                                                          String reason, Instant now) {
+        Order.CancellationRequest request = order.requestPartialCancel(UuidCreator.getTimeOrderedEpoch(), productIds,
+                reason, now, cancelProperties.returnWindow());
+        OrderCancellation cancellation = request.cancellation();
+        if (!request.created()) {
+            log.info("진행 중인 취소 건과 같은 요청, 그 취소 건 반환 (orderId={}, cancellationId={})",
+                    order.id(), cancellation.id());
+            return new RequestPartialCancelResult(order, cancellation.id());
+        }
+        SagaAction action = saga.startPartialCancel(cancellation.id(), cancellation.refundAmount(),
+                cancellation.refundPoint(), request.cancelsRest(), now);
+        saveOrderPort.update(order);
+        sagaPort.update(saga);
+        executor.execute(action, saga, now);
+        log.info("부분 취소 요청 (orderId={}, cancellationId={}, 현금={}, 포인트={}, 나머지 전부={})", order.id(),
+                cancellation.id(), cancellation.refundAmount().value(), cancellation.refundPoint().value(),
+                request.cancelsRest());
+        return new RequestPartialCancelResult(order, cancellation.id());
+    }
+
+    // 소유권은 서비스 안에서 비교한다. 남의 주문은 없는 주문과 같게 404 (IDOR, ADR 0008)
+    private OrderSaga lockOwnSaga(UUID orderId, UUID userId) {
+        return sagaPort.findByOrderIdForUpdate(orderId)
+                .filter(s -> s.isOwnedBy(UserId.of(userId)))
+                .orElseThrow(() -> new OrderNotFoundException(orderId));
+    }
+
+    private Order loadOrder(UUID orderId) {
+        return loadOrderPort.findById(orderId)
+                .orElseThrow(() -> new InvariantViolationException("saga exists but order is missing: " + orderId));
     }
 
     @Override

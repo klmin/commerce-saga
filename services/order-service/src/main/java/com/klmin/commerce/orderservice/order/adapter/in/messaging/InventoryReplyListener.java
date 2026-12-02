@@ -1,6 +1,7 @@
 package com.klmin.commerce.orderservice.order.adapter.in.messaging;
 
 import com.klmin.commerce.contract.Topics;
+import com.klmin.commerce.contract.inventory.StockLinesReturned;
 import com.klmin.commerce.contract.inventory.StockReleased;
 import com.klmin.commerce.contract.inventory.StockReservationFailed;
 import com.klmin.commerce.contract.inventory.StockReserved;
@@ -46,6 +47,11 @@ class InventoryReplyListener {
                     Messages.read(json, record, StockReleased.class).orderId(), record), SagaEventType.STOCK_RELEASED);
             case StockReturned.TYPE -> SagaReplyCommand.of(Messages.requireOrderId(
                     Messages.read(json, record, StockReturned.class).orderId(), record), SagaEventType.STOCK_RETURNED);
+            case StockLinesReturned.TYPE -> {
+                StockLinesReturned m = Messages.read(json, record, StockLinesReturned.class);
+                yield SagaReplyCommand.ofCancellation(Messages.requireOrderId(m.orderId(), record),
+                        SagaEventType.STOCK_LINES_RETURNED, Messages.requireCancellationId(m.cancellationId(), record));
+            }
             case null -> throw new NonRetryableMessageException("type header missing: " + Messages.describe(record));
             default -> throw new NonRetryableMessageException(
                     "unknown type " + type + ": " + Messages.describe(record));

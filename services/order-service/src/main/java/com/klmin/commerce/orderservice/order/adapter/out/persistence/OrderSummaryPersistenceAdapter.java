@@ -32,7 +32,7 @@ class OrderSummaryPersistenceAdapter implements LoadOrderSummariesPort {
             """;
 
     private static final String LINES = """
-            select order_id, product_id, quantity, unit_price
+            select order_id, product_id, quantity, unit_price, cancellation_id
             from order_lines
             where order_id = any(:orderIds)
             order by order_id, line_no
@@ -61,7 +61,7 @@ class OrderSummaryPersistenceAdapter implements LoadOrderSummariesPort {
                 .query(rs -> {
                     lines.computeIfAbsent(rs.getObject("order_id", UUID.class), k -> new ArrayList<>())
                             .add(new OrderSummaryResult.Line(rs.getObject("product_id", UUID.class), rs.getInt("quantity"),
-                                    rs.getLong("unit_price")));
+                                    rs.getLong("unit_price"), rs.getObject("cancellation_id", UUID.class)));
                 });
         return rows.stream()
                 .map(r -> new OrderSummaryResult(r.id(), r.status(), r.totalAmount(), r.pointAmount(), r.cancelReason(),

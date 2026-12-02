@@ -54,6 +54,19 @@ class OrderSagaJpaEntity {
     @Column(name = "after_completion", nullable = false)
     private boolean afterCompletion;
 
+    // 지금 처리 중인 취소 건 (ADR 0024). 부분 취소 단계가 아니면 null
+    @Column(name = "current_cancellation_id")
+    private UUID currentCancellationId;
+
+    @Column(name = "current_refund_amount")
+    private Long currentRefundAmount;
+
+    @Column(name = "current_refund_point")
+    private Long currentRefundPoint;
+
+    @Column(name = "current_cancels_rest", nullable = false)
+    private boolean currentCancelsRest;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -110,6 +123,30 @@ class OrderSagaJpaEntity {
         for (int i = history.size(); i < fullHistory.size(); i++) {
             history.add(fullHistory.get(i));
         }
+    }
+
+    /** 지금 처리 중인 취소 건 (ADR 0024). 없으면 모두 null·false */
+    void changeCurrentCancel(UUID cancellationId, Long refundAmount, Long refundPoint, boolean cancelsRest) {
+        this.currentCancellationId = cancellationId;
+        this.currentRefundAmount = refundAmount;
+        this.currentRefundPoint = refundPoint;
+        this.currentCancelsRest = cancelsRest;
+    }
+
+    UUID getCurrentCancellationId() {
+        return currentCancellationId;
+    }
+
+    Long getCurrentRefundAmount() {
+        return currentRefundAmount;
+    }
+
+    Long getCurrentRefundPoint() {
+        return currentRefundPoint;
+    }
+
+    boolean isCurrentCancelsRest() {
+        return currentCancelsRest;
     }
 
     UUID getOrderId() {
