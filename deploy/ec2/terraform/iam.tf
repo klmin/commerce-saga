@@ -97,9 +97,9 @@ data "aws_iam_policy_document" "deploy" {
       aws_instance.app.arn,
     ]
   }
-  # 결과 조회 (리소스 단위 권한이 없는 API)
+  # 결과 조회·취소 (리소스 단위 권한이 없는 API)
   statement {
-    actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
+    actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations", "ssm:CancelCommand"]
     resources = ["*"]
   }
 }

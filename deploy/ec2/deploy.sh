@@ -63,7 +63,9 @@ rollout() {
   [ "$want" != "$have" ] || return 0
 
   log "$svc 롤링"
-  # 옛 컨테이너는 그대로 두고(--no-recreate) 새 설정으로 하나를 더 만든다
+  # 옛 컨테이너는 그대로 두고(--no-recreate) 새 설정으로 하나를 더 만든다.
+  # 새 컨테이너는 뜨자마자 서비스 이름(DNS)에 들어가지만 포트를 열기 전이라 연결이 거절된다.
+  # Gateway(Reactor Netty)는 거절된 주소를 건너 다음 주소(옛 컨테이너)로 붙고(UpstreamAddressFailoverTest), Caddy 는 다시 시도한다
   "${DC[@]}" up -d --no-deps --no-recreate --scale "$svc=2" "$svc"
   new=$("${DC[@]}" ps -q "$svc" | grep -v "$old")
 

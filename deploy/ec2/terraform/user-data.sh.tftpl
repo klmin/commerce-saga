@@ -3,7 +3,7 @@
 # Docker·Compose 설치, 커널 설정, 저장소 clone 까지만. 컨테이너는 배포 워크플로(deploy.sh)가 띄운다
 set -euxo pipefail
 
-dnf install -y docker git
+dnf install -y docker git util-linux-core   # util-linux-core: flock (배포 잠금)
 
 # 컨테이너 로그가 디스크를 채우지 않게
 mkdir -p /etc/docker

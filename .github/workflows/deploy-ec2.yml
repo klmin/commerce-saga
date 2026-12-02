@@ -64,16 +64,20 @@ jobs:
           aws-region: ${{ vars.AWS_REGION || 'ap-northeast-2' }}
 
       - name: SSM 으로 배포
+        id: deploy
         env:
           SHA: ${{ steps.target.outputs.sha }}
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
         run: |
           set -euo pipefail
+          # concurrency 는 Actions 실행끼리만 줄 세운다. 취소된 실행의 서버 쪽 명령이 아직 돌 수 있으므로
+          # 서버에서도 checkout 부터 배포 끝까지 잠근다(flock, fd 9 를 deploy.sh 까지 물려받는다). 앞 배포를 최대 10분 기다린다.
           # release/eks 의 커밋까지 받도록 모든 브랜치를 가져온다
-          script="set -eu; cd /opt/commerce-saga && git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' && git checkout --quiet --force --detach $SHA && bash deploy/ec2/deploy.sh"
+          script="set -eu; exec 9> /run/commerce-saga-deploy.lock; flock -w 600 9 || { echo '다른 배포가 아직 진행 중이다'; exit 1; }; cd /opt/commerce-saga && git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' && git checkout --quiet --force --detach $SHA && bash deploy/ec2/deploy.sh"
           params=$(jq -nc --arg s "$script" '{commands: [$s], executionTimeout: ["2400"]}')
           id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
             --comment "deploy ${SHA:0:7}" --parameters "$params" --query Command.CommandId --output text)
+          echo "command_id=$id" >> "$GITHUB_OUTPUT"
           echo "SSM 명령 $id"
 
           # 끝날 때까지 기다린다 (aws ssm wait 는 100초에서 끝나 직접 본다)
@@ -90,3 +94,10 @@ jobs:
             --query '[StandardOutputContent, StandardErrorContent]' --output text || true
           echo "결과: $status"
           [ "$status" = Success ]
+
+      # Actions 실행을 취소하면 서버 쪽 명령도 취소를 요청한다(보장은 없다. 그래서 위의 서버 잠금이 있다)
+      - name: 취소되면 SSM 명령도 취소
+        if: cancelled() && steps.deploy.outputs.command_id != ''
+        env:
+          ID: ${{ steps.deploy.outputs.command_id }}
+        run: aws ssm cancel-command --command-id "$ID" || true
