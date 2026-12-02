@@ -1,0 +1,123 @@
+name: ci
+
+# PR 의 CI 진입점. 모든 PR 에서 돈다(경로 필터 없음) → ruleset 필수 체크는 맨 끝 `ci-passed` 하나.
+# 1) changes: PR 에서 바뀐 파일로 어느 CI 를 돌릴지 정한다 (아래 정규식 = 각 워크플로의 push: main 경로와 같게 유지)
+# 2) 그 워크플로를 workflow_call 로 부른다. 안 부른 잡은 skipped
+# 3) ci-passed: 부른 잡이 모두 성공(또는 건너뜀)이면 통과. docs·md 만 바뀐 PR 은 아무것도 안 불러 바로 통과한다
+# main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 돈다(release 가 그 결과를 기다린다)
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# PR 에 새 push 가 오면 앞 실행(부른 워크플로 포함)을 취소한다
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+      browser-e2e: ${{ steps.diff.outputs.browser-e2e }}
+      compose: ${{ steps.diff.outputs.compose }}
+      infra: ${{ steps.diff.outputs.infra }}
+      k8s: ${{ steps.diff.outputs.k8s }}
+      codeql: ${{ steps.diff.outputs.codeql }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files=$(gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate --jq '.[].filename')
+          printf '%s\n' "$files"
+          # 이 파일이 바뀌면 전부 돌린다
+          all=false
+          grep -qxF '.github/workflows/ci.yml' <<< "$files" && all=true
+          # 파이프 + grep -q 는 일치하면 바로 끝나 앞쪽이 SIGPIPE 로 실패하고 pipefail 에 걸린다 → here-string
+          pick() { # 출력 이름, 정규식
+            if [ "$all" = true ] || grep -qE "$2" <<< "$files"; then v=true; else v=false; fi
+            echo "$1=$v" | tee -a "$GITHUB_OUTPUT"
+          }
+          pick backend '^(services/|libs/|tools/|build-logic/|gradle/|[^/]+\.gradle\.kts$|gradlew$|\.github/workflows/backend\.yml$)'
+          pick frontend '^(frontend/|\.github/workflows/frontend\.yml$)'
+          pick e2e '^(services/|libs/|tools/|build-logic/|infra/|scripts/|\.github/workflows/e2e\.yml$)'
+          pick browser-e2e '^(frontend/|services/|libs/|build-logic/|infra/|\.github/workflows/browser-e2e\.yml$)'
+          pick compose '^(infra/|frontend/|services/|libs/|build-logic/|deploy/docker/|scripts/smoke-bff-login\.sh$|\.github/workflows/compose\.yml$)'
+          pick infra '^(infra/|\.github/workflows/infra\.yml$)'
+          pick k8s '^(deploy/|services/|libs/|build-logic/|frontend/|infra/(postgres|alloy|tempo|loki|prometheus|grafana|alertmanager)/|scripts/k8s-[^/]*\.sh$|scripts/smoke-tracing\.sh$|\.github/workflows/k8s\.yml$)'
+          # docs/ 아래도 .md 도 아닌 파일이 하나라도 있으면 (codeql 의 push paths-ignore 와 같다)
+          if [ "$all" = true ] || grep -vqE '^docs/|\.md$' <<< "$files"; then v=true; else v=false; fi
+          echo "codeql=$v" | tee -a "$GITHUB_OUTPUT"
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    uses: ./.github/workflows/backend.yml
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    uses: ./.github/workflows/frontend.yml
+
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    uses: ./.github/workflows/e2e.yml
+
+  browser-e2e:
+    needs: changes
+    if: needs.changes.outputs.browser-e2e == 'true'
+    uses: ./.github/workflows/browser-e2e.yml
+
+  compose:
+    needs: changes
+    if: needs.changes.outputs.compose == 'true'
+    uses: ./.github/workflows/compose.yml
+
+  infra:
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    uses: ./.github/workflows/infra.yml
+
+  k8s:
+    needs: changes
+    if: needs.changes.outputs.k8s == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/k8s.yml
+
+  codeql:
+    needs: changes
+    if: needs.changes.outputs.codeql == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+
+  # ruleset 필수 체크. 이름을 바꾸면 ruleset 도 같이 (notify 의 잡 이름과 겹치지 않게 둔다: 건너뛴 잡도 통과로 친다)
+  ci-passed:
+    needs: [changes, backend, frontend, e2e, browser-e2e, compose, infra, k8s, codeql]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # success·skipped 만 통과. failure·cancelled 는 실패
+          bad=$(echo "$RESULTS" | jq '[.[] | select(.result != "success" and .result != "skipped")] | length')
+          [ "$bad" = 0 ] || { echo "실패하거나 취소된 잡이 있음"; exit 1; }

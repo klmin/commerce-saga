@@ -4,7 +4,11 @@ import com.klmin.commerce.contract.MessageHeaders;
 import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.payment.CancelPayment;
 import com.klmin.commerce.contract.payment.Pay;
+import com.klmin.commerce.contract.payment.RefundPaymentPartially;
 import com.klmin.commerce.paymentservice.common.error.NonRetryableMessageException;
+import com.klmin.commerce.paymentservice.payment.application.PartialRefundRejectedException;
+import com.klmin.commerce.paymentservice.payment.application.port.in.RefundPaymentPartiallyCommand;
+import com.klmin.commerce.paymentservice.payment.application.port.in.RefundPaymentPartiallyUseCase;
 import com.klmin.commerce.paymentservice.payment.application.port.in.CancelPaymentCommand;
 import com.klmin.commerce.paymentservice.payment.application.port.in.CancelPaymentUseCase;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PayCommand;
@@ -29,7 +33,53 @@ class PaymentCommandListenerTest {
 
     private final PayUseCase pay = mock(PayUseCase.class);
     private final CancelPaymentUseCase cancel = mock(CancelPaymentUseCase.class);
-    private final PaymentCommandListener listener = new PaymentCommandListener(pay, cancel, new JsonMapper());
+    private final RefundPaymentPartiallyUseCase refundPartially = mock(RefundPaymentPartiallyUseCase.class);
+    private final PaymentCommandListener listener = new PaymentCommandListener(pay, cancel, refundPartially,
+            new JsonMapper());
+
+    private static String refundBody(UUID orderId, UUID cancellationId, long amount) {
+        return "{\"orderId\":\"" + orderId + "\",\"cancellationId\":\"" + cancellationId + "\",\"amount\":" + amount
+                + "}";
+    }
+
+    @Test
+    void refundPaymentPartially_passesMessageIdAndCommand() {
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+
+        listener.onMessage(record(MESSAGE_ID.toString(), RefundPaymentPartially.TYPE,
+                refundBody(orderId, cancellationId, 700)));
+
+        verify(refundPartially).refundPartially(MESSAGE_ID,
+                new RefundPaymentPartiallyCommand(orderId, cancellationId, 700L));
+    }
+
+    @Test
+    void refundPaymentPartially_withoutCancellationIdOrPositiveAmount_isNotRetryable() {
+        UUID orderId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> listener.onMessage(record(MESSAGE_ID.toString(), RefundPaymentPartially.TYPE,
+                "{\"orderId\":\"" + orderId + "\",\"amount\":700}")))
+                .isInstanceOf(NonRetryableMessageException.class);
+        assertThatThrownBy(() -> listener.onMessage(record(MESSAGE_ID.toString(), RefundPaymentPartially.TYPE,
+                refundBody(orderId, UUID.randomUUID(), 0))))
+                .isInstanceOf(NonRetryableMessageException.class);
+        verifyNoInteractions(refundPartially);
+    }
+
+    @Test
+    void refundPaymentPartially_rejectedByPaymentRecord_isNotRetryable() {
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new PartialRefundRejectedException("refund exceeds payment"))
+                .when(refundPartially).refundPartially(MESSAGE_ID,
+                        new RefundPaymentPartiallyCommand(orderId, cancellationId, 700L));
+
+        assertThatThrownBy(() -> listener.onMessage(record(MESSAGE_ID.toString(), RefundPaymentPartially.TYPE,
+                refundBody(orderId, cancellationId, 700))))
+                .isInstanceOf(NonRetryableMessageException.class)
+                .hasMessageContaining("refund exceeds payment");
+    }
 
     private static ConsumerRecord<String, String> record(String id, String type, String value) {
         ConsumerRecord<String, String> record = new ConsumerRecord<>(Topics.PAYMENT_COMMAND, 0, 0L, "k", value);

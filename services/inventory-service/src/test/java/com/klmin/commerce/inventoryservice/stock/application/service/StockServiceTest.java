@@ -1,11 +1,15 @@
 package com.klmin.commerce.inventoryservice.stock.application.service;
 
+import com.klmin.commerce.inventoryservice.stock.application.StockLinesReturnRejectedException;
+import com.klmin.commerce.inventoryservice.stock.application.StockReservationRaceException;
+import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesCommand;
 import com.klmin.commerce.inventoryservice.stock.application.StockNotFoundException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockCommand;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.SendStockReplyPort;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.StockPort;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.StockReservationPort;
 import com.klmin.commerce.inventoryservice.stock.domain.ProductId;
+import com.klmin.commerce.inventoryservice.stock.domain.ReservationLine;
 import com.klmin.commerce.inventoryservice.stock.domain.ReservationStatus;
 import com.klmin.commerce.inventoryservice.stock.domain.Stock;
 import com.klmin.commerce.inventoryservice.stock.domain.StockReservation;
@@ -16,6 +20,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +81,34 @@ class StockServiceTest {
         assertThat(stocks.available(P2)).isEqualTo(1);
         assertThat(reservations.store.get(orderId).status()).isEqualTo(ReservationStatus.REJECTED);
         assertThat(replies.log).containsExactly("failed:" + orderId + ":insufficient stock: productId=" + P2);
+    }
+
+    @Test
+    void reserve_insufficientStock_isRejectedWithoutLocking() {
+        stocks.put(P1, 1);
+
+        service.reserve(UUID.randomUUID(), command(UUID.randomUUID(), line(P1, 2)));
+
+        assertThat(stocks.lockCalls).isZero();
+    }
+
+    // 확인 때는 있었는데 차감 때 다른 예약이 가져갔다: 예외로 트랜잭션을 롤백시켜 다시 받게 한다 (ADR 0023)
+    @Test
+    void reserve_stockTakenBetweenCheckAndUpdate_throwsToRollBackAndRetry() {
+        stocks.put(P1, 1);
+        UUID orderId = UUID.randomUUID();
+        stocks.beforeReserve = () -> stocks.put(P1, 0);
+
+        assertThatThrownBy(() -> service.reserve(UUID.randomUUID(), command(orderId, line(P1, 1))))
+                .isInstanceOf(StockReservationRaceException.class);
+
+        // 다시 받았을 때(새 트랜잭션)는 확인 단계에서 재고 부족으로 거절한다
+        stocks.beforeReserve = () -> { };
+        reservations.store.clear();
+        replies.log.clear();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 1)));
+        assertThat(reservations.store.get(orderId).status()).isEqualTo(ReservationStatus.REJECTED);
+        assertThat(replies.log).containsExactly("failed:" + orderId + ":insufficient stock: productId=" + P1);
     }
 
     @Test
@@ -275,6 +308,112 @@ class StockServiceTest {
         assertThat(replies.log).containsExactly("reserved:" + orderId, "returned:" + orderId, "returned:" + orderId);
     }
 
+    // 완료된 주문의 부분 취소 (ADR 0024): 확정분 중 그 줄만 다시 들이고, 같은 취소 건이 다시 와도 한 번만
+    @Test
+    void returnLines_afterConfirm_restocksOnlyThatLine_once() {
+        stocks.put(P1, 10);
+        stocks.put(P2, 5);
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 3), line(P2, 2)));
+        service.confirm(UUID.randomUUID(), orderId);
+
+        ReturnStockLinesCommand partial = new ReturnStockLinesCommand(orderId, cancellationId, List.of(P1));
+        service.returnLines(UUID.randomUUID(), partial);
+        service.returnLines(UUID.randomUUID(), partial);
+
+        assertThat(stocks.available(P1)).isEqualTo(10);
+        assertThat(stocks.available(P2)).isEqualTo(3);
+        assertThat(reservations.store.get(orderId).status()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThat(replies.log).endsWith("linesReturned:" + orderId + ":" + cancellationId,
+                "linesReturned:" + orderId + ":" + cancellationId);
+    }
+
+    // 나머지 줄을 다른 취소 건으로 돌려받으면 RETURNED, 그 뒤 통째 반환은 아무것도 하지 않는다
+    @Test
+    void returnLines_allLinesInTwoCancellations_becomesReturned_andWholeReturnIsNoop() {
+        stocks.put(P1, 10);
+        stocks.put(P2, 5);
+        UUID orderId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 3), line(P2, 2)));
+        service.confirm(UUID.randomUUID(), orderId);
+
+        service.returnLines(UUID.randomUUID(), new ReturnStockLinesCommand(orderId, UUID.randomUUID(), List.of(P1)));
+        service.returnLines(UUID.randomUUID(), new ReturnStockLinesCommand(orderId, UUID.randomUUID(), List.of(P2)));
+        service.returnStock(UUID.randomUUID(), orderId);
+
+        assertThat(stocks.available(P1)).isEqualTo(10);
+        assertThat(stocks.available(P2)).isEqualTo(5);
+        assertThat(reservations.store.get(orderId).status()).isEqualTo(ReservationStatus.RETURNED);
+    }
+
+    // 확정(OrderCompleted) 전에 부분 반환이 먼저 오면 그 줄의 예약을 풀고, 늦은 확정은 남은 줄만 확정한다
+    @Test
+    void returnLines_beforeConfirm_releasesThatLine_andLateConfirmConfirmsOnlyTheRest() {
+        stocks.put(P1, 10);
+        stocks.put(P2, 5);
+        UUID orderId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 3), line(P2, 2)));
+
+        service.returnLines(UUID.randomUUID(), new ReturnStockLinesCommand(orderId, UUID.randomUUID(), List.of(P1)));
+        service.confirm(UUID.randomUUID(), orderId);
+
+        assertThat(stocks.available(P1)).isEqualTo(10);
+        assertThat(stocks.reserved(P1)).isZero();
+        assertThat(stocks.available(P2)).isEqualTo(3);
+        assertThat(stocks.reserved(P2)).isZero();
+        assertThat(reservations.store.get(orderId).status()).isEqualTo(ReservationStatus.CONFIRMED);
+    }
+
+    // 통째 반환(ADR 0020 경로)은 이미 부분 반환한 줄을 다시 들이지 않는다
+    @Test
+    void wholeReturn_afterPartialReturn_restocksOnlyTheRemainingLine() {
+        stocks.put(P1, 10);
+        stocks.put(P2, 5);
+        UUID orderId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 3), line(P2, 2)));
+        service.confirm(UUID.randomUUID(), orderId);
+        service.returnLines(UUID.randomUUID(), new ReturnStockLinesCommand(orderId, UUID.randomUUID(), List.of(P1)));
+
+        service.returnStock(UUID.randomUUID(), orderId);
+
+        assertThat(stocks.available(P1)).isEqualTo(10);
+        assertThat(stocks.available(P2)).isEqualTo(5);
+        assertThat(reservations.store.get(orderId).status()).isEqualTo(ReservationStatus.RETURNED);
+    }
+
+    @Test
+    void returnLines_missingReservationOrUnknownProduct_isRejected_withoutChanges() {
+        stocks.put(P1, 10);
+        UUID orderId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 3)));
+        service.confirm(UUID.randomUUID(), orderId);
+
+        assertThatThrownBy(() -> service.returnLines(UUID.randomUUID(),
+                new ReturnStockLinesCommand(UUID.randomUUID(), UUID.randomUUID(), List.of(P1))))
+                .isInstanceOf(StockLinesReturnRejectedException.class);
+        assertThatThrownBy(() -> service.returnLines(UUID.randomUUID(),
+                new ReturnStockLinesCommand(orderId, UUID.randomUUID(), List.of(P2))))
+                .isInstanceOf(StockLinesReturnRejectedException.class);
+        assertThat(stocks.available(P1)).isEqualTo(7);
+    }
+
+    // 해제·거절된 예약은 되돌릴 재고가 없다. 그래도 응답한다
+    @Test
+    void returnLines_ofReleasedReservation_changesNothing_butReplies() {
+        stocks.put(P1, 10);
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 3)));
+        service.release(UUID.randomUUID(), orderId);
+
+        service.returnLines(UUID.randomUUID(), new ReturnStockLinesCommand(orderId, cancellationId, List.of(P1)));
+
+        assertThat(stocks.available(P1)).isEqualTo(10);
+        assertThat(reservations.store.get(orderId).status()).isEqualTo(ReservationStatus.RELEASED);
+        assertThat(replies.log).endsWith("linesReturned:" + orderId + ":" + cancellationId);
+    }
+
     // OrderCompleted 보다 ReturnStock 이 먼저 처리되면 예약을 풀고, 뒤늦은 확정은 아무것도 하지 않는다
     @Test
     void returnStock_beforeConfirm_releasesReservation_andLateConfirmIsNoop() {
@@ -360,6 +499,8 @@ class StockServiceTest {
 
         final Map<ProductId, Stock> store = new TreeMap<>();
         int lockCalls;
+        // 잠그지 않은 확인과 차감 사이에 끼어드는 다른 예약 (ADR 0023 의 경쟁)
+        Runnable beforeReserve = () -> { };
 
         void put(UUID productId, int available) {
             store.put(ProductId.of(productId), Stock.restore(ProductId.of(productId), available, 0, NOW));
@@ -376,6 +517,26 @@ class StockServiceTest {
         @Override
         public Optional<Stock> findById(ProductId productId) {
             return Optional.ofNullable(store.get(productId)).map(InMemoryStocks::copy);
+        }
+
+        @Override
+        public List<Stock> findAll(Collection<ProductId> productIds) {
+            return productIds.stream().filter(store::containsKey).map(id -> copy(store.get(id))).toList();
+        }
+
+        // 조건부 UPDATE 흉내: 상품 순서대로 가용이 충분할 때만 옮긴다. 모자라면 false (앞 상품 변경은 남는다 = 롤백은 트랜잭션 몫)
+        @Override
+        public boolean reserve(List<ReservationLine> lines, Instant now) {
+            lockCalls++;
+            beforeReserve.run();
+            for (ReservationLine line : lines.stream().sorted(Comparator.comparing(ReservationLine::productId)).toList()) {
+                Stock stock = store.get(line.productId());
+                if (stock == null || !stock.canReserve(line.quantity())) {
+                    return false;
+                }
+                stock.reserve(line.quantity(), now);
+            }
+            return true;
         }
 
         @Override
@@ -457,6 +618,11 @@ class StockServiceTest {
         @Override
         public void stockReturned(UUID orderId) {
             log.add("returned:" + orderId);
+        }
+
+        @Override
+        public void stockLinesReturned(UUID orderId, UUID cancellationId) {
+            log.add("linesReturned:" + orderId + ":" + cancellationId);
         }
     }
 }

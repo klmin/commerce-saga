@@ -318,12 +318,14 @@ class OrderServiceTest {
         }
 
         @Override
-        public List<UUID> findStuckOrderIds(Instant updatedBefore, int limit) {
+        public List<com.klmin.commerce.orderservice.order.application.port.in.StuckSagaResult> findStuckSagas(
+                Instant updatedBefore, int limit) {
             return store.values().stream()
                     .filter(s -> !s.state().isFinished() && !s.updatedAt().isAfter(updatedBefore))
                     .sorted(java.util.Comparator.comparing(OrderSaga::updatedAt))
                     .limit(limit)
-                    .map(OrderSaga::orderId)
+                    .map(s -> new com.klmin.commerce.orderservice.order.application.port.in.StuckSagaResult(
+                            s.orderId(), null))
                     .toList();
         }
 

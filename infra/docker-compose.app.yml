@@ -95,7 +95,7 @@ services:
   # 검색용 상품 테이블 CDC 커넥터 등록 (ADR 0010). outbox 는 서비스의 스케줄러 relay 라 product-cdc 만.
   # product-service 의 Flyway 가 products 테이블을 만든 뒤에 등록한다(publication 이 테이블 기준). 다시 띄워도 된다(PUT, 멱등)
   connectors-init:
-    image: curlimages/curl:8.11.1
+    image: curlimages/curl:8.23.0
     depends_on:
       connect: { condition: service_healthy }
       product-service: { condition: service_healthy }
@@ -251,7 +251,7 @@ services:
 
   # 앞단 프록시: 설계 문서 7-1 표대로 화면·Gateway·SAS 로 나눈다. CADDY_MODE 로 Caddyfile 을 고른다 (caddy/Caddyfile.host·path)
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.11-alpine
     restart: unless-stopped
     depends_on:
       gateway: { condition: service_healthy }

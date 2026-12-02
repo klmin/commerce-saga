@@ -66,6 +66,18 @@ class StockReservationJpaEntity {
         this.updatedAt = updatedAt;
     }
 
+    /**
+     * 부분 취소로 돌려받은 줄에 취소 건을 남긴다 (ADR 0024). 줄은 상품 id 로 찾는다(한 예약에 상품은 한 번씩).
+     * 이미 표시된 줄은 그대로 둔다. 컬렉션 요소의 값만 바꾸므로 커밋 때 그 줄만 UPDATE 된다
+     */
+    void markLineReturned(UUID productId, UUID cancellationId) {
+        for (ReservationLineEmbeddable line : lines) {
+            if (productId.equals(line.getProductId()) && line.getReturnedCancellationId() == null) {
+                line.markReturned(cancellationId);
+            }
+        }
+    }
+
     UUID getOrderId() {
         return orderId;
     }

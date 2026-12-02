@@ -10,4 +10,7 @@ public interface SendPointReplyPort {
     void pointUseFailed(UUID orderId, String reason);
 
     void pointRefunded(UUID orderId);
+
+    /** 취소 건만큼 포인트를 돌려줬다 (ADR 0024) */
+    void pointPartiallyRefunded(UUID orderId, UUID cancellationId);
 }

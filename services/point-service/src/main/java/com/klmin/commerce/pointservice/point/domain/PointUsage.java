@@ -1,5 +1,7 @@
 package com.klmin.commerce.pointservice.point.domain;
 
+import com.klmin.commerce.pointservice.common.error.DomainValidationException;
+
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -70,6 +72,28 @@ public final class PointUsage {
         status = PointUsageStatus.REFUNDED;
         updatedAt = now;
         return true;
+    }
+
+    /**
+     * 완료된 주문의 부분 환불을 받을 수 있는지 검사한다 (ADR 0024). 차감한(USED) 기록이어야 하고, 앞선 부분 환불 합 +
+     * 이번 포인트가 사용한 포인트를 넘으면 안 된다. 통째 환불(REFUNDED)된 기록은 받지 않는다.
+     *
+     * @param alreadyRefunded 이 주문의 앞선 부분 환불 합 (계정 행을 잠근 트랜잭션에서 구한 값)
+     * @throws DomainValidationException 받을 수 없음
+     */
+    public void checkPartialRefund(Points alreadyRefunded, Points refund) {
+        Objects.requireNonNull(alreadyRefunded, "alreadyRefunded");
+        if (!Objects.requireNonNull(refund, "refund").isPositive()) {
+            throw new DomainValidationException("refund points must be positive");
+        }
+        if (status != PointUsageStatus.USED) {
+            throw new DomainValidationException("partial refund needs a used point usage: status=" + status);
+        }
+        // 더하지 않고 남은 포인트와 비교한다(넘침 없음). 둘 다 0 이상이라 뺄셈은 넘치지 않는다
+        if (refund.value() > amount.value() - alreadyRefunded.value()) {
+            throw new DomainValidationException("refund exceeds used points: used=" + amount.value()
+                    + ", alreadyRefunded=" + alreadyRefunded.value() + ", refund=" + refund.value());
+        }
     }
 
     private static String truncate(String reason) {

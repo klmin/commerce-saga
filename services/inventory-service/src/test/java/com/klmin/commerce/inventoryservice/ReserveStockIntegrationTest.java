@@ -5,11 +5,14 @@ import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.inventory.ReleaseStock;
 import com.klmin.commerce.contract.inventory.ReserveStock;
 import com.klmin.commerce.contract.inventory.ReturnStock;
+import com.klmin.commerce.contract.inventory.ReturnStockLines;
+import com.klmin.commerce.contract.inventory.StockLinesReturned;
 import com.klmin.commerce.contract.inventory.StockReleased;
 import com.klmin.commerce.contract.inventory.StockReservationFailed;
 import com.klmin.commerce.contract.inventory.StockReserved;
 import com.klmin.commerce.contract.inventory.StockReturned;
 import com.klmin.commerce.contract.order.OrderCompleted;
+import com.klmin.commerce.inventoryservice.stock.application.StockReservationRaceException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ConfirmStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.GetStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReleaseStockUseCase;
@@ -252,6 +255,52 @@ class ReserveStockIntegrationTest {
         assertThat(getStockUseCase.getStock(P3).available()).isEqualTo(availableBefore - 2);
     }
 
+    // 완료된 주문의 부분 취소 (ADR 0024): 그 줄만 다시 들이고, 같은 취소 건이 다시 와도 한 번만 늘고 매번 응답한다.
+    // 예약에 없는 상품이 오면 DLT
+    @Test
+    void returnStockLines_afterOrderCompleted_restocksOnlyThatLineOnce_andUnknownProductGoesToDlt() {
+        long p2Before = getStockUseCase.getStock(P2).available();
+        long p3Before = getStockUseCase.getStock(P3).available();
+        long p2ReservedBefore = getStockUseCase.getStock(P2).reserved();
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+        sendCommand(new ReserveStock(orderId, List.of(new ReserveStock.Line(P2, 2), new ReserveStock.Line(P3, 1))));
+        awaitReplies(orderId, 1);
+        send(Topics.ORDER_EVENTS, orderId, OrderCompleted.TYPE, new OrderCompleted(orderId,
+                UUID.fromString("01900000-0000-7000-8001-000000000001"), 3000L, 0L, 3000L));
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                "select status from stock_reservations where order_id = ?", String.class, orderId))
+                .isEqualTo("CONFIRMED"));
+
+        ReturnStockLines command = new ReturnStockLines(orderId, cancellationId, List.of(P2));
+        send(Topics.INVENTORY_COMMAND, orderId, ReturnStockLines.TYPE, command);
+        send(Topics.INVENTORY_COMMAND, orderId, ReturnStockLines.TYPE, command); // 같은 취소 건 재전송
+
+        List<ConsumerRecord<String, String>> replies = awaitReplies(orderId, 3);
+        assertThat(replies.subList(1, 3)).allMatch(r -> StockLinesReturned.TYPE.equals(header(r, MessageHeaders.TYPE))
+                && cancellationId.equals(json.readValue(r.value(), StockLinesReturned.class).cancellationId()));
+        assertThat(getStockUseCase.getStock(P2).available()).isEqualTo(p2Before);
+        assertThat(getStockUseCase.getStock(P2).reserved()).isEqualTo(p2ReservedBefore);
+        assertThat(getStockUseCase.getStock(P3).available()).isEqualTo(p3Before - 1);
+        assertThat(jdbc.queryForObject("select returned_cancellation_id from stock_reservation_lines "
+                + "where order_id = ? and product_id = ?", UUID.class, orderId, P2)).isEqualTo(cancellationId);
+        assertThat(jdbc.queryForObject("select status from stock_reservations where order_id = ?",
+                String.class, orderId)).isEqualTo("CONFIRMED");
+
+        try (Consumer<String, String> dltConsumer =
+                     consumerFactory.createConsumer("test-dlt-" + UUID.randomUUID(), "test")) {
+            dltConsumer.subscribe(List.of(Topics.INVENTORY_COMMAND + ".DLT"));
+            send(Topics.INVENTORY_COMMAND, orderId, ReturnStockLines.TYPE,
+                    new ReturnStockLines(orderId, UUID.randomUUID(), List.of(P5)));
+            List<ConsumerRecord<String, String>> dlt = new ArrayList<>();
+            await().atMost(Duration.ofSeconds(30)).until(() -> {
+                dltConsumer.poll(Duration.ofMillis(200)).forEach(dlt::add);
+                return dlt.stream().anyMatch(r -> orderId.toString().equals(r.key())
+                        && ReturnStockLines.TYPE.equals(header(r, MessageHeaders.TYPE)));
+            });
+        }
+    }
+
     // 완료 후 취소 (ADR 0020): 판매 확정된 재고를 ReturnStock 으로 다시 들이고, 중복 반환에도 한 번만 늘고 매번 응답한다
     @Test
     void returnStock_afterOrderCompleted_restocksOnce_andRepliesStockReturned() {
@@ -307,6 +356,59 @@ class ReserveStockIntegrationTest {
         assertThat(getStockUseCase.getStock(P1).reserved()).isEqualTo(reservedAfterReserve - 1);
         // 해제가 이기면 available 이 1 돌아오고, 확정이 이기면 그대로다
         assertThat(available).isIn(availableAfterReserve, availableAfterReserve + 1);
+    }
+
+    // 마지막 재고 하나를 두 예약이 동시에 노린다 (ADR 0023). 둘 다 잠그지 않은 확인은 통과하고, 늦은 쪽은 차감(조건부 UPDATE)에서
+    // 행 락을 기다렸다가 0행이 되어 통째로 롤백된다(예약 기록·멱등 기록·응답 없음). 같은 메시지를 다시 처리하면 재고 부족으로 거절한다
+    @Test
+    void lastUnitRace_loserRollsBackEverything_andRetryIsRejected() throws Exception {
+        UUID productId = UUID.randomUUID();
+        jdbc.update("insert into stocks (product_id, available, reserved, updated_at) values (?, 1, 0, now())", productId);
+        UUID winner = UUID.randomUUID();
+        UUID loser = UUID.randomUUID();
+        UUID loserMessageId = UUID.randomUUID();
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        CountDownLatch winnerReserved = new CountDownLatch(1);
+        CountDownLatch finishWinner = new CountDownLatch(1);
+        CompletableFuture<Void> first = CompletableFuture.runAsync(() -> tx.executeWithoutResult(status -> {
+            reserveStockUseCase.reserve(UUID.randomUUID(), oneUnit(winner, productId));   // 차감까지 하고 커밋 전
+            winnerReserved.countDown();
+            awaitLatch(finishWinner);
+        }));
+        CompletableFuture<Void> second = null;
+        try {
+            assertThat(winnerReserved.await(30, TimeUnit.SECONDS)).isTrue();
+            second = CompletableFuture.runAsync(() -> reserveStockUseCase.reserve(loserMessageId, oneUnit(loser, productId)));
+            Thread.sleep(1_000);
+            assertThat(second).as("늦은 쪽은 확인을 통과하고 차감에서 행 락을 기다려야 한다").isNotDone();
+        } finally {
+            finishWinner.countDown();
+        }
+        first.get(30, TimeUnit.SECONDS);
+        CompletableFuture<Void> late = second;
+        assertThatThrownBy(() -> late.get(30, TimeUnit.SECONDS))
+                .hasCauseInstanceOf(StockReservationRaceException.class);
+
+        assertThat(count("select count(*) from stock_reservations where order_id = ?", loser)).isZero();
+        assertThat(count("select count(*) from processed_message where message_id = ?", loserMessageId)).isZero();
+        assertThat(getStockUseCase.getStock(productId).available()).isZero();
+        assertThat(getStockUseCase.getStock(productId).reserved()).isEqualTo(1);
+
+        // 리스너 오류 처리의 재시도와 같다: 같은 메시지를 다시 처리하면 확인 단계에서 거절한다
+        reserveStockUseCase.reserve(loserMessageId, oneUnit(loser, productId));
+        assertThat(jdbc.queryForObject("select status from stock_reservations where order_id = ?",
+                String.class, loser)).isEqualTo("REJECTED");
+        assertThat(getStockUseCase.getStock(productId).reserved()).isEqualTo(1);
+        assertExactlyOneReply(winner, StockReserved.TYPE);
+        assertExactlyOneReply(loser, StockReservationFailed.TYPE);
+    }
+
+    private static ReserveStockCommand oneUnit(UUID orderId, UUID productId) {
+        return new ReserveStockCommand(orderId, List.of(new ReserveStockCommand.Line(productId, 1)));
+    }
+
+    private int count(String sql, UUID id) {
+        return jdbc.queryForObject(sql, Integer.class, id);
     }
 
     // 같은 메시지가 동시에 두 번 처리될 때 (리밸런스 직후, relay 의 짧은 간격 재전송).

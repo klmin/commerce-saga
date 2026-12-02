@@ -60,6 +60,10 @@ class OrderSagaJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    // Saga 를 마지막으로 바꾼 처리의 trace 문맥 (ADR 0022)
+    @Column(length = 55)
+    private String traceparent;
+
     // null 이면 새 엔티티로 보고 persist 한다
     @Version
     private Long version;
@@ -74,7 +78,7 @@ class OrderSagaJpaEntity {
 
     OrderSagaJpaEntity(UUID orderId, UUID userId, long pointAmount, long paidAmount, SagaState state,
                        boolean pointUsed, String failureReason, int stepResends, Instant createdAt,
-                       Instant updatedAt, List<SagaHistoryEmbeddable> history) {
+                       Instant updatedAt, String traceparent, List<SagaHistoryEmbeddable> history) {
         this.orderId = orderId;
         this.userId = userId;
         this.pointAmount = pointAmount;
@@ -85,12 +89,17 @@ class OrderSagaJpaEntity {
         this.stepResends = stepResends;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.traceparent = traceparent;
         this.history = new ArrayList<>(history);
     }
 
-    /** 진행 기록은 뒤에 붙기만 하므로 저장된 것 이후의 항목만 추가한다 */
+    /** 진행 기록은 뒤에 붙기만 하므로 저장된 것 이후의 항목만 추가한다. trace 문맥은 지금 것이 있을 때만 바꾼다 */
     void change(SagaState state, boolean pointUsed, String failureReason, int stepResends, boolean cancelRequested,
-                boolean afterCompletion, Instant updatedAt, List<SagaHistoryEmbeddable> fullHistory) {
+                boolean afterCompletion, Instant updatedAt, String traceparent,
+                List<SagaHistoryEmbeddable> fullHistory) {
+        if (traceparent != null) {
+            this.traceparent = traceparent;
+        }
         this.cancelRequested = cancelRequested;
         this.afterCompletion = afterCompletion;
         this.state = state;

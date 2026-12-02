@@ -1,0 +1,17 @@
+# cp terraform.tfvars.example terraform.tfvars 후 고친다 (terraform.tfvars 는 Git 에 올리지 않는다)
+
+# NAT 없이 싸게: EC2 를 public 서브넷에 (보안 그룹이 ALB 에서 오는 80 만 받는다)
+# private_app = false
+
+# instance_type = "t4g.xlarge"
+# instance_arch = "arm64"
+
+# 도메인 + ACM 인증서 (서울 리전에서 발급, DNS 검증 CNAME 을 도메인 DNS 에 추가)
+# domain          = "shop.example.com"
+# certificate_arn = "arn:aws:acm:ap-northeast-2:123456789012:certificate/xxxx"
+
+# Cloudflare 프록시(주황 구름)를 켜면 ALB 에는 Cloudflare 만 들어오게 (https://www.cloudflare.com/ips/)
+# alb_ingress_cidrs = ["173.245.48.0/20", "103.21.244.0/22", "..."]
+
+# 계정에 GitHub OIDC 공급자가 이미 있으면
+# create_github_oidc_provider = false

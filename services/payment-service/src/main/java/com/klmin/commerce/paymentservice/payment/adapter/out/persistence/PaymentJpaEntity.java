@@ -46,11 +46,16 @@ class PaymentJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    // 결제를 마지막으로 바꾼 처리의 trace 문맥 (ADR 0022)
+    @Column(length = 55)
+    private String traceparent;
+
     protected PaymentJpaEntity() {
     }
 
     PaymentJpaEntity(UUID id, UUID orderId, UUID userId, long amount, PaymentStatus status, String transactionId,
-                     String reason, boolean cancelRequested, Instant createdAt, Instant updatedAt) {
+                     String reason, boolean cancelRequested, Instant createdAt, Instant updatedAt,
+                     String traceparent) {
         this.id = id;
         this.orderId = orderId;
         this.userId = userId;
@@ -61,9 +66,15 @@ class PaymentJpaEntity {
         this.cancelRequested = cancelRequested;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.traceparent = traceparent;
     }
 
-    void change(PaymentStatus status, String transactionId, String reason, boolean cancelRequested, Instant updatedAt) {
+    /** trace 문맥은 지금 것이 있을 때만 바꾼다 */
+    void change(PaymentStatus status, String transactionId, String reason, boolean cancelRequested, Instant updatedAt,
+                String traceparent) {
+        if (traceparent != null) {
+            this.traceparent = traceparent;
+        }
         this.status = status;
         this.transactionId = transactionId;
         this.reason = reason;

@@ -2,8 +2,8 @@
 
 이어서 작업할 때 이 문서부터 본다. 설계 배경은 [브리프](commerce-msa-portfolio-brief.md), 결정 이유는 [ADR](adr/), 시나리오별 재현·결과는 [scenarios](scenarios/), 작업·리뷰 규칙은 [AGENTS.md](../AGENTS.md).
 
-- 마지막 갱신: 2026-11-28 (후속 9 상품 카탈로그·화면 개편 시작, ADR 0021)
-- 현재 위치: **3단계(신뢰성) 완료 = 완성 기준, 태그 `v0.3-reliability`. 후속 1(관측성) 완료(PR #27·#28). 후속 2(인증 + 프론트엔드): Boot 4.2(PR #29), A-1 auth-service(PR #30), A-2 Gateway·서비스 JWT 검증(PR #31) 완료, A-3-1 내 주문·결제 목록·주문 Idempotency-Key(PR #33), A-3-2 가입 → 포인트 계정(PR #34) 완료, F-1a Next.js 기본 구성·로그인·회원가입(ADR 0011, PR #35) 완료, F-1b 주문 화면(상품·주문·내 주문·Saga 타임라인, PR #36) 완료, F-2a 포인트 내역 API·포인트·결제 내역·알림 화면(PR #38), F-2b 로그인 기기 관리·관리자 화면·CI 브라우저 e2e(PR #39)로 **후속 2 완료, 태그 `v0.4-auth-frontend`**. **후속 3(k8s): K-1 이미지·Helm·Strimzi·kind CI(PR #40), K-2 Debezium(PR #41), K-3 ArgoCD·edge(PR #42)로 **후속 3 완료, 태그 `v0.5-k8s`**. 후속 1 보강 O-3 로그·수집기(Alloy·Loki, PR #45·#46). DDD 보강(값 객체 PR #56~#59, ADR 0015 PR #61) 완료. 다음은 0절 2번 순서의 ① 후속 4-1(4-1a product-service(PR #65) → 4-1b 서버 가격(PR #68) → 4-1c 장바구니(PR #72), 설계는 4-5절·ADR 0016) → ② 멱등 기록 정리(PR #74) → ③ 결제 서킷 브레이커(PR #76) 완료. ④ 후속 4 나머지(4-6절·ADR 0010) 완료: 4-2a 상품 테이블 CDC(PR #82) → 4-2b search-service(PR #89) → 4-2c 검색 화면(PR #90) → 4-3a 관리 이력 저장·API(PR #91) → 4-3b 관리자 상품 화면(PR #94)으로 **후속 4 완료, 태그 `v0.6-search-audit`**. **후속 5 인증 재구성**(SAS IdP + Gateway BFF + SPA 3개, 4-7절·[인증 재구성 설계](auth-sas-bff-design.md)): 5-0 ADR 0017(PR #106) → 5-1 SAS(PR #107) → 5-2 Gateway BFF(PR #108) → 5-3a 사용자 화면 SPA(PR #110) → 5-5 관리자 화면 SPA(PR #114) → 5-3b Helm·Next 제거(PR #115) → 5-3d compose 전체 실행(PR #117) → 5-3c 기존 `/auth` API 제거(PR #118) → 5-4 인증 화면 SPA(PR #119) → 5-6 로그인 기기·시나리오 19(PR #120)로 **후속 5 완료, 태그 `v0.7-sso-bff`**. **후속 6 id UUIDv7 전환**([ADR 0018](adr/0018-uuidv7-ids.md), 2026-11-27 사용자 결정, 출시 전 일괄 변경): 6-0 ADR(PR #123) → 6-1 productId(PR #124) → 6-2 userId·알림 id(PR #125) → 6-3 AGENTS 예외 제거·정리로 **후속 6 완료, 태그 `v0.8-uuidv7`**. 기존 환경은 DB·Kafka·Redis·Elasticsearch 를 지우고 새로 만든다. **후속 7 관리자 재고 조정**([ADR 0019](adr/0019-admin-stock-adjustment.md), 2026-11-27 사용자 결정: 새로 등록한 상품도 입고해야 주문 가능): inventory 관리자 API(증감·이력·Idempotency-Key 필수) + Gateway `/api/admin/stocks/**` + 관리자 상품 화면 재고 카드. 후속 7 완료(PR #127). **후속 8 주문 취소**([ADR 0020](adr/0020-order-cancellation.md), 2026-11-28 사용자 결정: 진행 중이면 다음 응답에서 보상, 완료 후면 같은 Saga 의 결제 환불 → 포인트 환불 → 재고 반환, 기한 없음·부분 취소 없음): 8-0 ADR(PR #128) → 8-1 계약·inventory `ReturnStock`(PR #129) → 8-2 order Saga·취소 API·시나리오 20(PR #130) → 8-3 화면·e2e(PR #131)로 **후속 8 완료, 태그 `v0.9-order-cancel`**. **후속 9 상품 카탈로그·화면 개편**([ADR 0021](adr/0021-product-catalog-images.md), 2026-11-28 사용자 결정: 카테고리 고정 목록, 대표 이미지 한 장을 RustFS 에 업로드, 상품 상세, 화면 개편은 데이터 뒤에): 9-0 ADR → 9-1 product 카테고리 → 9-2 RustFS·이미지 업로드 → 9-3 검색 색인 → 9-4 관리자 화면 → 9-5a·9-5b 사용자 화면 → 9-6 관리자·인증 화면 톤. 후속 2 안의 선택은 추천안대로 진행(사용자 위임)**
+- 마지막 갱신: 2026-12-01 (후속 11 재고 예약 락 보유 시간 줄이기 완료, ADR 0023)
+- 현재 위치: **3단계(신뢰성) 완료 = 완성 기준, 태그 `v0.3-reliability`. 후속 1(관측성) 완료(PR #27·#28). 후속 2(인증 + 프론트엔드): Boot 4.2(PR #29), A-1 auth-service(PR #30), A-2 Gateway·서비스 JWT 검증(PR #31) 완료, A-3-1 내 주문·결제 목록·주문 Idempotency-Key(PR #33), A-3-2 가입 → 포인트 계정(PR #34) 완료, F-1a Next.js 기본 구성·로그인·회원가입(ADR 0011, PR #35) 완료, F-1b 주문 화면(상품·주문·내 주문·Saga 타임라인, PR #36) 완료, F-2a 포인트 내역 API·포인트·결제 내역·알림 화면(PR #38), F-2b 로그인 기기 관리·관리자 화면·CI 브라우저 e2e(PR #39)로 **후속 2 완료, 태그 `v0.4-auth-frontend`**. **후속 3(k8s): K-1 이미지·Helm·Strimzi·kind CI(PR #40), K-2 Debezium(PR #41), K-3 ArgoCD·edge(PR #42)로 **후속 3 완료, 태그 `v0.5-k8s`**. 후속 1 보강 O-3 로그·수집기(Alloy·Loki, PR #45·#46). DDD 보강(값 객체 PR #56~#59, ADR 0015 PR #61) 완료. 다음은 0절 2번 순서의 ① 후속 4-1(4-1a product-service(PR #65) → 4-1b 서버 가격(PR #68) → 4-1c 장바구니(PR #72), 설계는 4-5절·ADR 0016) → ② 멱등 기록 정리(PR #74) → ③ 결제 서킷 브레이커(PR #76) 완료. ④ 후속 4 나머지(4-6절·ADR 0010) 완료: 4-2a 상품 테이블 CDC(PR #82) → 4-2b search-service(PR #89) → 4-2c 검색 화면(PR #90) → 4-3a 관리 이력 저장·API(PR #91) → 4-3b 관리자 상품 화면(PR #94)으로 **후속 4 완료, 태그 `v0.6-search-audit`**. **후속 5 인증 재구성**(SAS IdP + Gateway BFF + SPA 3개, 4-7절·[인증 재구성 설계](auth-sas-bff-design.md)): 5-0 ADR 0017(PR #106) → 5-1 SAS(PR #107) → 5-2 Gateway BFF(PR #108) → 5-3a 사용자 화면 SPA(PR #110) → 5-5 관리자 화면 SPA(PR #114) → 5-3b Helm·Next 제거(PR #115) → 5-3d compose 전체 실행(PR #117) → 5-3c 기존 `/auth` API 제거(PR #118) → 5-4 인증 화면 SPA(PR #119) → 5-6 로그인 기기·시나리오 19(PR #120)로 **후속 5 완료, 태그 `v0.7-sso-bff`**. **후속 6 id UUIDv7 전환**([ADR 0018](adr/0018-uuidv7-ids.md), 2026-11-27 사용자 결정, 출시 전 일괄 변경): 6-0 ADR(PR #123) → 6-1 productId(PR #124) → 6-2 userId·알림 id(PR #125) → 6-3 AGENTS 예외 제거·정리로 **후속 6 완료, 태그 `v0.8-uuidv7`**. 기존 환경은 DB·Kafka·Redis·Elasticsearch 를 지우고 새로 만든다. **후속 7 관리자 재고 조정**([ADR 0019](adr/0019-admin-stock-adjustment.md), 2026-11-27 사용자 결정: 새로 등록한 상품도 입고해야 주문 가능): inventory 관리자 API(증감·이력·Idempotency-Key 필수) + Gateway `/api/admin/stocks/**` + 관리자 상품 화면 재고 카드. 후속 7 완료(PR #127). **후속 8 주문 취소**([ADR 0020](adr/0020-order-cancellation.md), 2026-11-28 사용자 결정: 진행 중이면 다음 응답에서 보상, 완료 후면 같은 Saga 의 결제 환불 → 포인트 환불 → 재고 반환, 기한 없음·부분 취소 없음): 8-0 ADR(PR #128) → 8-1 계약·inventory `ReturnStock`(PR #129) → 8-2 order Saga·취소 API·시나리오 20(PR #130) → 8-3 화면·e2e(PR #131)로 **후속 8 완료, 태그 `v0.9-order-cancel`**. **후속 9 상품 카탈로그·화면 개편**([ADR 0021](adr/0021-product-catalog-images.md), 2026-11-28 사용자 결정: 카테고리 고정 목록, 대표 이미지 한 장을 RustFS 에 업로드, 상품 상세, 화면 개편은 데이터 뒤에): 9-0 ADR(PR #133) → 9-1 product 카테고리(PR #134) → 9-2 RustFS·이미지 업로드(PR #135) → 9-3 검색 색인(PR #136) → 9-4 관리자 화면(PR #137) → 9-5a 사용자 화면 틀(PR #138) → 9-5b 카드 그리드·상품 상세(PR #139) → 9-6 관리자·인증 화면 톤(PR #140)으로 **후속 9 완료, 태그 `v0.10-catalog`**. **후속 10 Saga trace 잇기**([ADR 0022](adr/0022-saga-trace-continuity.md), 2026-11-30 사용자 결정: ADR 0013 의 남은 한계): Saga·결제 행에 마지막 trace 문맥을 저장하고, 단계 타임아웃 재전송·결제 보정이 그 문맥을 이어 처리한다. 시나리오 11d(PR #151)로 **후속 10 완료, 태그 `v0.11-trace`**. **후속 11 재고 예약 락 보유 시간 줄이기**([ADR 0023](adr/0023-stock-reserve-conditional-update.md), 2026-12-01 사용자 결정: 4-4절 "정하고 미룬 것"의 첫 단계): 재고를 잠그지 않고 확인하고, 예약·outbox INSERT 뒤 조건부 UPDATE 로 차감한다(확인~UPDATE 사이 경합은 트랜잭션 롤백 → 제자리 재처리). 11-0 ADR(PR #158) → 11-1 구현(PR #159) → 11-2 시나리오 18 재측정·ADR 채택(PR #160, 인기 상품 + 인스턴스 3개 약 153 → 217건/s)으로 **후속 11 완료, 태그 `v0.12-stock-lock`**. 기존 환경은 `scripts/resend-product-cdc.sh` 로 상품 행을 다시 보내야 검색에 카테고리·이미지가 나온다. 후속 2 안의 선택은 추천안대로 진행(사용자 위임)**
 
 ## 0. 새 세션(다른 PC·클라우드)에서 이어받을 때
 
@@ -54,32 +54,16 @@
 | 후속 6 | 밖으로 나가는 id 를 UUIDv7 로 (사용자·상품·알림). [ADR 0018](adr/0018-uuidv7-ids.md) | 완료, 태그 `v0.8-uuidv7` (PR #123~#126) |
 | 후속 7 | 관리자 재고 조정 (입고·차감·이력). [ADR 0019](adr/0019-admin-stock-adjustment.md) | 완료 (PR #127) |
 | 후속 8 | 주문 취소 (진행 중·완료 후, 같은 Saga 의 취소 단계). [ADR 0020](adr/0020-order-cancellation.md) | 완료, 태그 `v0.9-order-cancel` (PR #128~#131) |
-| 후속 9 | 상품 카탈로그(카테고리·RustFS 이미지·상품 상세) + 화면 개편. [ADR 0021](adr/0021-product-catalog-images.md) | 진행 중 (9-0) |
+| 후속 9 | 상품 카탈로그(카테고리·RustFS 이미지·상품 상세) + 화면 개편. [ADR 0021](adr/0021-product-catalog-images.md) | 완료, 태그 `v0.10-catalog` (PR #133~#140) |
+| 후속 10 | Saga trace 잇기: 단계 타임아웃 재전송·결제 보정도 주문의 trace 에. [ADR 0022](adr/0022-saga-trace-continuity.md) | 완료 (PR #151, `v0.11-trace`) |
+| 후속 11 | 재고 예약 락 보유 시간 줄이기: 잠그지 않고 확인, 조건부 UPDATE 를 트랜잭션 끝에. 시나리오 18 로 다시 측정. [ADR 0023](adr/0023-stock-reserve-conditional-update.md) | 완료, 태그 `v0.12-stock-lock` (PR #158~#160) |
+| 후속 12 | 부분 취소·반품: 완료된 주문의 줄 단위 취소(같은 Saga 의 취소 건), 현금부터 환불, 완료 후 7일 기한. [ADR 0024](adr/0024-partial-cancellation-and-return.md) | 진행 중 (12-0 ADR) |
 
 후속 순서는 2026-11-22에 사용자와 합의했다. 2026-11-23에 후속 2에 프론트엔드(로그인 포함 화면 전체)를 정식 범위로 넣었다 (전에는 선택). 브리프 5절도 이 순서로 고쳤다(3-E).
 
 ## 2. 현재 아키텍처
 
-```mermaid
-flowchart LR
-    client([client]) -- "POST /orders (X-User-Id)" --> order
-
-    subgraph order-service [order-service · Saga 오케스트레이터]
-        order[Order API] --> odb[(order_db\norders · order_sagas · outbox\nprocessed_message)]
-    end
-
-    order -- "*.command" --> kafka{{Kafka\n(KRaft)}}
-    kafka -- "*.reply" --> order
-    kafka --> inventory[inventory-service\ninventory_db]
-    kafka --> point[point-service\npoint_db]
-    kafka --> payment[payment-service\npayment_db · 가짜 PG]
-    inventory & point & payment -- "*.reply" --> kafka
-    order -- "order.events" --> kafka
-    kafka -. 코레오그래피 .-> notification[notification-service]
-    kafka -. 판매 확정 .-> inventory
-    kafka -. "처리 불가 → *.DLT" .-> dlt[(DLT 토픽)]
-    dlt -. "scripts/dlt.sh replay" .-> kafka
-```
+그림·서비스 표·토픽·시퀀스는 [architecture.md](architecture.md). 요점만:
 
 - 서비스마다 자기 DB·계정 (Postgres 하나에 DB 분리). 서비스 간 상태 변경은 Kafka 메시지만. 동기 HTTP 는 주문 생성 때 order → product 가격 조회 하나(ADR 0016, Saga 와 무관)
 - Saga: `RESERVING_STOCK → USING_POINT → PAYING → COMPLETED`, 실패 시 `REFUNDING_POINT → RELEASING_STOCK → CANCELLED` (ADR 0003). 응답이 없으면 단계 타임아웃으로 재전송하다 포기 후 역순 보상, 결제는 `CANCELLING_PAYMENT`(`CancelPayment`)부터 (ADR 0007)
@@ -94,6 +78,24 @@ flowchart LR
 
 | PR | 내용 |
 |---|---|
+| #160 | 후속 11-2 시나리오 18 재측정: 바꾸기 전·바꾼 inventory 를 같은 Docker 환경에서 인스턴스 1·3 × hot·spread 로 비교. 인기 상품 + 인스턴스 3개 약 153 → 217건/s, 나머지는 그대로 → ADR 0023 채택 |
+| #159 | 후속 11-1 재고 예약: 잠그지 않고 확인(없는 상품·부족은 락 없이 거절) → 예약·outbox INSERT → 조건부 UPDATE(`available >= :q`, Postgres uuid 순서). 0행이면 `StockReservationRaceException` 으로 트랜잭션 통째 롤백 → 제자리 재처리 때 재고 부족으로 거절. 해제·확정·반환·관리자 조정은 그대로 |
+| #158 | 후속 11-0 [ADR 0023](adr/0023-stock-reserve-conditional-update.md) 재고 예약 락 보유 시간 줄이기 설계 |
+| #155 | CI: PR 진입점 `ci.yml` 하나(바뀐 파일로 영역 선택, 영역 워크플로는 `workflow_call`), main 룰셋 필수 체크 `ci-passed` 하나 |
+| #152 | 문서: 후속 10 마무리(PROGRESS PR 표·현재 위치, 태그 `v0.11-trace`) |
+| #151 | 후속 10: 단계 타임아웃 재전송·결제 보정도 주문의 trace 에 잇기 (Saga·결제 행 `traceparent`, `TraceContinuation`, ADR 0022, 시나리오 11d) |
+| #150 | 문서: 아키텍처를 한 문서로 (`docs/architecture.md`: 서비스·저장소·토픽 표, Saga·인증 시퀀스, outbox·멱등·검색 흐름). README·AGENTS·PROGRESS 2절에서 링크 |
+| #142 | 문서: README 를 후속 9 기준으로 다시 정리(지금 상태 표, 화면 절, 아키텍처 그림, UUID 예시, 시나리오 20) |
+| #141 | 문서: 후속 9 마무리(PROGRESS PR 표·현재 위치, 태그 `v0.10-catalog`) |
+| #140 | 후속 9-6 관리자·인증 화면 톤: 공용 로고 `Brand`(`packages/ui`), 관리자 sticky 헤더·"상품 관리" 메뉴·바닥글, 인증 화면(로그인·가입·로그인 기기) 배경·로고·카드 그림자 |
+| #139 | 후속 9-5b 사용자 화면: 상품 카드 그리드(이미지·이름·가격·재고 상태·담기·주문), 상품 상세 `/products/:id`(수량·장바구니 담기·바로 주문), 주문서 수량 파라미터, 장바구니·내 주문 썸네일·카드. e2e 카탈로그 |
+| #138 | 후속 9-5a 사용자 화면 틀: sticky 헤더(로고·검색·장바구니 개수·내 주문·내 정보 메뉴·로그아웃), 카테고리 메뉴, 넓은 레이아웃·바닥글, 브랜드 색. e2e 헤더 |
+| #137 | 후속 9-4 관리자 화면: 상품 카테고리 선택, 대표 이미지 업로드(jpg·png·webp 2MB, 미리보기), 목록·상세 썸네일, 관리 이력에 카테고리·이미지 변경. BFF 호출이 FormData 면 Content-Type 을 비움 |
+| #136 | 후속 9-3 검색 색인: `product.cdc.products` 에 `category_code`·`image_key` 열 추가(추가만), ES `category`·`imageKey`(기존 색인에 매핑 추가), 검색 `category` 필터·결과 `imagePath`, 기존 행 다시 보내기 `scripts/resend-product-cdc.sh`. 시나리오 16·17f |
+| #135 | 후속 9-2 대표 이미지: RustFS(S3 API, 비공개 버킷)에 `POST /admin/products/{id}/image`(시그니처 검사·2MB, 저장소 먼저 → DB 한 트랜잭션), 읽기 `GET /products/{id}/images/{파일}`(immutable 캐시·sandbox). 카테고리별 시드 상품 7개·시드 이미지, compose·Helm `rustfs` |
+| #134 | 후속 9-1 카테고리: product V4 `categories`(고정 8개)·`products.category_code`·`image_key`, `GET /products/categories`, 등록·수정 `categoryCode`(선택, 없는 코드 400), 관리 이력에 카테고리 |
+| #133 | 후속 9-0 [ADR 0021](adr/0021-product-catalog-images.md) 상품 카탈로그: 카테고리 고정 목록, 대표 이미지 한 장(RustFS), 상품 상세, 화면 개편은 데이터 뒤에 |
+| #132 | 문서: 후속 8 완료 정리(PROGRESS PR 표·현재 위치, 태그 `v0.9-order-cancel`, ADR 0020 상태) |
 | #131 | 후속 8-3 주문 취소 화면: 주문 상세 "주문 취소"(한 번 더 확인), 배지 "취소 요청됨", Saga 단계 "재고 반환"·마지막 "주문 취소", 취소가 끝날 때까지 다시 갱신(다른 탭에서 취소해도). e2e 완료된 주문 취소 |
 | #130 | 후속 8-2 주문 취소 Saga·API: `POST /orders/{id}/cancel`(접수 202, 이미 취소 200, 남의 주문 404, 멱등). 진행 중이면 요청만 기록하고 다음 정방향 성공 응답에서 보상, 완료 후면 `COMPLETED → CANCELLING_PAYMENT → REFUNDING_POINT → RETURNING_STOCK → CANCELLED`(없던 단계는 건너뜀). order V9 `cancel_requested_at`, `OrderCancelled.afterCompletion`. 완료 후 취소는 Saga 처리 시간 지표에 다시 세지 않음. 시나리오 20(20a 완료 후·20b 결제 중·20c 남의 주문) |
 | #129 | 후속 8-1 계약 `ReturnStock`/`StockReturned`, `OrderCancelled.afterCompletion`(Boolean, 옛 메시지 호환). inventory 예약 `RETURNED`(확정분은 재입고, 예약 중이면 해제, 늦은 `OrderCompleted` 는 무시), 재고 수량 bigint(V7), 관리자 입고 상한은 늘릴 때만 |
@@ -522,7 +524,7 @@ A-3 은 두 PR: A-3-1(1·3·4, order·payment 조회와 멱등 주문) → A-3-2
 | ④ | 후속 4 나머지 (완료, PR #82~#94) | 상품 검색(테이블 CDC + Elasticsearch), 상품·가격 관리 이력 | 설계 확정(2026-11-25): 4-6절·ADR 0010 |
 
 **정하고 미룬 것 (지금은 하지 않음)**
-- 재고: 비관적 락(`SELECT … FOR UPDATE`, productId 순서)을 유지한다. 측정(시나리오 18, 2026-11-25): 인기 상품 하나는 약 150건/s 에서 막히고 인스턴스를 3개로 늘려도 그대로(락 대기 83~88%), 상품이 나뉘면 158 → 258건/s. 이 규모에는 충분해 바꾸지 않는다. 더 필요해지면 먼저 조건부 UPDATE 를 트랜잭션 끝으로 옮겨 락 쥐는 시간을 줄이고 같은 스크립트로 다시 잰다. 재고 버킷·Redis 선점은 하지 않음
+- 재고: 비관적 락(`SELECT … FOR UPDATE`, productId 순서)을 유지한다. 측정(시나리오 18, 2026-11-25): 인기 상품 하나는 약 150건/s 에서 막히고 인스턴스를 3개로 늘려도 그대로(락 대기 83~88%), 상품이 나뉘면 158 → 258건/s. 이 규모에는 충분해 바꾸지 않는다. 더 필요해지면 먼저 조건부 UPDATE 를 트랜잭션 끝으로 옮겨 락 쥐는 시간을 줄이고 같은 스크립트로 다시 잰다. 재고 버킷·Redis 선점은 하지 않음 → 후속 11(ADR 0023, 2026-12-01)에서 조건부 UPDATE 를 트랜잭션 끝으로 옮겼다. 재측정: 인기 상품 + 인스턴스 3개 약 153 → 217건/s(커밋은 여전히 락 안이라 상품이 나뉜 경우 약 255건/s 까지는 못 감), 인스턴스 하나·상품이 나뉜 경우는 그대로
 - 주문 취소 API(내 주문·주문 상세 화면): Saga 진행 중 취소는 취소 요청을 기록하고 다음 응답에서 보상으로 돌린다. 완료된 주문 취소는 결제 환불 → 포인트 환불 → 재고 복구의 별도 취소 Saga. → 후속 8 에서 했다(ADR 0020: 별도 Saga 가 아니라 같은 Saga 의 취소 단계, PR #128~#131)
 - PG 장애 대처 중 PG 이중화(다른 PG 로 우회)·결제 컨슈머 일시정지는 설명만 한다(가짜 PG 하나로는 보여 주기 어렵고, 결제는 빨리 실패시키는 쪽이 흔하다)
 - 주문 진행 표시는 폴링(1초) 유지. SSE·웹소켓은 연결 관리 비용에 비해 이득이 작다
@@ -698,7 +700,7 @@ product-service ─ products 테이블 ─ Debezium(테이블 CDC) ─▶ produc
 - 결제 장애 주입 API 는 ADMIN 역할만 (Gateway `/api/admin/payment-faults` + payment-service `/admin/**`, A-2)
 - 인증: 이미 나간 access token 은 최대 15분 유효(즉시 차단 없음). 로그인 잠금은 아이디 기준이라 남이 내 계정을 15분 잠글 수 있음(IP 제한은 Gateway rate limit). 동시 refresh 유예(20초) 안의 옛 refresh token 은 access token 을 받을 수 있음(회전은 못 함) (ADR 0008)
 - 분류되지 않은 영구 오류는 파티션을 막는다 (의도). `ConsumerLagHigh` 경보로 잡는다
-- trace: 단계 타임아웃 재전송·결제 보정 후 응답은 원래 trace 에 잇지 못하고 새 trace 로 시작한다(주문 id 검색으로 모임). 이으려면 Saga 행에 처음 traceparent 를 저장 (ADR 0013)
+- ~~trace: 단계 타임아웃 재전송·결제 보정 후 응답은 원래 trace 에 잇지 못하고 새 trace 로 시작한다~~ → 후속 10 에서 Saga·결제 행에 마지막 trace 문맥을 저장해 같은 trace 에 잇는다 (ADR 0022, 시나리오 11d). 이 변경 전 행(문맥 없음)과 traceparent 가 없던 예전 메시지는 여전히 새 trace
 - 수집기 Alloy 는 한 개(SPOF): 멈추면 메트릭·trace·로그가 같이 빈다. `MetricsPipelineDown` 경보로 알리는 데까지. 여러 개로 늘리려면 clustering(scrape 분산) + trace id 로 나누는 앞단(tail sampling) (ADR 0013 "메트릭도 Alloy 로")
 - 경보 문턱값은 시연용(짧음). 경보 전달은 Alertmanager → Discord 웹훅 하나(PR #70). 웹훅 URL 을 넣지 않으면 receiver 가 `null` 이라 전달되지 않는다. 운영 값은 ADR 0013 표
 

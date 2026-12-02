@@ -9,6 +9,7 @@
 |---|---|
 | `docker/service.Dockerfile` | 백엔드 서비스 공용 이미지. bootJar 를 받아 Spring Boot 레이어로 풀어 실행(비 root) |
 | `helm/commerce-saga/` | 차트 하나: Postgres(StatefulSet, 서비스별 DB·계정), Redis, Kafka(Strimzi `Kafka`·`KafkaNodePool`·`KafkaTopic`), 서비스 8개, 화면 |
+| `ec2/` | k8s 없이 EC2 한 대에 compose 로: Terraform(VPC·ALB·NAT·IAM OIDC), GitHub Actions → SSM 배포, 앱 롤링 ([ec2/README.md](ec2/README.md)) |
 
 ## kind 에 올리기
 
@@ -100,12 +101,150 @@ kubectl -n envoy-gateway-system port-forward svc/$(kubectl -n envoy-gateway-syst
 
 클러스터는 이미 있다고 본다. CI 는 이미지만 GHCR 에 올리고, 클러스터 안의 ArgoCD 가 Git 을 보고 가져간다(CI 에 클러스터 권한 없음).
 
+### 배포 흐름 (GitOps: CI 는 밀지 않고 ArgoCD 가 끌어간다)
+
+```mermaid
+flowchart LR
+  pr["PR"] --> ci["ci.yml<br/>바뀐 부분만 검사<br/>(이미지 안 올림)"] --> merge["main 머지<br/>(ci-passed 필수)"]
+  merge --> mainci["main CI"]
+  mainci --> release["release.yml<br/>① 마지막 배포 이후 main CI 통과 확인<br/>② 바뀐 이미지만 빌드 (amd64·arm64)"]
+  release -->|"push 이름:커밋 해시"| ghcr[("GHCR<br/>ghcr.io/klmin/commerce-saga/*<br/>public")]
+  release -->|"release 커밋<br/>(main 커밋 + release-tags.yaml)"| rel[("release/eks 브랜치")]
+
+  subgraph EKS["EKS 클러스터 · ns argocd"]
+    root["root Application<br/>eks/root.yaml + values-eks.yaml<br/>자동 sync · prune · selfHeal"]
+    w3["wave -3: Helm 저장소 등록<br/>(OCI: strimzi · envoyproxy)"]
+    w2["wave -2: strimzi 오퍼레이터 · envoy-gateway"]
+    w0["wave 0: commerce-saga 차트<br/>태그가 바뀐 Deployment 만 롤링"]
+    root --> w3 --> w2 --> w0
+  end
+
+  rel -->|"ArgoCD 가 감시하고 끌어감 (pull)"| root
+  ghcr -->|"노드가 이미지 pull"| w0
+  root -.->|"ArgoCD Notifications: 배포 완료·sync 실패·Degraded"| discord["Discord"]
 ```
-PR → CI(backend·e2e·k8s 등) → main 머지
-  → release 워크플로: 마지막 배포 이후 main CI 가 통과할 때까지 대기(실패면 중단)
-                     → 바뀐 이미지만 bootJar → GHCR push (amd64·arm64, 태그 = 이번 커밋 해시)
-                     → release/eks 에 release 커밋 (그 main 커밋 + release-tags.yaml: 이미지별 태그)
-  → EKS 의 ArgoCD: release/eks 가 움직이면 sync → 태그가 바뀐 Deployment 만 롤링 배포
+
+### 클러스터 안 구성 (`values-eks.yaml`, 경로 방식)
+
+```mermaid
+flowchart TB
+  user["사용자 브라우저"]
+
+  subgraph AWS["AWS (클러스터는 저장소 밖에서 준비)"]
+    lb["AWS 로드밸런서 (internet-facing)<br/>LB Controller 있으면 NLB, 없으면 CLB"]
+
+    subgraph EKS["EKS 클러스터 (노드 amd64·arm64, EBS CSI)"]
+      subgraph NS_ENVOY["ns: envoy-gateway-system"]
+        envoy["Envoy 프록시<br/>Service type=LoadBalancer"]
+        egc["Envoy Gateway 컨트롤러"]
+      end
+
+      subgraph NS_ARGO["ns: argocd"]
+        argo["ArgoCD<br/>root + 자식 Application"]
+      end
+
+      subgraph NS_APP["ns: commerce (commerce-saga 차트)"]
+        routes["Gateway commerce-edge + HTTPRoute<br/>/ · /admin/ · /auth/ · /api/*"]
+
+        subgraph SCREENS["화면 3개 · nginx"]
+          web["web /"]
+          admin["admin /admin/"]
+          authui["auth /auth/ 화면"]
+        end
+
+        gw["gateway<br/>SCG · BFF 세션 · rate limit"]
+        sas["auth-service (SAS)<br/>서명 키 Secret auth-jwt-key"]
+        svcs["서비스 7개 Deployment<br/>product · search · order · inventory<br/>point · payment · notification"]
+
+        subgraph STATE["상태 저장 · PVC = EBS"]
+          pg[("Postgres<br/>StatefulSet")]
+          kafka[("Kafka<br/>Strimzi KafkaNodePool")]
+          es[("Elasticsearch<br/>StatefulSet")]
+          rustfs[("RustFS (S3 호환)<br/>StatefulSet")]
+        end
+        redis[("Redis")]
+        connect["Kafka Connect + Debezium<br/>Strimzi KafkaConnect·KafkaConnector"]
+        strimzi["Strimzi 오퍼레이터"]
+        obs["관측성 (emptyDir)<br/>alloy · tempo · loki · prometheus<br/>alertmanager · grafana"]
+      end
+    end
+  end
+
+  ghcr[("GHCR")]
+  git[("GitHub release/eks")]
+
+  user --> lb --> envoy --> routes
+  egc -.->|"설정"| envoy
+  routes -->|"화면 경로"| SCREENS
+  routes -->|"/api/* · 로그인 콜백 · /logout"| gw
+  routes -->|"/auth/ 의 SAS 경로"| sas
+  gw -->|"서비스 이름:포트"| svcs
+  gw -->|"토큰 교환 · JWKS"| sas
+  gw --> redis
+  sas --> pg
+  sas --> redis
+  svcs -->|"DB · outbox"| pg
+  svcs -->|"사가 이벤트"| kafka
+  svcs -->|"검색 (search)"| es
+  svcs -->|"상품 이미지 (product)"| rustfs
+  pg -->|"WAL → outbox·상품 CDC"| connect --> kafka
+  strimzi -.->|"관리"| kafka
+  strimzi -.->|"관리"| connect
+  svcs -.->|"OTLP trace·로그 · 메트릭"| obs
+  argo -->|"Git 끌어감"| git
+  argo -.->|"sync (매니페스트 적용)"| NS_APP
+  EKS -.->|"우리 이미지 pull (서비스·화면·connect)"| ghcr
+```
+
+| 구분 | EC2 (`deploy/ec2`) | EKS (여기) |
+|---|---|---|
+| 배포 방식 | CI 가 SSM 으로 서버에 명령을 밀어 넣는다 (push) | ArgoCD 가 클러스터 안에서 `release/eks` 를 끌어간다 (pull). CI 에 클러스터 권한 없음 |
+| 입구 | ALB → Caddy | AWS LB(NLB/CLB) → Envoy Gateway (Gateway API) |
+| 무중단 | 같은 서비스 컨테이너를 하나 더 띄우는 스크립트 롤링 | Deployment RollingUpdate (readiness probe 로 준비된 Pod 에만 트래픽) |
+| 상태 저장 | 인스턴스 루트 EBS 의 Docker 볼륨 | StatefulSet PVC (EBS) |
+| 인프라 준비 | Terraform 으로 VPC 부터 전부 | 클러스터는 이미 있다고 본다 (이 저장소에 없음) |
+
+그림 읽는 법: GHCR 에서는 우리 이미지(서비스·화면·connect)만 받고, Postgres·Redis·Elasticsearch·RustFS·관측성은 각 공개 레지스트리(Docker Hub·elastic 등) 이미지다. 서비스 중 search-service 는 DB 가 없고 product 의 상품 CDC 를 Kafka 로 받아 Elasticsearch 에 색인한다. outbox 를 쓰는 곳은 auth·order·inventory·point·payment 다 (`values.yaml` 의 `services.*.outbox`·`cdc`).
+
+### 텍스트로 보면
+
+배포 흐름
+
+```
+1. PR 생성·push
+   → ci.yml: 바뀐 부분만 검사 (이미지는 올리지 않음). ci-passed 가 통과해야 머지 가능
+2. main 머지 → main CI → release.yml
+   2-1. 마지막 배포 이후 main 커밋들의 CI 가 모두 통과했는지 확인 (실패·취소면 중단, 이미지도 안 만듦)
+   2-2. 마지막 배포 커밋과 비교해 바뀐 이미지만 빌드 (amd64·arm64) → GHCR push (태그 = 그 main 커밋 해시)
+   2-3. release/eks 에 release 커밋 (그 main 커밋 + release-tags.yaml: 이미지별 태그)
+3. 클러스터 안 ArgoCD 의 root Application 이 release/eks 를 감시하다 끌어간다 (pull, 자동 sync·prune·selfHeal)
+   wave -3  Helm 저장소 등록 (OCI: strimzi · envoyproxy)
+   wave -2  Strimzi 오퍼레이터 · Envoy Gateway
+   wave  0  commerce-saga 차트 → 태그가 바뀐 Deployment 만 RollingUpdate (readiness 통과한 Pod 에만 트래픽)
+   노드는 GHCR 에서 우리 이미지를, 공개 레지스트리에서 인프라 이미지를 받는다
+4. 결과: ArgoCD Notifications → Discord (배포 완료 · sync 실패 · Degraded)
+롤백: release/eks 를 옛 release 커밋으로 되돌리면 ArgoCD 가 그 상태로 맞춘다
+```
+
+요청 흐름 (경로 방식)
+
+```
+브라우저
+ → AWS LB (internet-facing, LB Controller 있으면 NLB 없으면 CLB)
+ → Envoy 프록시 (ns envoy-gateway-system, Envoy Gateway 컨트롤러가 설정)
+ → Gateway commerce-edge + HTTPRoute (ns commerce)
+    ├ /  · /admin/ · /auth/ 화면        → web · admin · auth (nginx 정적 파일)
+    ├ /auth/ 의 SAS 경로                 → auth-service → Postgres · Redis
+    └ /api/* · 로그인 콜백 · /logout     → gateway (BFF 세션·rate limit: Redis)
+                                            ├ 토큰 교환·JWKS → auth-service
+                                            └ 서비스 이름:포트 → 서비스 7개
+서비스 7개
+ ├ Postgres        DB · outbox (search 제외)
+ ├ Kafka           사가 이벤트 (Strimzi)
+ ├ Elasticsearch   search-service 색인·검색
+ └ RustFS          product-service 상품 이미지
+Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · product 테이블 CDC)
+모든 서비스 → OTLP → alloy → tempo(trace) · loki(로그) · prometheus(메트릭) → grafana
 ```
 
 | 파일 | 내용 |

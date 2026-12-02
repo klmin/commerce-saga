@@ -1,7 +1,12 @@
 package com.klmin.commerce.inventoryservice.stock.application.service;
 
+import com.klmin.commerce.inventoryservice.common.error.DomainValidationException;
 import com.klmin.commerce.inventoryservice.common.error.InvariantViolationException;
+import com.klmin.commerce.inventoryservice.stock.application.StockLinesReturnRejectedException;
 import com.klmin.commerce.inventoryservice.stock.application.StockNotFoundException;
+import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesCommand;
+import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesUseCase;
+import com.klmin.commerce.inventoryservice.stock.application.StockReservationRaceException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ConfirmStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReleaseStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.GetStockUseCase;
@@ -40,8 +45,8 @@ import java.util.stream.Collectors;
  * ("트랜잭션 하나 = 애그리거트 하나"의 예외, 주문 단위 전부-아니면-전무 예약이 필요해서. ADR 0002).
  */
 @Service
-class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnStockUseCase, ConfirmStockUseCase,
-        GetStockUseCase {
+class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnStockUseCase, ReturnStockLinesUseCase,
+        ConfirmStockUseCase, GetStockUseCase {
 
     private static final Logger log = LoggerFactory.getLogger(StockService.class);
 
@@ -60,7 +65,8 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
         this.clock = clock;
     }
 
-    // 재고 변경 + 예약 기록 + 응답(outbox) = 한 트랜잭션
+    // 재고 변경 + 예약 기록 + 응답(outbox) = 한 트랜잭션.
+    // 확인은 잠그지 않고, 차감(조건부 UPDATE)은 맨 끝에 둬서 인기 상품 행의 락 보유 시간을 줄인다 (ADR 0023)
     @Override
     @Transactional
     public void reserve(UUID messageId, ReserveStockCommand command) {
@@ -87,7 +93,8 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
                 .map(l -> ReservationLine.of(l.productId(), l.quantity()))
                 .toList();
 
-        Map<ProductId, Stock> stocks = stockPort.findAllForUpdate(lines.stream().map(ReservationLine::productId).toList())
+        // 잠그지 않고 확인한다 (ADR 0023). 없는 상품·재고 부족이면 락 없이 거절하고 끝난다
+        Map<ProductId, Stock> stocks = stockPort.findAll(lines.stream().map(ReservationLine::productId).toList())
                 .stream()
                 .collect(Collectors.toMap(Stock::productId, Function.identity()));
         for (ReservationLine line : lines) {
@@ -102,13 +109,15 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
             }
         }
 
-        for (ReservationLine line : lines) {
-            stocks.get(line.productId()).reserve(line.quantity(), now);
-        }
-        stockPort.update(stocks.values());
+        // 예약 기록·응답을 먼저 쓰고 재고 차감(행 락)은 맨 끝에 둔다. 락은 차감부터 커밋까지만 잡힌다
         StockReservation reservation = StockReservation.reserved(command.orderId(), lines, now);
         reservationPort.insert(reservation);
         reply(reservation);
+        if (!stockPort.reserve(lines, now)) {
+            // 확인과 차감 사이에 다른 예약이 재고를 가져갔다. 전부 롤백하고 다시 받아 확인 단계에서 거절한다
+            log.info("확인 뒤 재고가 바닥나 예약을 다시 처리한다 (orderId={})", command.orderId());
+            throw new StockReservationRaceException(command.orderId());
+        }
     }
 
     // 재고 되돌림 + 예약 기록 변경 + 응답(outbox) = 한 트랜잭션
@@ -127,7 +136,7 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
         } else {
             StockReservation reservation = found.get();
             if (reservation.release(now)) {
-                applyToStocks(reservation, (stock, quantity) -> stock.release(quantity, now));
+                applyToStocks(reservation.orderId(), reservation.activeLines(), (stock, quantity) -> stock.release(quantity, now));
                 reservationPort.update(reservation);
             } else {
                 log.info("재고 해제할 것 없음: 예약 상태 {} (orderId={})", reservation.status(), orderId);
@@ -153,12 +162,12 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
             StockReservation reservation = found.get();
             switch (reservation.returnStock(now)) {
                 case RESTOCK -> {
-                    applyToStocks(reservation, (stock, quantity) -> stock.restock(quantity, now));
+                    applyToStocks(reservation.orderId(), reservation.activeLines(), (stock, quantity) -> stock.restock(quantity, now));
                     reservationPort.update(reservation);
                 }
                 // OrderCompleted 가 아직 처리되지 않았다: 예약을 푼다. 뒤늦은 OrderCompleted 는 RETURNED 라 확정하지 않는다
                 case RELEASE -> {
-                    applyToStocks(reservation, (stock, quantity) -> stock.release(quantity, now));
+                    applyToStocks(reservation.orderId(), reservation.activeLines(), (stock, quantity) -> stock.release(quantity, now));
                     reservationPort.update(reservation);
                 }
                 case NOTHING -> log.info("반환할 재고 없음: 예약 상태 {} (orderId={})", reservation.status(), orderId);
@@ -182,11 +191,50 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
         }
         StockReservation reservation = found.get();
         if (reservation.confirm(now)) {
-            applyToStocks(reservation, (stock, quantity) -> stock.confirm(quantity, now));
+            applyToStocks(reservation.orderId(), reservation.activeLines(), (stock, quantity) -> stock.confirm(quantity, now));
             reservationPort.update(reservation);
         } else {
             log.info("판매 확정할 것 없음: 예약 상태 {} (orderId={})", reservation.status(), orderId);
         }
+    }
+
+    /**
+     * 완료된 주문의 부분 취소 (ADR 0024). 재고 변경 + 예약 줄 표시 + 응답(outbox) = 한 트랜잭션. 재고 반환은 관리자 입고와
+     * 같은 행 락 안에서 더한다(ADR 0020). 같은 취소 건이 다시 오거나 이미 돌려받은 줄이면 재고는 그대로 두고 같은 응답을 보낸다.
+     * 예약 기록이 없거나 예약에 없는 상품이면 order 의 취소 건과 기록이 어긋난 것이라 예외(트랜잭션 전체 롤백) → DLT.
+     */
+    @Override
+    @Transactional
+    public void returnLines(UUID messageId, ReturnStockLinesCommand command) {
+        if (alreadyProcessed(messageId, "ReturnStockLines", command.orderId())) {
+            return;
+        }
+        Instant now = clock.instant();
+        StockReservation reservation = reservationPort.findByOrderIdForUpdate(command.orderId())
+                .orElseThrow(() -> new StockLinesReturnRejectedException("reservation not found: orderId="
+                        + command.orderId() + ", cancellationId=" + command.cancellationId()));
+        Set<ProductId> productIds = command.productIds().stream().map(ProductId::of).collect(Collectors.toSet());
+        StockReservation.LinesReturn result;
+        try {
+            result = reservation.returnLines(command.cancellationId(), productIds, now);
+        } catch (DomainValidationException e) {
+            throw new StockLinesReturnRejectedException(e.getMessage() + ", cancellationId=" + command.cancellationId());
+        }
+        switch (result.effect()) {
+            case RESTOCK -> {
+                applyToStocks(command.orderId(), result.lines(), (stock, quantity) -> stock.restock(quantity, now));
+                reservationPort.update(reservation);
+            }
+            // OrderCompleted 가 아직 처리되지 않았다: 그 줄의 예약을 푼다. 뒤늦은 OrderCompleted 는 남은 줄만 확정한다
+            case RELEASE -> {
+                applyToStocks(command.orderId(), result.lines(), (stock, quantity) -> stock.release(quantity, now));
+                reservationPort.update(reservation);
+            }
+            case NOTHING -> log.info("돌려받을 줄 없음: 예약 상태 {}, 이미 돌려받았거나 잡지 않음 (orderId={}, cancellationId={})",
+                    reservation.status(), command.orderId(), command.cancellationId());
+        }
+        // 보상은 결과가 하나뿐이다. 항상 응답한다
+        replyPort.stockLinesReturned(command.orderId(), command.cancellationId());
     }
 
     // 같은 메시지의 재전달(relay 재전송, 오프셋 되감기)은 아무것도 바꾸지 않고 응답도 다시 보내지 않는다.
@@ -199,17 +247,21 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
         return true;
     }
 
-    private void applyToStocks(StockReservation reservation, BiConsumer<Stock, Quantity> change) {
+    // 부분 취소로 돌려받은 줄은 부르는 쪽이 빼고 넘긴다 (StockReservation.activeLines, ADR 0024)
+    private void applyToStocks(UUID orderId, List<ReservationLine> lines, BiConsumer<Stock, Quantity> change) {
+        if (lines.isEmpty()) {
+            return;
+        }
         Map<ProductId, Stock> stocks = stockPort.findAllForUpdate(
-                        reservation.lines().stream().map(ReservationLine::productId).toList())
+                        lines.stream().map(ReservationLine::productId).toList())
                 .stream()
                 .collect(Collectors.toMap(Stock::productId, Function.identity()));
-        for (ReservationLine line : reservation.lines()) {
+        for (ReservationLine line : lines) {
             Stock stock = stocks.get(line.productId());
             if (stock == null) {
                 throw new InvariantViolationException(
                         "reserved product disappeared: productId=" + line.productId().value() + ", orderId="
-                                + reservation.orderId());
+                                + orderId);
             }
             change.accept(stock, line.quantity());
         }

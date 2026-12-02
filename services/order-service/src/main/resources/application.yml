@@ -49,10 +49,13 @@ outbox:
 # 재고 예약·포인트 차감은 max-resends, 결제는 max-payment-resends 번 넘게 응답이 없으면 역순 보상한다
 # (결제는 결제 취소부터, 늦은 승인은 결제 서비스가 환불). 보상 단계는 포기하지 않는다
 # 주문 때 상품 가격 확인 (ADR 0016). Gateway 를 거치지 않는 클러스터 안 주소, 타임아웃이면 주문을 만들지 않고 503
+# 연결이 거절됐을 때(롤링 중 아직 포트를 열지 않은 새 컨테이너)만 간격을 두고 다시 시도한다. 타임아웃·5xx 는 다시 시도하지 않는다
 order:
   product-catalog:
     base-url: ${PRODUCT_SERVICE_URL:http://localhost:8087}
     timeout: ${PRODUCT_CATALOG_TIMEOUT:2s}
+    connect-retries: ${PRODUCT_CATALOG_CONNECT_RETRIES:2}
+    connect-retry-interval: ${PRODUCT_CATALOG_CONNECT_RETRY_INTERVAL:1100ms}
 
 saga:
   timeout:

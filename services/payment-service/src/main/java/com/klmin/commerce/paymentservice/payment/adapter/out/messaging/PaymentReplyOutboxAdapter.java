@@ -4,6 +4,7 @@ import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.payment.PaymentApproved;
 import com.klmin.commerce.contract.payment.PaymentCancelled;
 import com.klmin.commerce.contract.payment.PaymentFailed;
+import com.klmin.commerce.contract.payment.PaymentPartiallyRefunded;
 import com.klmin.commerce.outbox.OutboxWriter;
 import com.klmin.commerce.paymentservice.payment.application.port.out.SendPaymentReplyPort;
 import org.springframework.stereotype.Component;
@@ -36,5 +37,11 @@ class PaymentReplyOutboxAdapter implements SendPaymentReplyPort {
     public void paymentCancelled(UUID orderId) {
         outboxWriter.append(Topics.PAYMENT_REPLY, orderId.toString(), PaymentCancelled.TYPE,
                 new PaymentCancelled(orderId));
+    }
+
+    @Override
+    public void paymentPartiallyRefunded(UUID orderId, UUID cancellationId) {
+        outboxWriter.append(Topics.PAYMENT_REPLY, orderId.toString(), PaymentPartiallyRefunded.TYPE,
+                new PaymentPartiallyRefunded(orderId, cancellationId));
     }
 }

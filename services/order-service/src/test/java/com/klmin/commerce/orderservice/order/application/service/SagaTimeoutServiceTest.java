@@ -1,5 +1,6 @@
 package com.klmin.commerce.orderservice.order.application.service;
 
+import com.klmin.commerce.orderservice.order.application.port.in.StuckSagaResult;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.SagaReplyCommand;
 import com.klmin.commerce.orderservice.order.application.service.OrderServiceTest.InMemoryOrders;
@@ -50,7 +51,7 @@ class SagaTimeoutServiceTest {
 
     /** 스케줄러 한 번 분량 */
     private void scan() {
-        timeouts.findStuckSagas().forEach(timeouts::handleTimeout);
+        timeouts.findStuckSagas().forEach(s -> timeouts.handleTimeout(s.orderId()));
     }
 
     @Test
@@ -61,7 +62,7 @@ class SagaTimeoutServiceTest {
         assertThat(timeouts.findStuckSagas()).isEmpty();
 
         clock.advance(Duration.ofSeconds(2));
-        assertThat(timeouts.findStuckSagas()).containsExactly(order.id());
+        assertThat(timeouts.findStuckSagas()).extracting(StuckSagaResult::orderId).containsExactly(order.id());
     }
 
     @Test
@@ -92,13 +93,13 @@ class SagaTimeoutServiceTest {
     void replyBetweenScanAndLock_winsOverTimeout() {
         Order order = place(0L);
         clock.advance(STEP);
-        List<UUID> stuck = timeouts.findStuckSagas();
+        List<StuckSagaResult> stuck = timeouts.findStuckSagas();
 
         // 스캔과 잠금 사이에 응답이 와서 다음 단계로 갔다
         reply(order, SagaEventType.STOCK_RESERVED);
         int before = sent.log.size();
 
-        assertThat(timeouts.handleTimeout(stuck.getFirst())).isFalse();
+        assertThat(timeouts.handleTimeout(stuck.getFirst().orderId())).isFalse();
         assertThat(sent.log).hasSize(before);
         assertThat(sagas.store.get(order.id()).state()).isEqualTo(SagaState.PAYING);
     }
