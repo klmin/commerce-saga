@@ -182,13 +182,22 @@ describe("사용자 취소 (ADR 0020)", () => {
         state: "COMPLETED",
         history: [
           ...done,
-          ...h("PARTIAL_CANCEL_REQUESTED", "PAYMENT_PARTIALLY_REFUNDED", "POINT_PARTIALLY_REFUNDED"),
+          ...h(
+            "PARTIAL_CANCEL_REQUESTED",
+            "PAYMENT_PARTIALLY_REFUNDED",
+            "POINT_PARTIALLY_REFUNDED",
+          ),
           ...h("STOCK_LINES_RETURNED"),
         ],
       },
       withPointAndPay,
     );
-    expect(statuses(partialOnly)).toEqual({ stock: "done", point: "done", payment: "done", done: "done" });
+    expect(statuses(partialOnly)).toEqual({
+      stock: "done",
+      point: "done",
+      payment: "done",
+      done: "done",
+    });
     expect(partialOnly.at(-1)?.label).toBe("주문 완료");
 
     const cancelled = sagaSteps(
@@ -196,7 +205,11 @@ describe("사용자 취소 (ADR 0020)", () => {
         state: "CANCELLED",
         history: [
           ...done,
-          ...h("PARTIAL_CANCEL_REQUESTED", "PAYMENT_PARTIALLY_REFUNDED", "POINT_PARTIALLY_REFUNDED"),
+          ...h(
+            "PARTIAL_CANCEL_REQUESTED",
+            "PAYMENT_PARTIALLY_REFUNDED",
+            "POINT_PARTIALLY_REFUNDED",
+          ),
           ...h("STOCK_LINES_RETURNED"),
         ],
       },

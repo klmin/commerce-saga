@@ -200,7 +200,11 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
       undoLabel: "재고 해제",
       undoingState: "RELEASING_STOCK",
       altUndo: { event: "STOCK_RETURNED", label: "재고 반환", state: "RETURNING_STOCK" },
-      partialUndo: { event: "STOCK_LINES_RETURNED", label: "재고 반환", state: "PARTIAL_RETURNING_STOCK" },
+      partialUndo: {
+        event: "STOCK_LINES_RETURNED",
+        label: "재고 반환",
+        state: "PARTIAL_RETURNING_STOCK",
+      },
     }),
     step("point", "포인트 차감", {
       skip: order.pointAmount === 0,
@@ -210,7 +214,11 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
       undo: "POINT_REFUNDED",
       undoLabel: "포인트 환불",
       undoingState: "REFUNDING_POINT",
-      partialUndo: { event: "POINT_PARTIALLY_REFUNDED", label: "포인트 환불", state: "PARTIAL_REFUNDING_POINT" },
+      partialUndo: {
+        event: "POINT_PARTIALLY_REFUNDED",
+        label: "포인트 환불",
+        state: "PARTIAL_REFUNDING_POINT",
+      },
     }),
     step("payment", "결제", {
       skip: order.paidAmount === 0,
@@ -220,7 +228,11 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
       undo: "PAYMENT_CANCELLED",
       undoLabel: "결제 취소",
       undoingState: "CANCELLING_PAYMENT",
-      partialUndo: { event: "PAYMENT_PARTIALLY_REFUNDED", label: "결제 환불", state: "PARTIAL_REFUNDING_PAYMENT" },
+      partialUndo: {
+        event: "PAYMENT_PARTIALLY_REFUNDED",
+        label: "결제 환불",
+        state: "PARTIAL_REFUNDING_PAYMENT",
+      },
     }),
   ];
 
