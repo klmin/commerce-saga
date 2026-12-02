@@ -12,4 +12,7 @@ public interface SendStockReplyPort {
     void stockReleased(UUID orderId);
 
     void stockReturned(UUID orderId);
+
+    /** 부분 취소 건의 줄을 돌려받았다 (ADR 0024) */
+    void stockLinesReturned(UUID orderId, UUID cancellationId);
 }

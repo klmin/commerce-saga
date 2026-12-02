@@ -14,12 +14,17 @@ class ReservationLineEmbeddable {
     @Column(nullable = false)
     private int quantity;
 
+    // 완료된 주문의 부분 취소로 돌려받았으면 그 취소 건 id (ADR 0024, V9). 없으면 null
+    @Column(name = "returned_cancellation_id")
+    private UUID returnedCancellationId;
+
     protected ReservationLineEmbeddable() {
     }
 
-    ReservationLineEmbeddable(UUID productId, int quantity) {
+    ReservationLineEmbeddable(UUID productId, int quantity, UUID returnedCancellationId) {
         this.productId = productId;
         this.quantity = quantity;
+        this.returnedCancellationId = returnedCancellationId;
     }
 
     UUID getProductId() {
@@ -28,5 +33,13 @@ class ReservationLineEmbeddable {
 
     int getQuantity() {
         return quantity;
+    }
+
+    UUID getReturnedCancellationId() {
+        return returnedCancellationId;
+    }
+
+    void markReturned(UUID cancellationId) {
+        this.returnedCancellationId = cancellationId;
     }
 }

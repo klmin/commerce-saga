@@ -1,6 +1,7 @@
 package com.klmin.commerce.inventoryservice.stock.adapter.out.messaging;
 
 import com.klmin.commerce.contract.Topics;
+import com.klmin.commerce.contract.inventory.StockLinesReturned;
 import com.klmin.commerce.contract.inventory.StockReleased;
 import com.klmin.commerce.contract.inventory.StockReturned;
 import com.klmin.commerce.contract.inventory.StockReservationFailed;
@@ -43,5 +44,11 @@ class StockReplyOutboxAdapter implements SendStockReplyPort {
     public void stockReturned(UUID orderId) {
         outboxWriter.append(Topics.INVENTORY_REPLY, orderId.toString(), StockReturned.TYPE,
                 new StockReturned(orderId));
+    }
+
+    @Override
+    public void stockLinesReturned(UUID orderId, UUID cancellationId) {
+        outboxWriter.append(Topics.INVENTORY_REPLY, orderId.toString(), StockLinesReturned.TYPE,
+                new StockLinesReturned(orderId, cancellationId));
     }
 }

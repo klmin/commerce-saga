@@ -5,6 +5,8 @@ import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.inventory.ReleaseStock;
 import com.klmin.commerce.contract.inventory.ReserveStock;
 import com.klmin.commerce.contract.inventory.ReturnStock;
+import com.klmin.commerce.contract.inventory.ReturnStockLines;
+import com.klmin.commerce.contract.inventory.StockLinesReturned;
 import com.klmin.commerce.contract.inventory.StockReleased;
 import com.klmin.commerce.contract.inventory.StockReservationFailed;
 import com.klmin.commerce.contract.inventory.StockReserved;
@@ -251,6 +253,52 @@ class ReserveStockIntegrationTest {
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
                 assertThat(getStockUseCase.getStock(P3).reserved()).isEqualTo(reservedBefore));
         assertThat(getStockUseCase.getStock(P3).available()).isEqualTo(availableBefore - 2);
+    }
+
+    // 완료된 주문의 부분 취소 (ADR 0024): 그 줄만 다시 들이고, 같은 취소 건이 다시 와도 한 번만 늘고 매번 응답한다.
+    // 예약에 없는 상품이 오면 DLT
+    @Test
+    void returnStockLines_afterOrderCompleted_restocksOnlyThatLineOnce_andUnknownProductGoesToDlt() {
+        long p2Before = getStockUseCase.getStock(P2).available();
+        long p3Before = getStockUseCase.getStock(P3).available();
+        long p2ReservedBefore = getStockUseCase.getStock(P2).reserved();
+        UUID orderId = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+        sendCommand(new ReserveStock(orderId, List.of(new ReserveStock.Line(P2, 2), new ReserveStock.Line(P3, 1))));
+        awaitReplies(orderId, 1);
+        send(Topics.ORDER_EVENTS, orderId, OrderCompleted.TYPE, new OrderCompleted(orderId,
+                UUID.fromString("01900000-0000-7000-8001-000000000001"), 3000L, 0L, 3000L));
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                "select status from stock_reservations where order_id = ?", String.class, orderId))
+                .isEqualTo("CONFIRMED"));
+
+        ReturnStockLines command = new ReturnStockLines(orderId, cancellationId, List.of(P2));
+        send(Topics.INVENTORY_COMMAND, orderId, ReturnStockLines.TYPE, command);
+        send(Topics.INVENTORY_COMMAND, orderId, ReturnStockLines.TYPE, command); // 같은 취소 건 재전송
+
+        List<ConsumerRecord<String, String>> replies = awaitReplies(orderId, 3);
+        assertThat(replies.subList(1, 3)).allMatch(r -> StockLinesReturned.TYPE.equals(header(r, MessageHeaders.TYPE))
+                && cancellationId.equals(json.readValue(r.value(), StockLinesReturned.class).cancellationId()));
+        assertThat(getStockUseCase.getStock(P2).available()).isEqualTo(p2Before);
+        assertThat(getStockUseCase.getStock(P2).reserved()).isEqualTo(p2ReservedBefore);
+        assertThat(getStockUseCase.getStock(P3).available()).isEqualTo(p3Before - 1);
+        assertThat(jdbc.queryForObject("select returned_cancellation_id from stock_reservation_lines "
+                + "where order_id = ? and product_id = ?", UUID.class, orderId, P2)).isEqualTo(cancellationId);
+        assertThat(jdbc.queryForObject("select status from stock_reservations where order_id = ?",
+                String.class, orderId)).isEqualTo("CONFIRMED");
+
+        try (Consumer<String, String> dltConsumer =
+                     consumerFactory.createConsumer("test-dlt-" + UUID.randomUUID(), "test")) {
+            dltConsumer.subscribe(List.of(Topics.INVENTORY_COMMAND + ".DLT"));
+            send(Topics.INVENTORY_COMMAND, orderId, ReturnStockLines.TYPE,
+                    new ReturnStockLines(orderId, UUID.randomUUID(), List.of(P5)));
+            List<ConsumerRecord<String, String>> dlt = new ArrayList<>();
+            await().atMost(Duration.ofSeconds(30)).until(() -> {
+                dltConsumer.poll(Duration.ofMillis(200)).forEach(dlt::add);
+                return dlt.stream().anyMatch(r -> orderId.toString().equals(r.key())
+                        && ReturnStockLines.TYPE.equals(header(r, MessageHeaders.TYPE)));
+            });
+        }
     }
 
     // 완료 후 취소 (ADR 0020): 판매 확정된 재고를 ReturnStock 으로 다시 들이고, 중복 반환에도 한 번만 늘고 매번 응답한다

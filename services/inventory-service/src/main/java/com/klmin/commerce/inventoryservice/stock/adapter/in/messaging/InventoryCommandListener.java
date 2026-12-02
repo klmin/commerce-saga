@@ -4,18 +4,26 @@ import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.inventory.ReleaseStock;
 import com.klmin.commerce.contract.inventory.ReserveStock;
 import com.klmin.commerce.contract.inventory.ReturnStock;
+import com.klmin.commerce.contract.inventory.ReturnStockLines;
 import com.klmin.commerce.inventoryservice.common.error.NonRetryableMessageException;
+import com.klmin.commerce.inventoryservice.stock.application.StockLinesReturnRejectedException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReleaseStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockCommand;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockUseCase;
+import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesCommand;
+import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockUseCase;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.HashSet;
+import java.util.UUID;
+
 /**
- * inventory.command 소비 (ReserveStock, ReleaseStock, ReturnStock). 처리 중 일시 오류는 복구될 때까지 재시도하고,
+ * inventory.command 소비 (ReserveStock, ReleaseStock, ReturnStock, ReturnStockLines).
+ * 부분 취소의 줄 반환은 줄마다 취소 건을 남겨 같은 줄을 두 번 들이지 않는다 (ADR 0024). 처리 중 일시 오류는 복구될 때까지 재시도하고,
  * 재시도해도 같은 오류(본문·헤더 이상)는 NonRetryableMessageException 으로 DLT 에 보존된다 (KafkaErrorHandlingConfig).
  * 같은 메시지의 재전달은 processed_message(id 헤더)로, 내용이 같은 다른 메시지는 주문별 예약 기록(stock_reservations)으로
  * 걸러져 재고가 두 번 잡히거나 풀리지 않는다 (ADR 0006).
@@ -26,13 +34,16 @@ class InventoryCommandListener {
     private final ReserveStockUseCase reserveStockUseCase;
     private final ReleaseStockUseCase releaseStockUseCase;
     private final ReturnStockUseCase returnStockUseCase;
+    private final ReturnStockLinesUseCase returnStockLinesUseCase;
     private final JsonMapper json;
 
     InventoryCommandListener(ReserveStockUseCase reserveStockUseCase, ReleaseStockUseCase releaseStockUseCase,
-                             ReturnStockUseCase returnStockUseCase, JsonMapper json) {
+                             ReturnStockUseCase returnStockUseCase, ReturnStockLinesUseCase returnStockLinesUseCase,
+                             JsonMapper json) {
         this.reserveStockUseCase = reserveStockUseCase;
         this.releaseStockUseCase = releaseStockUseCase;
         this.returnStockUseCase = returnStockUseCase;
+        this.returnStockLinesUseCase = returnStockLinesUseCase;
         this.json = json;
     }
 
@@ -58,6 +69,29 @@ class InventoryCommandListener {
                 ReturnStock command = Messages.read(json, record, ReturnStock.class);
                 returnStockUseCase.returnStock(Messages.messageId(record),
                         Messages.requireOrderId(command.orderId(), record));
+            }
+            case ReturnStockLines.TYPE -> {
+                ReturnStockLines command = Messages.read(json, record, ReturnStockLines.class);
+                // 취소 건 id 와 줄(상품 id, 비어 있지 않고 중복 없음)은 order 가 항상 채운다 (ADR 0024)
+                if (command.cancellationId() == null) {
+                    throw new NonRetryableMessageException(
+                            "ReturnStockLines cancellationId missing: " + Messages.describe(record));
+                }
+                if (command.productIds() == null || command.productIds().isEmpty()
+                        || command.productIds().contains(null)
+                        || new HashSet<>(command.productIds()).size() != command.productIds().size()) {
+                    throw new NonRetryableMessageException(
+                            "invalid ReturnStockLines productIds: " + Messages.describe(record));
+                }
+                UUID messageId = Messages.messageId(record);
+                try {
+                    returnStockLinesUseCase.returnLines(messageId, new ReturnStockLinesCommand(
+                            Messages.requireOrderId(command.orderId(), record), command.cancellationId(),
+                            command.productIds()));
+                } catch (StockLinesReturnRejectedException e) {
+                    // 예약 기록과 맞지 않는 데이터 불일치. 다시 처리해도 같으므로 DLT 에 보존한다
+                    throw new NonRetryableMessageException(e.getMessage() + ": " + Messages.describe(record));
+                }
             }
             case null -> throw new NonRetryableMessageException("type header missing: " + Messages.describe(record));
             default -> throw new NonRetryableMessageException(
