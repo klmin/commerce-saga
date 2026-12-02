@@ -130,6 +130,28 @@ public final class Payment {
         return true;
     }
 
+    /**
+     * 완료된 주문의 부분 환불을 받을 수 있는지 검사한다 (ADR 0024). 승인된 결제이고 통째 취소 요청이 없어야 하며,
+     * 앞선 부분 환불 합 + 이번 금액이 결제 금액을 넘으면 안 된다.
+     *
+     * @param alreadyRefunded 이 결제의 앞선 부분 환불 합 (결제 행을 잠근 트랜잭션에서 구한 값)
+     * @throws DomainValidationException 받을 수 없음
+     */
+    public void checkPartialRefund(Money alreadyRefunded, Money refund) {
+        Objects.requireNonNull(alreadyRefunded, "alreadyRefunded");
+        if (!Objects.requireNonNull(refund, "refund").isPositive()) {
+            throw new DomainValidationException("refund amount must be positive");
+        }
+        if (status != PaymentStatus.APPROVED || cancelRequested) {
+            throw new DomainValidationException(
+                    "partial refund needs an approved payment: status=" + status + ", cancelRequested=" + cancelRequested);
+        }
+        if (Math.addExact(alreadyRefunded.value(), refund.value()) > amount.value()) {
+            throw new DomainValidationException("refund exceeds payment: amount=" + amount.value()
+                    + ", alreadyRefunded=" + alreadyRefunded.value() + ", refund=" + refund.value());
+        }
+    }
+
     public boolean isApproved() {
         return status == PaymentStatus.APPROVED;
     }
