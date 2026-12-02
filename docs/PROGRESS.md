@@ -57,6 +57,7 @@
 | 후속 9 | 상품 카탈로그(카테고리·RustFS 이미지·상품 상세) + 화면 개편. [ADR 0021](adr/0021-product-catalog-images.md) | 완료, 태그 `v0.10-catalog` (PR #133~#140) |
 | 후속 10 | Saga trace 잇기: 단계 타임아웃 재전송·결제 보정도 주문의 trace 에. [ADR 0022](adr/0022-saga-trace-continuity.md) | 완료 (PR #151, `v0.11-trace`) |
 | 후속 11 | 재고 예약 락 보유 시간 줄이기: 잠그지 않고 확인, 조건부 UPDATE 를 트랜잭션 끝에. 시나리오 18 로 다시 측정. [ADR 0023](adr/0023-stock-reserve-conditional-update.md) | 완료, 태그 `v0.12-stock-lock` (PR #158~#160) |
+| 후속 12 | 부분 취소·반품: 완료된 주문의 줄 단위 취소(같은 Saga 의 취소 건), 현금부터 환불, 완료 후 7일 기한. [ADR 0024](adr/0024-partial-cancellation-and-return.md) | 진행 중 (12-0 ADR) |
 
 후속 순서는 2026-11-22에 사용자와 합의했다. 2026-11-23에 후속 2에 프론트엔드(로그인 포함 화면 전체)를 정식 범위로 넣었다 (전에는 선택). 브리프 5절도 이 순서로 고쳤다(3-E).
 
