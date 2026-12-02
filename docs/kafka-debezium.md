@@ -1,9 +1,13 @@
-# Kafka · Debezium 동작
+# Kafka · Debezium 동작 (메시지를 어떻게 실어 나르나)
 
 서비스가 DB 에 쓴 변경이 어떻게 Kafka 메시지가 되어 다른 서비스로 가는지 정리한 문서다.
 
-- 이 문서는 전달 경로를 다룬다: outbox, Debezium, 토픽, 컨슈머 쪽 멱등과 DLT
-- 주문 Saga 가 그 위에서 어떤 커맨드와 응답을 주고받는지는 [saga-orchestration-kafka.md](saga-orchestration-kafka.md) 에 있다
+| 문서 | 다루는 것 |
+|---|---|
+| **이 문서** | 메시지를 **어떻게** 실어 나르나: 보내는 쪽 outbox → Debezium(compose·EC2 는 스케줄러) → 토픽 → 받는 쪽 멱등·DLT |
+| [saga-orchestration-kafka.md](saga-orchestration-kafka.md) | Kafka 로 **무엇을 어떤 순서로** 주고받나: 주문 Saga 의 커맨드·응답, 보상, 타임아웃 |
+
+이 문서는 메시지의 종류나 순서와 상관없이 같다. 어떤 메시지든 outbox 에 쓰이면 같은 길로 간다.
 - 왜 이렇게 정했는지는 ADR 에 있다: [0004](adr/0004-debezium-outbox-relay.md) outbox relay, [0005](adr/0005-message-key-and-topic-rules.md) 키·토픽, [0006](adr/0006-idempotent-consumer.md) 멱등, [0010](adr/0010-product-search-cqrs-table-cdc.md) 상품 CDC, [0012](adr/0012-retry-in-place-and-dlt.md) DLT
 
 ## 1. 한눈에

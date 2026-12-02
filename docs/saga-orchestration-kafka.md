@@ -1,8 +1,13 @@
-# 주문 Saga 오케스트레이션: Kafka 흐름
+# 주문 Saga 오케스트레이션: Kafka 흐름 (무엇을 어떤 순서로 주고받나)
 
 order-service 가 오케스트레이터로 재고, 포인트, 결제 서비스에 커맨드를 보내고 응답을 받아 주문을 끝내는 흐름을 정리한 문서다.
 
-- 메시지가 DB 에서 Kafka 로 옮겨지는 방법(outbox, Debezium, 멱등, DLT)은 [kafka-debezium.md](kafka-debezium.md) 에 있다
+| 문서 | 다루는 것 |
+|---|---|
+| **이 문서** | Kafka 로 **무엇을 어떤 순서로** 주고받나: 주문 Saga 의 커맨드·응답, 보상, 타임아웃 |
+| [kafka-debezium.md](kafka-debezium.md) | 메시지를 **어떻게** 실어 나르나: 보내는 쪽 outbox → Debezium(compose·EC2 는 스케줄러) → 토픽 → 받는 쪽 멱등·DLT |
+
+이 문서는 "메시지가 토픽에 들어갔다"에서 시작한다. 그 메시지가 Debezium 으로 갔는지 스케줄러로 갔는지는 Saga 흐름에 영향이 없다.
 - 결정의 근거는 ADR 에 있다: [0003](adr/0003-orchestration-for-main-saga.md) 오케스트레이션, [0007](adr/0007-saga-timeout.md) 타임아웃, [0020](adr/0020-order-cancellation.md) 주문 취소
 - 코드: `services/order-service/.../order/domain/SagaState.java`
 
