@@ -58,6 +58,10 @@ class StockEventsListener {
             throw new NonRetryableMessageException("empty payload: " + describe(record));
         }
         StockAvailabilityChanged event = json.readValue(record.value(), StockAvailabilityChanged.class);
+        // 본문이 JSON null 이면 읽은 결과도 null 이다. 다시 받아도 같으므로 DLT (NPE 로 무한 재시도하지 않게)
+        if (event == null) {
+            throw new NonRetryableMessageException("null payload: " + describe(record));
+        }
         if (event.productId() == null || !event.productId().toString().equals(record.key())) {
             throw new NonRetryableMessageException("key " + record.key() + " != productId " + event.productId()
                     + ": " + describe(record));

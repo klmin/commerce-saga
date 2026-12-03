@@ -87,6 +87,9 @@ class StockEventsListenerTest {
                 "StockAvailabilityChanged"))).isInstanceOf(NonRetryableMessageException.class);
         assertThatThrownBy(() -> listener.onMessage(record(P1, null, "StockAvailabilityChanged")))
                 .isInstanceOf(NonRetryableMessageException.class);
+        // JSON null 리터럴: 읽으면 null 이라 NPE 로 무한 재시도하지 않고 DLT
+        assertThatThrownBy(() -> listener.onMessage(record(P1, "null", "StockAvailabilityChanged")))
+                .isInstanceOf(NonRetryableMessageException.class);
         assertThatThrownBy(() -> listener.onMessage(record(P1, "{not json", "StockAvailabilityChanged")))
                 .isInstanceOf(JacksonException.class);
         assertThat(applied).isEmpty();
