@@ -11,6 +11,8 @@ export type ProblemDetail = {
   currentPrices?: { productId: string; price: number }[];
   /** 주문 전 재고 확인에서 모자랄 때(409) 모자란 상품과 확인한 순간의 가용 수량 (ADR 0025) */
   insufficientStock?: { productId: string; requested: number; available: number }[];
+  /** 거절 이유 코드 (예: 재입고 알림 신청의 ALREADY_IN_STOCK·TOO_MANY, ADR 0026) */
+  reason?: string;
 };
 
 export class ApiError extends Error {

@@ -6,11 +6,14 @@ import { Link, useSearchParams } from "react-router";
 import {
   myNotifications,
   myPayments,
+  type Notification,
   NOTIFICATIONS_PAGE_SIZE,
   PAYMENTS_PAGE_SIZE,
 } from "@/api/history";
 import { myPointHistory, POINT_HISTORY_PAGE_SIZE } from "@/api/points";
+import { productNames } from "@/api/products";
 import { CursorNav } from "@/components/cursor-nav";
+import { RestockSubscriptions } from "@/components/restock-subscriptions";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
 import { ToneBadge } from "@/components/tone-badge";
@@ -23,7 +26,7 @@ import {
   signedPoints,
 } from "@/lib/history/labels";
 import { formatTime } from "@/lib/orders/format";
-import { won } from "@/lib/products";
+import { productName, won } from "@/lib/products";
 
 import { PointBalance } from "./home-page";
 
@@ -198,6 +201,27 @@ export function PaymentsPage() {
   );
 }
 
+function NotificationItem({ n, productTitle }: { n: Notification; productTitle?: string }) {
+  const body = (
+    <>
+      <div className="flex flex-1 flex-col">
+        {productTitle && <span className="font-medium">{productTitle}</span>}
+        <span>{n.message}</span>
+        <span className="text-sm text-muted-foreground">{formatTime(n.createdAt)}</span>
+      </div>
+      <ToneBadge {...notificationTypeLabel(n.type)} />
+    </>
+  );
+  const to = notificationLink(n);
+  return to ? (
+    <Link to={to} className="flex items-center gap-4 py-3 hover:bg-muted/50">
+      {body}
+    </Link>
+  ) : (
+    <div className="flex items-center gap-4 py-3">{body}</div>
+  );
+}
+
 export function NotificationsPage() {
   const [params] = useSearchParams();
   const before = uuidCursor(params.get("before") ?? undefined);
@@ -205,12 +229,22 @@ export function NotificationsPage() {
     queryKey: ["notifications", before],
     queryFn: () => myNotifications(before),
   });
+  // 재입고 알림의 상품 이름 (notification 은 상품 이름을 모른다, ADR 0026)
+  const productIds = [
+    ...new Set((notifications.data ?? []).flatMap((n) => (n.productId ? [n.productId] : []))),
+  ];
+  const names = useQuery({
+    queryKey: ["product-names", productIds],
+    queryFn: () => productNames(productIds),
+    enabled: productIds.length > 0,
+  });
   return (
     <Page>
       <Section title="알림">
         <p className="text-sm text-muted-foreground">
-          주문 Saga 가 끝나면 notification-service 가 order.events 를 받아 남깁니다(코레오그래피).
-          주문 직후에는 몇 초 늦게 보일 수 있습니다.
+          주문 Saga 가 끝나면 notification-service 가 order.events 를 받아 남기고, 재입고 알림을
+          신청한 상품이 입고되면 inventory.events 를 받아 남깁니다(코레오그래피). 몇 초 늦게 보일 수
+          있습니다.
         </p>
         <CursorList
           query={notifications}
@@ -222,19 +256,10 @@ export function NotificationsPage() {
               <ul className="flex flex-col divide-y">
                 {items.map((n) => (
                   <li key={n.id}>
-                    {/* 주문 알림은 주문 상세, 재입고 알림(ADR 0026, 주문 없음)은 상품 상세로 */}
-                    <Link
-                      to={notificationLink(n) ?? "/notifications"}
-                      className="flex items-center gap-4 py-3 hover:bg-muted/50"
-                    >
-                      <div className="flex flex-1 flex-col">
-                        <span>{n.message}</span>
-                        <span className="text-sm text-muted-foreground">
-                          {formatTime(n.createdAt)}
-                        </span>
-                      </div>
-                      <ToneBadge {...notificationTypeLabel(n.type)} />
-                    </Link>
+                    <NotificationItem
+                      n={n}
+                      productTitle={n.productId ? productName(n.productId, names.data) : undefined}
+                    />
                   </li>
                 ))}
               </ul>
@@ -247,6 +272,9 @@ export function NotificationsPage() {
             </>
           )}
         </CursorList>
+      </Section>
+      <Section title="재입고 알림 신청">
+        <RestockSubscriptions />
       </Section>
     </Page>
   );

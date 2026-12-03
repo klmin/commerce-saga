@@ -130,6 +130,10 @@ jobs:
           done
           bash scripts/smoke-notification-catchup.sh
 
+      # 품절 상품 재입고 알림 신청 → 관리자 입고 → inventory.events → notification 이 한 번 알림 (ADR 0026). 알림 서비스가 뜬 뒤라 여기서
+      - name: 재입고 알림 (시나리오 23)
+        run: bash scripts/smoke-restock-notification.sh
+
       # 서비스를 내리고 각 컨슈머 그룹 오프셋을 처음으로 되감은 뒤 다시 띄워, 이미 처리한 메시지를 전부 다시 받게 한다
       - name: 오프셋 되감기 후 중복 반영 없음 확인 (시나리오 3)
         run: |
