@@ -47,6 +47,13 @@ select 'create database product_db owner product_svc'
 where not exists (select from pg_database where datname = 'product_db')\gexec
 revoke all on database product_db from public;
 
+-- 쿠폰 (후속 16, ADR 0028). 쿠폰 사용 응답 outbox 가 있어 아래에서 replication 권한도 준다
+select 'create role coupon_svc with login password ''coupon_svc'''
+where not exists (select from pg_roles where rolname = 'coupon_svc')gexec
+select 'create database coupon_db owner coupon_svc'
+where not exists (select from pg_database where datname = 'coupon_db')gexec
+revoke all on database coupon_db from public;
+
 -- Debezium outbox 커넥터(infra/connect)가 서비스 계정으로 자기 DB 의 WAL 을 읽는다 (logical replication).
 -- 접속 DB 가 자기 DB 로만 허용되므로 다른 서비스 DB 의 변경은 읽을 수 없다. outbox 테이블 소유자라 publication 도 만들 수 있다.
 -- 알림 서비스는 outbox 가 없어 주지 않는다. 이미 있는 볼륨에도 up 할 때마다 다시 적용된다(멱등)
@@ -55,5 +62,6 @@ alter role inventory_svc with replication;
 alter role point_svc with replication;
 alter role payment_svc with replication;
 alter role auth_svc with replication;
+alter role coupon_svc with replication;
 -- product 는 outbox 가 아니라 products 테이블을 검색용으로 복제한다 (ADR 0010). 테이블 소유자라 publication 도 만들 수 있다
 alter role product_svc with replication;

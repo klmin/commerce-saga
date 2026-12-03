@@ -106,19 +106,19 @@ jobs:
         run: bash scripts/smoke-idempotency.sh
 
       # 스케줄러가 아니라 Debezium 이 발행했다는 증거 (e2e 워크플로의 debezium 모드 확인과 같음):
-      # 커넥터 6개(outbox 5 + 상품 테이블 CDC 1) Ready, outbox 는 넣고 바로 지워져 비어 있고, slot 이 살아 있다
+      # 커넥터 7개(outbox 6 + 상품 테이블 CDC 1) Ready, outbox 는 넣고 바로 지워져 비어 있고, slot 이 살아 있다
       - name: Debezium relay 확인 (커넥터 Ready, outbox 비어 있음, slot)
         run: |
           kubectl -n commerce get kafkaconnector
           kubectl -n commerce wait kafkaconnector --all --for=condition=Ready --timeout=1m
-          for s in order inventory point payment auth; do
+          for s in order inventory point payment auth coupon; do
             n=$(kubectl -n commerce exec statefulset/postgres -- psql -U postgres -d ${s}_db -tAc "select count(*) from outbox")
             echo "${s}_db outbox rows=$n"
             [ "$n" = "0" ] || { echo "${s}_db outbox 에 행이 남음"; exit 1; }
           done
           kubectl -n commerce exec statefulset/postgres -- psql -U postgres -tAc "select slot_name, database, active from pg_replication_slots"
           active=$(kubectl -n commerce exec statefulset/postgres -- psql -U postgres -tAc "select count(*) from pg_replication_slots where active")
-          [ "$active" = "6" ] || { echo "활성 slot 이 $active 개 (기대 6)"; exit 1; }
+          [ "$active" = "7" ] || { echo "활성 slot 이 $active 개 (기대 7)"; exit 1; }
 
       - name: 상품 테이블 CDC (시나리오 16)
         env:
@@ -180,7 +180,7 @@ jobs:
           # Strimzi 는 Deployment 대신 StrimziPodSet 으로 Pod 를 띄운다
           kubectl -n commerce logs -l strimzi.io/kind=KafkaConnect --tail=80 || true
           kubectl -n commerce get events --sort-by=.lastTimestamp | tail -40 || true
-          for d in auth-service product-service search-service order-service inventory-service point-service payment-service notification-service gateway web admin auth; do
+          for d in auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway web admin auth; do
             echo "===== $d"
             kubectl -n commerce logs deployment/$d --tail=80 || true
           done

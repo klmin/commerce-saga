@@ -77,6 +77,12 @@ spring:
               predicates:
                 - Path=/api/points/**
               filters: *user-api
+            # 쿠폰 받기·내 쿠폰 (ADR 0028)
+            - id: coupons
+              uri: ${COUPON_SERVICE_URL:http://localhost:8090}
+              predicates:
+                - Path=/api/coupons,/api/coupons/**
+              filters: *user-api
             - id: payments
               uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
               predicates:
@@ -104,6 +110,12 @@ spring:
               uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
               predicates:
                 - Path=/api/admin/stocks/**
+              filters: *user-api
+            # 관리자 쿠폰: /api/admin/coupons/** → coupon-service /admin/coupons/** (ADMIN 역할, ADR 0028)
+            - id: admin-coupons
+              uri: ${COUPON_SERVICE_URL:http://localhost:8090}
+              predicates:
+                - Path=/api/admin/coupons,/api/admin/coupons/**
               filters: *user-api
 
 # 이 주소에서 온 연결만 X-Forwarded-For 를 믿는다 (rate limit 의 IP, ADR 0011). 화면의 BFF(Next 서버) 주소·대역.

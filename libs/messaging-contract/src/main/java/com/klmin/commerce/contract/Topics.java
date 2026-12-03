@@ -18,6 +18,8 @@ public final class Topics {
     public static final String POINT_REPLY = "point.reply";
     public static final String PAYMENT_COMMAND = "payment.command";
     public static final String PAYMENT_REPLY = "payment.reply";
+    public static final String COUPON_COMMAND = "coupon.command";
+    public static final String COUPON_REPLY = "coupon.reply";
     public static final String ORDER_EVENTS = "order.events";
     /** 회원 이벤트. 키는 userId (주문과 상관없는 사용자 단위 사실) */
     public static final String AUTH_EVENTS = "auth.events";

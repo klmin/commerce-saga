@@ -62,7 +62,7 @@ class GatewayRoutingTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         String base = "http://localhost:" + DOWNSTREAM.getAddress().getPort();
-        for (String service : List.of("AUTH", "ORDER", "INVENTORY", "POINT", "PAYMENT", "NOTIFICATION", "PRODUCT", "SEARCH")) {
+        for (String service : List.of("AUTH", "ORDER", "INVENTORY", "POINT", "PAYMENT", "NOTIFICATION", "PRODUCT", "SEARCH", "COUPON")) {
             registry.add(service + "_SERVICE_URL", () -> base);
         }
         registry.add("AUTH_INTERNAL_URL", () -> base);
@@ -132,6 +132,11 @@ class GatewayRoutingTest {
         assertThat(get(adjustments, token(KEY, "01900000-0000-7000-8001-000000000100", List.of("ADMIN", "USER"), 300))
                 .statusCode()).isEqualTo(200);
         assertThat(LAST_REQUEST.get()).contains("path=/admin/stocks/01900000-0000-7000-8000-000000000001/adjustments");
+
+        // 쿠폰 관리 (ADR 0028) → coupon-service
+        assertThat(get("/api/admin/coupons", token(KEY, "01900000-0000-7000-8001-000000000009", List.of("USER"), 300)).statusCode()).isEqualTo(403);
+        assertThat(get("/api/admin/coupons", token(KEY, "01900000-0000-7000-8001-000000000100", List.of("ADMIN", "USER"), 300)).statusCode()).isEqualTo(200);
+        assertThat(LAST_REQUEST.get()).contains("path=/admin/coupons");
     }
 
     @Test

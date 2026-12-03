@@ -48,7 +48,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: bootJar
-        run: ./gradlew :services:order-service:bootJar :services:inventory-service:bootJar :services:point-service:bootJar :services:payment-service:bootJar :services:notification-service:bootJar :services:auth-service:bootJar :services:product-service:bootJar :services:search-service:bootJar :services:gateway:bootJar
+        run: ./gradlew :services:order-service:bootJar :services:inventory-service:bootJar :services:point-service:bootJar :services:payment-service:bootJar :services:notification-service:bootJar :services:auth-service:bootJar :services:product-service:bootJar :services:search-service:bootJar :services:coupon-service:bootJar :services:gateway:bootJar
 
       # README 의 기동 명령 그대로. postgres-init(서비스 DB·계정), kafka-init(토픽)까지 끝나야 성공한다
       - name: 인프라 기동
@@ -63,10 +63,10 @@ jobs:
       - name: 서비스 기동
         run: |
           mkdir -p logs
-          for svc in auth-service product-service search-service inventory-service point-service payment-service order-service gateway; do
+          for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service gateway; do
             nohup java -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
           done
-          for port in 8086 8087 8089 8081 8082 8083 8084 8000; do
+          for port in 8086 8087 8089 8090 8081 8082 8083 8084 8000; do
             url=http://localhost:$port/actuator/health
             for i in $(seq 1 60); do
               curl -sf "$url" | grep -q UP && break
@@ -198,7 +198,7 @@ jobs:
         run: |
           bash scripts/register-connectors.sh status
           bash scripts/register-connectors.sh status | grep -v "RUNNING RUNNING" && { echo "커넥터가 RUNNING 이 아님"; exit 1; }
-          for s in order inventory point payment auth; do
+          for s in order inventory point payment auth coupon; do
             n=$(docker compose -f infra/docker-compose.yml exec -T -e PGPASSWORD=postgres postgres psql -U postgres -d ${s}_db -tAc "select count(*) from outbox")
             echo "${s}_db outbox rows=$n"
             [ "$n" = "0" ] || { echo "${s}_db outbox 에 행이 남음"; exit 1; }
@@ -208,7 +208,7 @@ jobs:
       - name: Logs
         if: always()
         run: |
-          for svc in inventory-service point-service payment-service order-service notification-service auth-service product-service search-service gateway; do
+          for svc in inventory-service point-service payment-service order-service notification-service auth-service product-service search-service coupon-service gateway; do
             echo "===== $svc"
             tail -n 150 logs/$svc.log || true
           done

@@ -69,6 +69,11 @@ services:
     image: ${REGISTRY:?}/payment-service:${PAYMENT_SERVICE_TAG:?}
     environment: *otel
 
+  coupon-service:
+    <<: *app
+    image: ${REGISTRY:?}/coupon-service:${COUPON_SERVICE_TAG:?}
+    environment: *otel
+
   notification-service:
     <<: *app
     image: ${REGISTRY:?}/notification-service:${NOTIFICATION_SERVICE_TAG:?}

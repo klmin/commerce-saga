@@ -100,7 +100,7 @@ docker compose -f infra/docker-compose.yml up -d --wait
 ```
 kind create cluster --name commerce-saga
 scripts/k8s-deploy.sh
-  ├─ ./gradlew bootJar → docker build (백엔드 서비스 9개 + 화면 web·admin + connect)
+  ├─ ./gradlew bootJar → docker build (백엔드 서비스 10개 + 화면 web·admin + connect)
   ├─ kind load docker-image commerce-saga/<이름>:dev-<시각>   ← 노드에 이미지 직접
   ├─ helm upgrade --install strimzi oci://quay.io/strimzi-helm/...   ← Kafka 오퍼레이터
   └─ helm upgrade --install commerce deploy/helm/commerce-saga --set image.tag=dev-<시각>

@@ -22,7 +22,7 @@ OUT=${OUT:-release-tags.yaml}
 TAGS_PATH=deploy/argocd/apps/release-tags.yaml
 
 # 이미지 이름 = 차트의 image.tags 키 (release.yml 의 SERVICES 와 같아야 한다)
-BACKEND="auth-service product-service search-service order-service inventory-service point-service payment-service notification-service gateway"
+BACKEND="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway"
 IMAGES="$BACKEND web admin auth connect"
 
 declare -A prev_tags=()

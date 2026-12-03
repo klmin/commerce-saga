@@ -29,7 +29,7 @@ main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 �
 | 워크플로 | 체크 이름 | 도는 조건 (main push 경로 = PR 에서 `ci` 가 부르는 조건) | 하는 일 |
 |---|---|---|---|
 | `backend` | backend | `services/` `libs/` `tools/` `build-logic/` `gradle/` `*.gradle.kts` `gradlew` | 바뀐 서비스·도구만 빌드·테스트(Testcontainers 포함). `libs/`·`build-logic/`·Gradle 설정이 바뀌면 전체 |
-| `e2e` | saga (scheduler), saga (debezium) | `services/` `libs/` `tools/` `build-logic/` `infra/` `scripts/` | compose + 서비스 9개를 띄우고 시나리오 스모크. relay 두 모드(libs/outbox 스케줄러, Debezium) matrix |
+| `e2e` | saga (scheduler), saga (debezium) | `services/` `libs/` `tools/` `build-logic/` `infra/` `scripts/` | compose + 서비스 10개를 띄우고 시나리오 스모크. relay 두 모드(libs/outbox 스케줄러, Debezium) matrix |
 | `browser-e2e` | playwright | `frontend/` `services/` `libs/` `build-logic/` `infra/` | 인프라 + 서비스 + Next(production)를 띄우고 Playwright 화면 시나리오 |
 | `frontend` | frontend | `frontend/` | format·lint·typecheck·Vitest·`next build`·Docker 이미지 빌드 확인 |
 | `infra` | compose-up | `infra/` | compose 가 뜨는지, 토픽·Connect 플러그인·replication 권한·서비스 DB 분리(8개)·Redis 확인 |
@@ -59,7 +59,7 @@ main 머지 → ci: 마지막 배포 이후 main 커밋들의 CI 가 끝나고 �
                      → release/eks 에 release 커밋(그 main 커밋 + release-tags.yaml) → EKS 의 ArgoCD 가 sync
 ```
 
-- 이미지: 서비스 9개 + `frontend` + `connect`, `ghcr.io/<owner>/commerce-saga/<이름>:<커밋 SHA>`. 테스트는 PR CI 와 main CI(`ci` 잡이 통과를 확인)가 돌리므로 bootJar 만
+- 이미지: 서비스 10개 + `frontend` + `connect`, `ghcr.io/<owner>/commerce-saga/<이름>:<커밋 SHA>`. 테스트는 PR CI 와 main CI(`ci` 잡이 통과를 확인)가 돌리므로 bootJar 만
 - **바뀐 이미지만 빌드·배포한다** ([ADR 0014](adr/0014-k8s-deployment.md) "바뀐 서비스만 배포"). `plan` 이 **마지막으로 배포된 main 커밋**(release/eks 의 `release-tags.yaml` 에 적힌 `releasedCommit`) → 이번 커밋 사이에 바뀐 경로로 고른다
 
   | 바뀐 경로 | 다시 빌드하는 이미지 |

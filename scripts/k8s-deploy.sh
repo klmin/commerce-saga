@@ -25,7 +25,7 @@ if [ -z "${TAG:-}" ]; then
   TAG="dev-$(date +%Y%m%d%H%M%S)"
 fi
 STRIMZI_VERSION=${STRIMZI_VERSION:-1.3.1}
-SERVICES="auth-service product-service search-service order-service inventory-service point-service payment-service notification-service gateway"
+SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway"
 
 cd "$(dirname "$0")/.."
 

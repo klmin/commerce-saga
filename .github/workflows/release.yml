@@ -44,7 +44,7 @@ concurrency:
 env:
   REGISTRY: ghcr.io/${{ github.repository_owner }}/commerce-saga
   TAG: ${{ github.sha }}
-  SERVICES: auth-service product-service search-service order-service inventory-service point-service payment-service notification-service gateway
+  SERVICES: auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway
 
 jobs:
   # 마지막 배포 이후 main 커밋들의 CI 가 모두 끝나고 통과해야 배포한다. 실패·취소가 있으면 여기서 멈춘다(이미지도 만들지 않음).
