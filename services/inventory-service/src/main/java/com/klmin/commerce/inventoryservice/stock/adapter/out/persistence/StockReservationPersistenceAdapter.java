@@ -7,7 +7,10 @@ import com.klmin.commerce.inventoryservice.stock.domain.ReservationLine;
 import com.klmin.commerce.inventoryservice.stock.domain.StockReservation;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 @Component
@@ -27,6 +30,14 @@ class StockReservationPersistenceAdapter implements StockReservationPort {
     @Override
     public Optional<StockReservation> findByOrderIdForUpdate(UUID orderId) {
         return repository.findByIdForUpdate(orderId).map(StockReservationPersistenceAdapter::toDomain);
+    }
+
+    @Override
+    public Set<ProductId> productIdsOf(Collection<UUID> orderIds) {
+        if (orderIds.isEmpty()) {
+            return Set.of();
+        }
+        return repository.findProductIdsByOrderIds(orderIds).stream().map(ProductId::of).collect(Collectors.toSet());
     }
 
     @Override

@@ -3,6 +3,7 @@ package com.klmin.commerce.inventoryservice.stock.adapter.in.messaging;
 import com.klmin.commerce.contract.MessageHeaders;
 import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.inventory.ReleaseStock;
+import com.klmin.commerce.contract.inventory.ReserveStock;
 import com.klmin.commerce.inventoryservice.common.error.NonRetryableMessageException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ProcessCommandBatchUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReleaseStockUseCase;
@@ -14,6 +15,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.listener.BatchListenerFailedException;
+import org.springframework.kafka.support.micrometer.KafkaListenerObservationConvention;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -43,8 +45,10 @@ class InventoryCommandBatchListenerTest {
 
     /** 묶음 트랜잭션 흉내: 차례로 부르고, 예외면 그 묶음에서 한 일을 되돌린다 */
     private final List<Integer> batches = new ArrayList<>();
-    private final ProcessCommandBatchUseCase batchUseCase = commands -> {
+    private final List<ProcessCommandBatchUseCase.Locks> locks = new ArrayList<>();
+    private final ProcessCommandBatchUseCase batchUseCase = (batchLocks, commands) -> {
         batches.add(commands.size());
+        locks.add(batchLocks);
         int before = released.size();
         try {
             commands.forEach(Runnable::run);
@@ -54,7 +58,7 @@ class InventoryCommandBatchListenerTest {
         }
     };
     private final InventoryCommandBatchListener listener = new InventoryCommandBatchListener(handler, batchUseCase,
-            ObservationRegistry.NOOP, "inventory-service");
+            ObservationRegistry.NOOP, (KafkaListenerObservationConvention) null, "inventory-service");
 
     private static ConsumerRecord<String, String> release(UUID orderId, long offset) {
         ConsumerRecord<String, String> r = new ConsumerRecord<>(Topics.INVENTORY_COMMAND, 0, offset,
@@ -72,6 +76,27 @@ class InventoryCommandBatchListenerTest {
 
         assertThat(batches).containsExactly(3);
         assertThat(released).containsExactly(a, b, c);
+    }
+
+    // 묶음이 먼저 잠글 재고 행: 예약은 본문의 상품, 해제는 주문(예약 줄 상품). 읽을 수 없는 메시지는 건너뛴다(처리에서 실패)
+    @Test
+    void batch_passesLockTargets_fromCommands() {
+        UUID order = UUID.randomUUID(), p1 = UUID.randomUUID(), p2 = UUID.randomUUID(), released1 = UUID.randomUUID();
+        ConsumerRecord<String, String> reserve = new ConsumerRecord<>(Topics.INVENTORY_COMMAND, 0, 0, order.toString(),
+                "{\"orderId\":\"" + order + "\",\"lines\":[{\"productId\":\"" + p2 + "\",\"quantity\":1},"
+                        + "{\"productId\":\"" + p1 + "\",\"quantity\":2}]}");
+        reserve.headers().add(new RecordHeader(MessageHeaders.ID, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8)));
+        reserve.headers().add(new RecordHeader(MessageHeaders.TYPE, ReserveStock.TYPE.getBytes(StandardCharsets.UTF_8)));
+        ConsumerRecord<String, String> unreadable = new ConsumerRecord<>(Topics.INVENTORY_COMMAND, 0, 2, "k", "not json");
+        unreadable.headers().add(new RecordHeader(MessageHeaders.TYPE, ReserveStock.TYPE.getBytes(StandardCharsets.UTF_8)));
+
+        assertThatThrownBy(() -> listener.onMessages(List.of(reserve, release(released1, 1), unreadable)))
+                .isInstanceOf(BatchListenerFailedException.class);
+
+        assertThat(locks).singleElement().satisfies(l -> {
+            assertThat(l.productIds()).containsExactlyInAnyOrder(p1, p2);
+            assertThat(l.orderIds()).containsExactly(released1);
+        });
     }
 
     // 한 건이면 묶음 트랜잭션 없이 지금처럼 처리한다

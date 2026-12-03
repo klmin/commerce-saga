@@ -25,9 +25,12 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -656,6 +659,14 @@ class StockServiceTest {
             return productIds.stream().sorted().filter(store::containsKey).map(id -> copy(store.get(id))).toList();
         }
 
+        /** lockInOrder 로 잠근 상품 (부른 차례마다, 잠그는 순서대로) */
+        final List<List<ProductId>> lockedInOrder = new ArrayList<>();
+
+        @Override
+        public void lockInOrder(Collection<ProductId> productIds) {
+            lockedInOrder.add(productIds.stream().sorted().filter(store::containsKey).toList());
+        }
+
         @Override
         public void update(Collection<Stock> stocks) {
             stocks.forEach(s -> store.put(s.productId(), copy(s)));
@@ -706,6 +717,12 @@ class StockServiceTest {
         @Override
         public Optional<StockReservation> findByOrderIdForUpdate(UUID orderId) {
             return findByOrderId(orderId);
+        }
+
+        @Override
+        public Set<ProductId> productIdsOf(Collection<UUID> orderIds) {
+            return orderIds.stream().map(store::get).filter(Objects::nonNull)
+                    .flatMap(r -> r.lines().stream().map(ReservationLine::productId)).collect(Collectors.toSet());
         }
 
         @Override

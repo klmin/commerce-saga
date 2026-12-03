@@ -18,6 +18,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -45,6 +47,47 @@ class InventoryCommandListener {
         this.returnStockUseCase = returnStockUseCase;
         this.returnStockLinesUseCase = returnStockLinesUseCase;
         this.json = json;
+    }
+
+    /**
+     * 이 커맨드가 건드릴 재고 행을 모은다 (커맨드 묶음이 처리 전에 productId 순서로 먼저 잠그려고, ADR 0027). 본문에 상품이 있으면
+     * 상품을, 주문만 있으면 주문을 넣는다. 읽을 수 없는 메시지는 건너뛴다: 처리({@link #onMessage})에서 같은 이유로 실패해
+     * 묶음이 한 건씩으로 다시 돌고, 거기서 DLT 로 간다
+     */
+    void collectLocks(ConsumerRecord<String, String> record, Set<UUID> productIds, Set<UUID> orderIds) {
+        try {
+            switch (Messages.type(record)) {
+                case ReserveStock.TYPE -> {
+                    ReserveStock command = Messages.read(json, record, ReserveStock.class);
+                    if (command.lines() != null) {
+                        command.lines().stream().filter(l -> l != null && l.productId() != null)
+                                .forEach(l -> productIds.add(l.productId()));
+                    }
+                }
+                case ReturnStockLines.TYPE -> {
+                    ReturnStockLines command = Messages.read(json, record, ReturnStockLines.class);
+                    if (command.productIds() != null) {
+                        command.productIds().stream().filter(Objects::nonNull).forEach(productIds::add);
+                    }
+                }
+                case ReleaseStock.TYPE -> {
+                    UUID orderId = Messages.read(json, record, ReleaseStock.class).orderId();
+                    if (orderId != null) {
+                        orderIds.add(orderId);
+                    }
+                }
+                case ReturnStock.TYPE -> {
+                    UUID orderId = Messages.read(json, record, ReturnStock.class).orderId();
+                    if (orderId != null) {
+                        orderIds.add(orderId);
+                    }
+                }
+                case null, default -> {
+                }
+            }
+        } catch (RuntimeException e) {
+            // 본문 이상은 처리에서 다시 드러난다 (위 설명)
+        }
     }
 
     // 커맨드 하나를 처리한다. 토픽 구독은 InventoryCommandBatchListener 가 묶음으로 받아 이 메서드를 부른다 (ADR 0027)

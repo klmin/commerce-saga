@@ -69,6 +69,13 @@ class StockPersistenceAdapter implements StockPort {
         return repository.findAllForUpdate(productIds.stream().map(ProductId::value).toList()).stream().map(StockPersistenceAdapter::toDomain).toList();
     }
 
+    @Override
+    public void lockInOrder(Collection<ProductId> productIds) {
+        if (!productIds.isEmpty()) {
+            repository.lockInOrder(productIds.stream().map(ProductId::value).toList());
+        }
+    }
+
     // 같은 트랜잭션에서 잠가 조회한 엔티티(1차 캐시)에 값만 옮긴다. 커밋 때 더티 체킹으로 UPDATE
     @Override
     public void update(Collection<Stock> stocks) {

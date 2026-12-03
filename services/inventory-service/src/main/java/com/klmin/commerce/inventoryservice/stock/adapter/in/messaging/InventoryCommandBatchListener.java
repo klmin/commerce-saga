@@ -6,14 +6,20 @@ import io.micrometer.observation.ObservationRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.kafka.support.micrometer.KafkaListenerObservation;
+import org.springframework.kafka.support.micrometer.KafkaListenerObservationConvention;
 import org.springframework.kafka.support.micrometer.KafkaRecordReceiverContext;
 import org.springframework.stereotype.Component;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * inventory.command 를 묶음으로 받는다 (ADR 0027). 한 번 poll 한 커맨드들(같은 파티션은 받은 순서)을 한 트랜잭션에서 차례로
@@ -39,14 +45,25 @@ class InventoryCommandBatchListener {
     private final InventoryCommandListener handler;
     private final ProcessCommandBatchUseCase batchUseCase;
     private final ObservationRegistry observationRegistry;
+    /** 컨테이너 observation 과 같은 convention(libs/outbox MessageTracingConvention: span 에 orderId·메시지 타입). 없으면 기본 */
+    private final KafkaListenerObservationConvention convention;
     private final String groupId;
+
+    @Autowired
+    InventoryCommandBatchListener(InventoryCommandListener handler, ProcessCommandBatchUseCase batchUseCase,
+                                  ObservationRegistry observationRegistry,
+                                  ObjectProvider<KafkaListenerObservationConvention> convention,
+                                  @Value("${spring.kafka.consumer.group-id:}") String groupId) {
+        this(handler, batchUseCase, observationRegistry, convention.getIfAvailable(), groupId);
+    }
 
     InventoryCommandBatchListener(InventoryCommandListener handler, ProcessCommandBatchUseCase batchUseCase,
                                   ObservationRegistry observationRegistry,
-                                  @Value("${spring.kafka.consumer.group-id:}") String groupId) {
+                                  KafkaListenerObservationConvention convention, String groupId) {
         this.handler = handler;
         this.batchUseCase = batchUseCase;
         this.observationRegistry = observationRegistry;
+        this.convention = convention;
         this.groupId = groupId;
     }
 
@@ -56,7 +73,7 @@ class InventoryCommandBatchListener {
     void onMessages(List<ConsumerRecord<String, String>> records) {
         if (records.size() > 1) {
             try {
-                batchUseCase.processInOneTransaction(
+                batchUseCase.processInOneTransaction(locksOf(records),
                         records.stream().<Runnable>map(record -> () -> observed(record)).toList());
                 return;
             } catch (RuntimeException e) {
@@ -73,8 +90,16 @@ class InventoryCommandBatchListener {
         }
     }
 
+    // 묶음이 처리 전에 productId 순서로 먼저 잠글 재고 행 (여러 인스턴스의 묶음끼리 교착하지 않게)
+    private ProcessCommandBatchUseCase.Locks locksOf(List<ConsumerRecord<String, String>> records) {
+        Set<UUID> productIds = new HashSet<>();
+        Set<UUID> orderIds = new HashSet<>();
+        records.forEach(record -> handler.collectLocks(record, productIds, orderIds));
+        return new ProcessCommandBatchUseCase.Locks(productIds, orderIds);
+    }
+
     private void observed(ConsumerRecord<String, String> record) {
-        KafkaListenerObservation.LISTENER_OBSERVATION.observation(null,
+        KafkaListenerObservation.LISTENER_OBSERVATION.observation(convention,
                         KafkaListenerObservation.DefaultKafkaListenerObservationConvention.INSTANCE,
                         () -> new KafkaRecordReceiverContext(record, LISTENER_ID, null, groupId, () -> null),
                         observationRegistry)
