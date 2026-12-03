@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { getProduct, stocksByProduct } from "@/api/products";
 import { ProductImage } from "@/components/product-image";
+import { RestockButton } from "@/components/restock-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
 import { categoryUrl } from "@/lib/search";
@@ -99,6 +100,8 @@ function Detail({ product }: { product: Product }) {
                 품절된 상품은 주문할 수 없습니다. 입고되면 다시 주문할 수 있습니다.
               </p>
             )}
+            {/* 품절이면 재입고 알림을 신청할 수 있다 (ADR 0026) */}
+            {state.kind === "soldOut" && <RestockButton productId={product.id} />}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" variant="outline" disabled={adding !== undefined}>
                 장바구니 담기

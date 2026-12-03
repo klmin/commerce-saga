@@ -140,6 +140,12 @@ jobs:
           KAFKA_BOOTSTRAP: localhost:9092
         run: bash scripts/smoke-stock-availability.sh
 
+      - name: 재입고 알림 (시나리오 23)
+        env:
+          KAFKA_EXEC: kubectl -n commerce exec -i commerce-dual-role-0 --
+          KAFKA_BOOTSTRAP: localhost:9092
+        run: bash scripts/smoke-restock-notification.sh
+
       # 화면 SPA(nginx)가 정적 파일을 내는지. 로그인은 edge 가 있는 argocd job 에서 본다
       - name: 화면 SPA
         run: |

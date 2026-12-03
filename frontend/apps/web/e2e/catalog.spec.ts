@@ -62,3 +62,22 @@ test("품절 상품 상세는 품절로 보이고, 없는 상품은 찾을 수 �
   await page.goto("/products/not-a-uuid");
   await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없습니다" })).toBeVisible();
 });
+
+// 재입고 알림 (ADR 0026): 품절 상세에서 신청하면 "신청됨", 알림 화면의 신청 목록에 보이고 취소하면 빠진다.
+// 입고 → 알림이 오는 흐름은 시나리오 23(smoke-restock-notification.sh)이 본다
+test("품절 상품에 재입고 알림을 신청하고, 알림 화면에서 취소한다", async ({ page }) => {
+  await signUpFresh(page);
+  await page.goto(`/products/${SEED_PRODUCT.monitorArm}`);
+  const restock = page.getByTestId("restock");
+  await restock.getByRole("button", { name: "재입고 알림 신청" }).click();
+  await expect(restock.getByText("재입고 알림 신청됨")).toBeVisible();
+
+  await page.goto("/notifications");
+  const subscriptions = page.getByRole("list", { name: "재입고 알림 신청" });
+  await expect(subscriptions.getByRole("link", { name: "단종 모니터암" })).toBeVisible();
+  await subscriptions.getByRole("button", { name: "신청 취소" }).click();
+  await expect(page.getByText("신청한 재입고 알림이 없습니다.")).toBeVisible();
+
+  await page.goto(`/products/${SEED_PRODUCT.monitorArm}`);
+  await expect(restock.getByRole("button", { name: "재입고 알림 신청" })).toBeVisible();
+});
