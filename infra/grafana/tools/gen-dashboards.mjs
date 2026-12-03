@@ -316,7 +316,8 @@ function kafkaSaga() {
   b.row('토픽');
   b.add(timeseries('토픽별 초당 메시지 (들어온 것)', [prom(`sum by (topic) (rate(kafka_topic_partition_current_offset{${BIZ}}[1m]))`, '{{topic}}')],
     { unit: 'ops', description: '파티션 끝 오프셋의 증가 = 발행된 메시지 수 (kafka-exporter)' }), 12, 9);
-  b.add(timeseries('그룹·토픽별 lag', [prom('sum by (consumergroup, topic) (kafka_consumergroup_lag)', '{{consumergroup}} ← {{topic}}')],
+  // kafka_consumergroup_lag 는 한 번도 커밋하지 않은 파티션을 -1 로 내보내 합이 실제보다 작아진다 → 그 파티션을 뺀 _sum (경보 ConsumerLagHigh 와 같다)
+  b.add(timeseries('그룹·토픽별 lag', [prom('sum by (consumergroup, topic) (kafka_consumergroup_lag_sum)', '{{consumergroup}} ← {{topic}}')],
     { description: '0 에 붙어 있어야 한다. 오르기만 하면 그 그룹이 멈췄거나 따라가지 못한다' }), 12, 9);
   b.add(promTable('파티션별 lag (0 이 아닌 것)', 'sum by (consumergroup, topic, partition) (kafka_consumergroup_lag) > 0',
     { description: '주문 id 가 키라 같은 주문은 같은 파티션. 한 파티션만 밀리면 그 파티션의 한 메시지가 막고 있다(재시도 중)', renames: { Value: 'lag' } }), 8, 8);
