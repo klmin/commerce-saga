@@ -53,7 +53,7 @@ jobs:
         run: |
           mkdir -p logs
           for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service notification-service gateway; do
-            nohup java -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
+            nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
           done
           # 사용자 SPA(:5173). vite preview 가 /api·로그인 경로를 Gateway(:8000)로 넘긴다 (Vite 프록시, 설계 문서 7-2)
           (cd frontend/apps/web && nohup pnpm preview > ../../../logs/web.log 2>&1 &)

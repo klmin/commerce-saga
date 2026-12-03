@@ -58,24 +58,4 @@ management:
         http.server.requests: 5ms
       maximum-expected-value:
         http.server.requests: 30s
-  # 분산 트레이싱·로그 (ADR 0013). OTLP 로 Alloy 에 보내면 trace 는 Tempo, 로그는 Loki 로 간다
-  tracing:
-    sampling:
-      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4328/v1/traces}
-    logging:
-      export:
-        otlp:
-          endpoint: ${OTLP_LOGGING_ENDPOINT:http://localhost:4328/v1/logs}
-  # 로그를 OTLP 로 보낼지 (k8s 처럼 수집기가 없는 곳에서는 끈다)
-  logging:
-    export:
-      enabled: ${OTLP_LOGGING_EXPORT_ENABLED:true}
-  otlp:
-    metrics:
-      export:
-        enabled: false
+  # trace·로그는 OpenTelemetry Java agent 가 OTLP 로 Alloy 에 보낸다 (ADR 0029). 설정은 deploy/otel/agent.properties·OTEL_* 환경변수

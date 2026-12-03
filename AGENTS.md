@@ -6,7 +6,7 @@ AI 코딩 도구(Claude, Codex 등)가 이 저장소에서 작업·리뷰할 때
 
 커머스 주문(주문·재고·포인트·결제)을 MSA로 나누고, 서비스 간 정합성을 **Saga + Transactional Outbox + Kafka (+ Debezium)** 로 맞추는 포트폴리오 프로젝트. 배경과 설계 결정은 [docs/commerce-msa-portfolio-brief.md](docs/commerce-msa-portfolio-brief.md), 지금 구조 전체는 [docs/architecture.md](docs/architecture.md), 결정 기록은 `docs/adr/`.
 
-- Java 25, Spring Boot 4.2, Gradle Kotlin DSL 멀티모듈 모노레포. 인증은 Spring Security (OAuth2 Resource Server, JWT RS256) + Redis (후속 2)
+- Java 25, Spring Boot 4.2, Gradle Kotlin DSL 멀티모듈 모노레포. 관측성: 메트릭 Micrometer → Prometheus, trace·로그 OpenTelemetry Java agent → OTLP (ADR 0029). 인증은 Spring Security (OAuth2 Resource Server, JWT RS256) + Redis (후속 2)
 - PostgreSQL(서비스별 DB), Flyway, Kafka(KRaft), Spring for Apache Kafka, Debezium(Kafka Connect, 3단계)
 - 테스트: JUnit 5, ArchUnit, Testcontainers(Postgres, Kafka)
 - 프론트엔드: 화면 SPA 는 Vite + React 19 / TypeScript / Tailwind 4 / shadcn/ui / React Router / TanStack Query, Vitest·Playwright (`frontend/` pnpm workspace: `apps/*`, `packages/ui`, 명령은 frontend/README.md, ADR 0017).. 이미지는 `frontend/Dockerfile`(nginx, `--build-arg APP=web|admin`)
@@ -77,7 +77,7 @@ docker compose -f infra/docker-compose.yml up -d
   - 오케스트레이터: Saga 상태 변경 + 커맨드 outbox 저장 = 한 트랜잭션
   - 참여 서비스: 로컬 변경 + 응답 outbox 저장 = 한 트랜잭션
   - outbox 스키마는 Debezium Outbox Event Router 호환(`aggregatetype` = 토픽, `aggregateid` = 키, `type`, `payload`, `traceparent`). "넣고 지운다"
-  - trace 문맥은 outbox `traceparent` → Kafka 헤더 `traceparent` → 리스너 observation 으로 잇는다. KafkaTemplate observation 은 켜지 않는다(relay 문맥으로 덮어씀) (ADR 0013)
+  - trace 문맥은 outbox `traceparent` → Kafka 헤더 `traceparent` → 리스너 span 으로 잇는다. span 은 OpenTelemetry Java agent 가 만들고 앱은 `opentelemetry-api` 만 쓴다. relay 는 저장한 문맥을 현재로 두고 보낸다(agent 가 보낼 때의 문맥으로 헤더를 다시 쓴다). KafkaTemplate observation 은 켜지 않는다 (ADR 0013, 0029)
 - 전달은 at-least-once. **컨슈머는 멱등이어야 한다** (ADR 0006)
   - 같은 메시지의 재전달: 유스케이스가 `(messageId, 커맨드)`를 받아 트랜잭션 첫 줄에서 `ProcessedMessagePort.markProcessed`(`processed_message` INSERT). 이미 있으면 상태도 응답도 바꾸지 않고 skip. `messageId`는 Kafka 헤더 `id`(= 보낸 쪽 outbox `id`), 없으면 DLT
   - 내용이 같은 다른 메시지(재요청): 주문별 기록(`order_id` 유니크)으로 걸러 상태는 그대로, 처음 결과를 다시 응답

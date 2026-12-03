@@ -11,7 +11,7 @@
 #   11c. 그 trace 안에서 찍은 로그가 trace_id 와 함께 Loki 에 들어와, trace id 로 여러 서비스의 로그가 찾히는지
 #        (서비스 → OTLP → Alloy → Loki. Grafana 의 span → 로그, 로그 → trace 링크가 이것을 쓴다)
 #   11d. 결제 결과 모름(UNKNOWN) → 결제 보정이 확정해 응답: 보정 뒤 응답과 그 뒤 단계도 같은 trace 에 (ADR 0022)
-# 메시지는 outbox 를 거치므로 trace 문맥은 outbox.traceparent → Kafka 헤더 traceparent → 리스너 observation 으로 넘어간다 (ADR 0013)
+# 메시지는 outbox 를 거치므로 trace 문맥은 outbox.traceparent → Kafka 헤더 traceparent → 리스너 span(agent) 으로 넘어간다 (ADR 0013, 0029)
 set -euo pipefail
 # access token (ADR 0008). 개발용 시드 사용자 USER1~USER4, 관리자 ADMIN (고정 UUID, lib/users.sh)
 source "$(dirname "$0")/lib/auth.sh"
@@ -63,12 +63,12 @@ order_status_is() { [ "$(curl -sf "$ORDER_URL/orders/$1" -H "$(auth "$USER_ID")"
 
 trace_json() { curl -sf "$TEMPO_URL/api/traces/$1" || true; }
 services_in() { grep -oE '"service.name","value":\{"stringValue":"[^"]+"' | sed -E 's/.*"stringValue":"//; s/"$//' | sort -u | tr '\n' ' '; }
-spans_in() { grep -oE '"name":"[a-z.]+ process"|"name":"http post /orders"' | sed -E 's/"name":"//; s/"$//' | sort | uniq -c; }
+spans_in() { grep -oE '"name":"[a-z.]+ process"|"name":"POST /orders"' | sed -E 's/"name":"//; s/"$//' | sort | uniq -c; }
 
 # span 은 각 서비스가 묶어서 내보내므로(기본 몇 초) 다 모일 때까지 기다린다
 trace_has() { # trace-id expected-span-count
   local n
-  n=$(trace_json "$1" | grep -oE '"name":"[a-z.]+ process"|"name":"http post /orders"' | wc -l)
+  n=$(trace_json "$1" | grep -oE '"name":"[a-z.]+ process"|"name":"POST /orders"' | wc -l)
   [ "$n" -ge "$2" ]
 }
 
@@ -99,7 +99,7 @@ wait_until "trace 에 span 9개" "$TIMEOUT_SECONDS" trace_has "$trace" 9
 echo "  ok  주문 …${id: -8} COMPLETED, trace $trace"
 expect_services "$trace"
 trace_json "$trace" | spans_in | sed 's/^/      /'
-# 리스너 span 에 메시지 키(orderId)가 붙어 있어 trace id 를 몰라도 주문 id 로 찾을 수 있다 (MessageTracingConvention)
+# 리스너 span 에 메시지 키(orderId)가 붙어 있어 trace id 를 몰라도 주문 id 로 찾을 수 있다 (OpenTelemetry agent 기본 속성, ADR 0029)
 search_by_order() { # order-id → 찾은 trace id 들 (Tempo 는 앞의 0 을 뗀다)
   curl -sf -G "$TEMPO_URL/api/search" \
     --data-urlencode "q={ span.messaging.kafka.message.key = \"$1\" }" \

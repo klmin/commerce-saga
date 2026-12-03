@@ -46,13 +46,21 @@ public class SchedulerOutboxRelay {
     private final KafkaTemplate<String, String> kafka;
     private final TransactionTemplate tx;
     private final OutboxRelayProperties props;
+    private final OutboxTraceContext traceContext;
 
     public SchedulerOutboxRelay(JdbcClient jdbc, KafkaTemplate<String, String> kafka, TransactionTemplate tx,
                                 OutboxRelayProperties props) {
+        this(jdbc, kafka, tx, props, OutboxTraceContext.NONE);
+    }
+
+    /** @param traceContext 행마다 넣은 시점의 trace 문맥을 되살려 보낸다 (보내는 span 이 원래 trace 에 붙는다) */
+    public SchedulerOutboxRelay(JdbcClient jdbc, KafkaTemplate<String, String> kafka, TransactionTemplate tx,
+                                OutboxRelayProperties props, OutboxTraceContext traceContext) {
         this.jdbc = jdbc;
         this.kafka = kafka;
         this.tx = tx;
         this.props = props;
+        this.traceContext = traceContext;
     }
 
     /** 스케줄러가 주기적으로 부른다. 실패는 로그만 남기고 다음 주기에 다시 시도한다 */
@@ -82,7 +90,8 @@ public class SchedulerOutboxRelay {
         // 순서대로 보내고(프로듀서 멱등성으로 파티션 안 순서 유지) ack 는 한꺼번에 기다린다
         List<CompletableFuture<SendResult<String, String>>> futures = new ArrayList<>(rows.size());
         for (OutboxRow row : rows) {
-            futures.add(kafka.send(toRecord(row)));
+            // agent 는 보낼 때의 현재 문맥으로 헤더 traceparent 를 쓴다. 넣은 시점의 문맥을 현재로 두어 원래 trace 를 잇는다
+            traceContext.runWithin(row.traceparent(), () -> futures.add(kafka.send(toRecord(row))));
         }
         for (CompletableFuture<SendResult<String, String>> future : futures) {
             await(future);
@@ -112,7 +121,7 @@ public class SchedulerOutboxRelay {
                 new ProducerRecord<>(row.aggregatetype(), row.aggregateid(), row.payload());
         record.headers().add("id", row.id().toString().getBytes(StandardCharsets.UTF_8));
         record.headers().add("type", row.type().getBytes(StandardCharsets.UTF_8));
-        // 넣을 때의 trace 문맥을 그대로 넘긴다. 받는 쪽 리스너 observation 이 이어받는다 (OutboxTraceContext)
+        // 넣을 때의 trace 문맥을 그대로 넘긴다. 받는 쪽 리스너 span 이 이어받는다 (agent 가 없을 때도 같은 헤더)
         if (row.traceparent() != null) {
             record.headers().add("traceparent", row.traceparent().getBytes(StandardCharsets.UTF_8));
         }
