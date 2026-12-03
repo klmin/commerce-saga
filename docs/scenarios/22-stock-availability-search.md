@@ -37,8 +37,38 @@ k8s(kind): `KAFKA_EXEC="kubectl -n commerce exec -i commerce-dual-role-0 --" KAF
 | 22c 차감 | 0 까지 빼면 몇 초 안에 `inStock=false` |
 | 22d 옛 이벤트 | 토픽에 version 1, `inStock=true` 인 옛 이벤트를 직접 넣어도 품절이 되돌아가지 않는다 |
 
-자동 테스트(PR 13-1·13-2): inventory 는 Testcontainers 로 동시 예약 8건이 마지막 재고를 다 팔아도 품절 이벤트가 정확히 한 번인지, search 는 실제 Elasticsearch 로 재고 먼저·상품 먼저·옛 version·삭제 뒤 재고·`inStockOnly`·옛 외부 버전 문서 이전을 본다.
+자동 테스트(PR #175·#176): inventory 는 Testcontainers 로 동시 예약 8건이 마지막 재고를 다 팔아도 품절 이벤트가 정확히 한 번인지, search 는 실제 Elasticsearch 로 재고 먼저·상품 먼저·옛 version·삭제 뒤 재고·`inStockOnly`·옛 외부 버전 문서 이전을 본다.
 
 ## 결과
 
-CI e2e 결과는 PR(후속 13-2) 머지 뒤 이 절에 붙인다.
+CI e2e scheduler 모드 로그 (PR #176):
+
+```
+== 22a. 처음 상태: 재고 있는 시드는 살 수 있음, 재고 0 인 시드는 품절
+  ok  키보드 inStock=true, 모니터암 inStock=false, 품절 제외 시 모니터암 빠짐
+== 22b. 입고 → 몇 초 안에 살 수 있음
+  ok  1초 안에 inStock false → true
+== 22c. 0 까지 차감 → 품절
+  ok  1초 안에 inStock true → false
+== 22d. 늦게 온 옛 이벤트는 무시
+  ok  옛 이벤트(version 1, inStock=true) 무시, 품절 유지
+시나리오 22 통과
+```
+
+같은 PR 의 e2e Debezium 모드(전환 1초·1초), k8s kind(Strimzi·Debezium, 전환 2초·1초)도 통과했다.
+
+화면(PR #178)은 Playwright 가 본다: 목록에서 재고 있는 시드는 "구매 가능", 재고 0 인 시드는 "품절"이고 주문 버튼이 꺼져 있으며, "품절 제외"를 켜면 빠진다.
+
+### 함께 바뀐 시나리오: 품절 주문 (smoke-saga 2·2b, PR #177)
+
+```
+== 2. 품절 상품 포함 주문 -> 409 (주문 전 재고 확인, ADR 0025), 주문을 만들지 않음
+  ok  품절 주문 응답 = 409
+  ok  insufficientStock = [01900000-0000-7000-8000-000000000005 요청 1, 가용 0]
+  ok  상품 2 available = 100
+== 2b. 마지막 1개를 둘이 동시에 -> 하나 COMPLETED, 하나는 재고 예약 실패로 CANCELLED (Saga 보상)
+  ok  진 쪽 cancelReason = insufficient stock: productId=01900000-0000-7000-8000-000000000005
+  ok  시드 5 available (이긴 쪽이 가져감) = 0
+```
+
+주문 전 확인은 둘 다 통과했고(예약은 그 뒤 Kafka 로 일어남), 재고를 지킨 것은 Saga 재고 예약의 조건부 UPDATE 다.
