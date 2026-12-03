@@ -98,7 +98,7 @@
     {
       "type": "table",
       "title": "이 주문의 오류 span",
-      "description": "주문의 처리 span 아래에서 오류로 끝난 span (예외·5xx)",
+      "description": "주문 처리 span 자신이나 그 아래에서 오류로 끝난 span (예외·5xx). >> 는 아래 span 만 돌려주므로 처리 span 자신의 오류를 따로 더한다",
       "datasource": {
         "type": "tempo",
         "uid": "tempo"
@@ -111,7 +111,7 @@
           },
           "refId": "A",
           "queryType": "traceql",
-          "query": "{ (span.messaging.kafka.message.key = \"$orderId\" || span.order.id = \"$orderId\") } >> { status = error }",
+          "query": "{ (span.messaging.kafka.message.key = \"$orderId\" || span.order.id = \"$orderId\") && status = error } || ({ span.messaging.kafka.message.key = \"$orderId\" || span.order.id = \"$orderId\" } >> { status = error })",
           "limit": 20,
           "tableType": "traces"
         }

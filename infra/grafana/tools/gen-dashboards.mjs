@@ -367,8 +367,8 @@ function orderTrace() {
     '- Saga 단계 기록은 `GET /orders/{id}/saga` (관리자 화면 주문 상세)',
   ].join('\n')), 24, 5);
   b.add(traces('이 주문의 trace', '{ span.messaging.kafka.message.key = "$orderId" || span.order.id = "$orderId" }', { limit: 20 }), 24, 8);
-  b.add(traces('이 주문의 오류 span', '{ (span.messaging.kafka.message.key = "$orderId" || span.order.id = "$orderId") } >> { status = error }',
-    { description: '주문의 처리 span 아래에서 오류로 끝난 span (예외·5xx)', limit: 20 }), 24, 6);
+  b.add(traces('이 주문의 오류 span', '{ (span.messaging.kafka.message.key = "$orderId" || span.order.id = "$orderId") && status = error } || ({ span.messaging.kafka.message.key = "$orderId" || span.order.id = "$orderId" } >> { status = error })',
+    { description: '주문 처리 span 자신이나 그 아래에서 오류로 끝난 span (예외·5xx). >> 는 아래 span 만 돌려주므로 처리 span 자신의 오류를 따로 더한다', limit: 20 }), 24, 6);
   b.add(logs('이 주문의 로그 (모든 서비스)', '{service_name=~".+"} |= "$orderId"'), 24, 14);
 
   return dashboard({
