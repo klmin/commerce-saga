@@ -82,6 +82,7 @@ trace는 "이 주문이 어떻게 지나갔나"를 답하지만, "지금 어딘�
 - lag·DLT는 서비스 메트릭(Kafka 클라이언트 `records-lag`) 대신 kafka-exporter를 쓴다. 서비스가 죽으면 서비스 메트릭도 같이 사라지는데, 그때가 lag를 봐야 할 때라서다. kafka-exporter 1.11은 Kafka Connect 그룹의 할당 정보를 해석하지 못해 오류 로그를 남기지만, 서비스 컨슈머 그룹 lag는 정상으로 나온다
 - ~~경보 전달(Alertmanager → 메일·메신저)은 두지 않았다.~~ → 2026-11-25 에 Alertmanager → Discord 를 붙였다(아래 "경보 전달")
 - Grafana 대시보드 `commerce-saga`(프로비저닝): firing 경보 표, 단계별 진행 중 Saga·가장 오래된 나이, 재전송·포기, 결제 `UNKNOWN`·환불 대기, 그룹별 lag, DLT, outbox·slot 적체
+  - 2026-12-04 자세히 보는 대시보드 셋을 더했다(후속 17, `infra/grafana/tools/gen-dashboards.mjs` 가 만든다): `service-detail`(서비스 하나의 HTTP·Kafka 리스너·HikariCP·JVM·로그·느린 요청·느린 SQL trace), `kafka-saga`(토픽 처리량·그룹·파티션 lag·리스너 처리 시간·outbox·DLT·Saga), `order-trace`(주문 id 하나로 trace·오류 span·로그). 느린 SQL 표는 agent 의 JDBC span 이 있어야 한다(ADR 0029)
 - 시나리오 12가 장애를 넣고 경보가 실제로 firing 되는지 CI에서 확인한다
 
 ### 로그와 수집기: 서비스 → OTLP → Alloy → Tempo·Loki (2026-11-24 추가)

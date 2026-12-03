@@ -66,6 +66,9 @@ jobs:
           diff infra/grafana/provisioning/datasources/datasources.yaml $d/datasources.yaml
           diff infra/grafana/provisioning/dashboards/dashboards.yaml $d/dashboards.yaml
           diff infra/grafana/dashboards/commerce-saga.json $d/commerce-saga.json
+          # 자세히 보는 대시보드는 생성기로 만든다: 생성기를 고치고 다시 만들지 않았으면 실패 (사본도 같이 쓴다)
+          node infra/grafana/tools/gen-dashboards.mjs
+          git diff --exit-code -- infra/grafana/dashboards $d
 
       - uses: actions/setup-java@v6
         with:
