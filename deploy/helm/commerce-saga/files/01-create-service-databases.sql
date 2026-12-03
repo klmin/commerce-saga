@@ -49,9 +49,9 @@ revoke all on database product_db from public;
 
 -- 쿠폰 (후속 16, ADR 0028). 쿠폰 사용 응답 outbox 가 있어 아래에서 replication 권한도 준다
 select 'create role coupon_svc with login password ''coupon_svc'''
-where not exists (select from pg_roles where rolname = 'coupon_svc')gexec
+where not exists (select from pg_roles where rolname = 'coupon_svc')\gexec
 select 'create database coupon_db owner coupon_svc'
-where not exists (select from pg_database where datname = 'coupon_db')gexec
+where not exists (select from pg_database where datname = 'coupon_db')\gexec
 revoke all on database coupon_db from public;
 
 -- Debezium outbox 커넥터(infra/connect)가 서비스 계정으로 자기 DB 의 WAL 을 읽는다 (logical replication).

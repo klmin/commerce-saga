@@ -157,6 +157,24 @@ class CouponIntegrationTest {
     }
 
     @Test
+    void sameUserConcurrently_onLastCoupon_allGetTheSameCoupon_notSoldOut() throws Exception {
+        AdminCouponResult coupon = newCoupon(1);
+        UUID user = UUID.randomUUID();
+        List<Callable<ClaimCouponResult>> tasks = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            tasks.add(() -> claim.claim(user, coupon.id()));
+        }
+
+        List<ClaimCouponResult> results = concurrently(tasks);
+
+        assertThat(results.stream().filter(ClaimCouponResult::created)).hasSize(1);
+        assertThat(results.stream().map(r -> r.coupon().id()).distinct())
+                .as("마지막 한 장을 같은 사람이 동시에 요청해도 소진(409)이 아니라 받은 쿠폰").hasSize(1);
+        assertThat(jdbc.queryForObject("select issued_quantity from coupons where id = ?", Integer.class,
+                coupon.id())).isEqualTo(1);
+    }
+
+    @Test
     void sameCouponOnTwoOrdersConcurrently_onlyOneUses() throws Exception {
         AdminCouponResult coupon = newCoupon(1);
         UUID user = UUID.randomUUID();

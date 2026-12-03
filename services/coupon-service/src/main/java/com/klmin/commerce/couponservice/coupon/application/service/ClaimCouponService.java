@@ -64,6 +64,12 @@ class ClaimCouponService implements ClaimCouponUseCase {
         Coupon coupon = couponPort.findById(couponId).orElseThrow(() -> new CouponNotFoundException(couponId));
         Instant now = clock.instant();
         if (!couponPort.increaseIssued(couponId, now)) {
+            // 같은 사용자의 동시 요청이 마지막 한 장을 받고 커밋했으면 UPDATE 는 그 커밋을 기다린 뒤 수량 조건에서
+            // 실패한다. READ COMMITTED 라 다시 읽으면 그 쿠폰이 보이므로 그것을 돌려준다(이미 받은 쿠폰은 200)
+            Optional<MyCouponResult> claimedMeanwhile = queryPort.findMine(userId, couponId);
+            if (claimedMeanwhile.isPresent()) {
+                return new ClaimCouponResult(false, claimedMeanwhile.get());
+            }
             throw new CouponNotClaimableException(coupon.isInIssuePeriod(now)
                     ? CouponNotClaimableException.Reason.SOLD_OUT
                     : CouponNotClaimableException.Reason.NOT_ISSUABLE);
