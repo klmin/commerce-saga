@@ -190,6 +190,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 19 | [SSO·로그아웃(이 기기만)·로그인 기기(다른 기기 로그아웃 → 그 기기 refresh 거절·로그인 화면)·클라이언트 시크릿 교체](docs/scenarios/19-sso-logout-devices.md) | CI `browser-e2e`·`compose`·`k8s`, 통합 테스트 |
 | 20 | [주문 취소: 완료된 주문은 결제 환불 → 포인트 환불 → 재고 반환, 결제 중 취소는 승인 응답을 기다렸다 보상, 남의 주문 404](docs/scenarios/20-order-cancel.md) | CI `e2e`(두 relay 모드), 단위·통합 테스트 |
 | 21 | [부분 취소·반품: 완료된 주문의 줄 단위 취소가 결제 부분 환불 → 포인트 부분 환불 → 재고 줄 반환으로, 현금 먼저, 늦은 앞 취소 건 응답 무시, 마지막 줄까지 취소하면 주문 취소, 완료 후 7일 기한](docs/scenarios/21-partial-cancel.md) | 단위·통합 테스트, CI `browser-e2e` |
+| 22 | [품절 검색 읽기 모델: 재고 전환(0 ↔ 1 이상)이 inventory.events 로 몇 초 안에 검색 `inStock` 에 반영, `inStockOnly` 로 품절 제외, 옛 이벤트 무시](docs/scenarios/22-stock-availability-search.md) | CI `e2e`·`k8s` |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 

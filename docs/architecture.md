@@ -32,6 +32,7 @@ flowchart TB
     order <-->|"outbox → *.command / *.reply"| kafka
     product -. "products 테이블 CDC" .-> kafka
     kafka -. "product.cdc.products" .-> search
+    kafka -. "inventory.events" .-> search
     auth -- "auth.events" --> kafka
     inventory -- "inventory.events (품절 전환)" --> kafka
 
@@ -65,7 +66,7 @@ flowchart TB
 | payment-service | 8084 | 가짜 PG 결제·취소, 서킷 브레이커, 결과 모름 보정, 장애 주입 | `payment_db` | `payment.command` | `payment.reply` |
 | notification-service | 8085 | 주문 결과 알림 (순수 소비자) | `notification_db` | `order.events` | - |
 | product-service | 8087 | 상품·가격·카테고리·대표 이미지, 관리 이력, 공개 조회 API | `product_db`, RustFS(이미지) | HTTP | (테이블 CDC 만) |
-| search-service | 8089 | 상품 검색 읽기 모델 | Elasticsearch | `product.cdc.products` | - |
+| search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events` | - |
 
 - Postgres 는 로컬에서 하나지만 서비스마다 DB 와 계정이 따로다. 다른 서비스 DB 에 접근하지 않는다
 - 서비스끼리 모듈을 공유하지 않는다. 공유는 `libs/messaging-contract`(메시지 스키마)와 `libs/outbox`(인프라)뿐
