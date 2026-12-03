@@ -24,8 +24,9 @@ import java.util.List;
  * {@link BatchListenerFailedException} 으로 위치를 알려 지금 오류 처리(KafkaErrorHandlingConfig)가 맡는다: 앞 레코드는 커밋,
  * 일시 오류는 그 레코드부터 다시, 영구 오류는 그 레코드만 DLT. 다시 온 앞 레코드는 processed_message 로 걸러진다.
  * <p>
- * 배치 리스너에는 Spring Kafka 의 레코드 observation 이 걸리지 않아, 커맨드마다 observation 을 직접 열어 Kafka 헤더
- * traceparent 를 잇는다(주문 하나 = trace 하나, ADR 0013)
+ * 배치 리스너에서 Spring Kafka 는 묶음 전체를 첫 레코드의 trace 로 감싼다. 그래서 컨테이너 observation 은 끄고
+ * ({@link BatchObservationOffPostProcessor}), 커맨드마다 observation 을 직접 열어 그 레코드의 Kafka 헤더 traceparent 를
+ * 잇는다(주문 하나 = trace 하나, ADR 0013)
  */
 @Component
 class InventoryCommandBatchListener {
@@ -50,7 +51,8 @@ class InventoryCommandBatchListener {
     }
 
     @KafkaListener(topics = Topics.INVENTORY_COMMAND, batch = "true",
-            properties = "max.poll.records=${inventory.command.batch-size:100}")
+            properties = "max.poll.records=${inventory.command.batch-size:100}",
+            containerPostProcessor = BatchObservationOffPostProcessor.NAME)
     void onMessages(List<ConsumerRecord<String, String>> records) {
         if (records.size() > 1) {
             try {
