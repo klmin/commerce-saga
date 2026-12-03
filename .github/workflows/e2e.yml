@@ -66,9 +66,10 @@ jobs:
           for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service gateway; do
             nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
           done
+          # 서비스 9개가 agent 를 붙여 한꺼번에 뜨면 2분을 넘긴다(ADR 0029) → 서비스마다 최대 5분
           for port in 8086 8087 8089 8090 8081 8082 8083 8084 8000; do
             url=http://localhost:$port/actuator/health
-            for i in $(seq 1 60); do
+            for i in $(seq 1 150); do
               curl -sf "$url" | grep -q UP && break
               sleep 2
             done
@@ -151,7 +152,7 @@ jobs:
             nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar >> logs/$svc.log 2>&1 &
           done
           for port in 8081 8082 8083 8084; do
-            for i in $(seq 1 60); do
+            for i in $(seq 1 150); do
               curl -sf http://localhost:$port/actuator/health | grep -q UP && break
               sleep 2
             done
