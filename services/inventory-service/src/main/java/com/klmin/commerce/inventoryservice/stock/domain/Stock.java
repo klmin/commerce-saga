@@ -5,11 +5,15 @@ import com.klmin.commerce.inventoryservice.common.error.InvariantViolationExcept
 
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 상품별 재고 애그리거트.
  * available: 주문 가능한 수량, reserved: 주문에 잡혀 있는 수량.
  * 주문이 완료되면 reserved 에서 빠지고(판매 확정), 보상이면 available 로 돌아간다.
+ * <p>
+ * "살 수 있음(available > 0) ↔ 품절"이 바뀌면 {@link #availabilityChange()} 로 알린다 (ADR 0025). 한 번 불러온 뒤의 변경을
+ * 불러올 때 상태와 비교하므로, 한 트랜잭션 안에서 0 이 됐다가 다시 올라가면 전환이 아니다.
  */
 public final class Stock {
 
@@ -20,19 +24,54 @@ public final class Stock {
     private long available;
     private long reserved;
     private Instant updatedAt;
+    private final boolean initiallyInStock;
+    private final long initialAvailabilityVersion;
 
-    private Stock(ProductId productId, long available, long reserved, Instant updatedAt) {
+    private Stock(ProductId productId, long available, long reserved, long availabilityVersion, Instant updatedAt) {
         if (available < 0 || reserved < 0) {
             throw new IllegalArgumentException("stock quantity must not be negative");
+        }
+        if (availabilityVersion < 0) {
+            throw new IllegalArgumentException("availability version must not be negative");
         }
         this.productId = Objects.requireNonNull(productId, "productId");
         this.available = available;
         this.reserved = reserved;
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
+        this.initiallyInStock = available > 0;
+        this.initialAvailabilityVersion = availabilityVersion;
     }
 
+    public static Stock restore(ProductId productId, long available, long reserved, long availabilityVersion,
+                                Instant updatedAt) {
+        return new Stock(productId, available, reserved, availabilityVersion, updatedAt);
+    }
+
+    /** 전환이 한 번도 없었던 재고 (availability version 0) */
     public static Stock restore(ProductId productId, long available, long reserved, Instant updatedAt) {
-        return new Stock(productId, available, reserved, updatedAt);
+        return new Stock(productId, available, reserved, 0, updatedAt);
+    }
+
+    /** 재고 행이 없는 상품: 팔 수 있는 재고 0 (inventory 는 상품이 있는지 확인하지 않는다, ADR 0019·0025) */
+    public static Stock none(ProductId productId, Instant now) {
+        return new Stock(productId, 0, 0, 0, now);
+    }
+
+    public boolean inStock() {
+        return available > 0;
+    }
+
+    /** 불러온 뒤 "살 수 있음 ↔ 품절"이 바뀌었으면 그 전환. 저장할 version 은 {@link #availabilityVersion()} */
+    public Optional<AvailabilityChange> availabilityChange() {
+        if (inStock() == initiallyInStock) {
+            return Optional.empty();
+        }
+        return Optional.of(new AvailabilityChange(productId, inStock(), availabilityVersion()));
+    }
+
+    /** 저장할 availability version. 전환이 있었으면 불러올 때 값 + 1 */
+    public long availabilityVersion() {
+        return inStock() == initiallyInStock ? initialAvailabilityVersion : initialAvailabilityVersion + 1;
     }
 
     public boolean canReserve(Quantity quantity) {

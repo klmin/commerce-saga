@@ -27,7 +27,7 @@ jobs:
           docker compose -f infra/docker-compose.yml run --rm --no-deps kafka-init
           topics=$(docker compose -f infra/docker-compose.yml exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list)
           echo "$topics"
-          for t in inventory.command inventory.reply point.command point.reply payment.command payment.reply order.events auth.events inventory.command.DLT inventory.reply.DLT point.command.DLT point.reply.DLT payment.command.DLT payment.reply.DLT order.events.DLT auth.events.DLT; do echo "$topics" | grep -qx "$t"; done
+          for t in inventory.command inventory.reply inventory.events point.command point.reply payment.command payment.reply order.events auth.events inventory.command.DLT inventory.reply.DLT inventory.events.DLT point.command.DLT point.reply.DLT payment.command.DLT payment.reply.DLT order.events.DLT auth.events.DLT; do echo "$topics" | grep -qx "$t"; done
 
       # connect 이미지(apache/kafka + Debezium 플러그인)가 뜨고 Postgres 커넥터를 로드했는지
       - name: Kafka Connect·Debezium 플러그인 확인

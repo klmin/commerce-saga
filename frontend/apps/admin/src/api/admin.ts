@@ -1,4 +1,4 @@
-import { api, ApiError } from "@commerce/bff/api";
+import { api } from "@commerce/bff/api";
 import { shortId } from "@commerce/bff/short-id";
 import { z } from "zod";
 
@@ -220,16 +220,9 @@ const adjustmentPage = z.object({ items: z.array(adjustment), hasNext: z.boolean
 /** 한 화면에 보여 줄 재고 조정 이력 수 (최근부터) */
 export const STOCK_HISTORY_SIZE = 20;
 
-/** 지금 재고. 재고 행이 없으면(아직 입고하지 않은 새 상품) null */
-export async function getStock(productId: ProductId): Promise<Stock | null> {
-  try {
-    return stock.parse(await api<unknown>(`/api/stocks/${idPath(productId)}`));
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 404) {
-      return null;
-    }
-    throw e;
-  }
+/** 지금 재고. 재고 행이 없는 새 상품도 가용 0 으로 온다 (ADR 0025) */
+export async function getStock(productId: ProductId): Promise<Stock> {
+  return stock.parse(await api<unknown>(`/api/stocks/${idPath(productId)}`));
 }
 
 /**

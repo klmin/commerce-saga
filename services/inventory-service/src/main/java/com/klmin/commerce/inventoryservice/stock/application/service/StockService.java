@@ -3,7 +3,6 @@ package com.klmin.commerce.inventoryservice.stock.application.service;
 import com.klmin.commerce.inventoryservice.common.error.DomainValidationException;
 import com.klmin.commerce.inventoryservice.common.error.InvariantViolationException;
 import com.klmin.commerce.inventoryservice.stock.application.StockLinesReturnRejectedException;
-import com.klmin.commerce.inventoryservice.stock.application.StockNotFoundException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesCommand;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.StockReservationRaceException;
@@ -14,6 +13,7 @@ import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStoc
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.ProcessedMessagePort;
+import com.klmin.commerce.inventoryservice.stock.application.port.out.PublishStockEventPort;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.SendStockReplyPort;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.StockPort;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.StockReservationPort;
@@ -54,14 +54,16 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
     private final StockReservationPort reservationPort;
     private final SendStockReplyPort replyPort;
     private final ProcessedMessagePort processedMessagePort;
+    private final PublishStockEventPort eventPort;
     private final Clock clock;
 
     StockService(StockPort stockPort, StockReservationPort reservationPort, SendStockReplyPort replyPort,
-                 ProcessedMessagePort processedMessagePort, Clock clock) {
+                 ProcessedMessagePort processedMessagePort, PublishStockEventPort eventPort, Clock clock) {
         this.stockPort = stockPort;
         this.reservationPort = reservationPort;
         this.replyPort = replyPort;
         this.processedMessagePort = processedMessagePort;
+        this.eventPort = eventPort;
         this.clock = clock;
     }
 
@@ -113,11 +115,14 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
         StockReservation reservation = StockReservation.reserved(command.orderId(), lines, now);
         reservationPort.insert(reservation);
         reply(reservation);
-        if (!stockPort.reserve(lines, now)) {
+        StockPort.ReserveResult result = stockPort.reserve(lines, now);
+        if (!result.reserved()) {
             // 확인과 차감 사이에 다른 예약이 재고를 가져갔다. 전부 롤백하고 다시 받아 확인 단계에서 거절한다
             log.info("확인 뒤 재고가 바닥나 예약을 다시 처리한다 (orderId={})", command.orderId());
             throw new StockReservationRaceException(command.orderId());
         }
+        // 이 예약으로 품절이 된 상품을 알린다 (재고 변경과 같은 트랜잭션, ADR 0025)
+        result.soldOut().forEach(change -> eventPort.availabilityChanged(change, now));
     }
 
     // 재고 되돌림 + 예약 기록 변경 + 응답(outbox) = 한 트랜잭션
@@ -266,12 +271,18 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
             change.accept(stock, line.quantity());
         }
         stockPort.update(stocks.values());
+        // 해제·반환으로 0 에서 올라간 상품을 알린다 (재고 변경과 같은 트랜잭션, ADR 0025). 확정은 가용을 바꾸지 않는다
+        Instant now = clock.instant();
+        stocks.values().forEach(stock -> stock.availabilityChange()
+                .ifPresent(transition -> eventPort.availabilityChanged(transition, now)));
     }
 
+    // 재고 행이 없으면 팔 수 있는 재고 0 (ADR 0025). inventory 는 상품이 있는지 확인하지 않는다(ADR 0019)
     @Override
     @Transactional(readOnly = true)
     public Stock getStock(UUID productId) {
-        return stockPort.findById(ProductId.of(productId)).orElseThrow(() -> new StockNotFoundException(productId));
+        ProductId id = ProductId.of(productId);
+        return stockPort.findById(id).orElseGet(() -> Stock.none(id, clock.instant()));
     }
 
     private void reject(ReserveStockCommand command, List<ReservationLine> lines, String reason, Instant now) {

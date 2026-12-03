@@ -1,12 +1,14 @@
 package com.klmin.commerce.inventoryservice.stock.adapter.out.persistence;
 
 import com.klmin.commerce.inventoryservice.stock.application.port.out.StockPort;
+import com.klmin.commerce.inventoryservice.stock.domain.AvailabilityChange;
 import com.klmin.commerce.inventoryservice.stock.domain.ProductId;
 import com.klmin.commerce.inventoryservice.stock.domain.ReservationLine;
 import com.klmin.commerce.inventoryservice.stock.domain.Stock;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -38,16 +40,25 @@ class StockPersistenceAdapter implements StockPort {
 
     // findAllForUpdate 와 같은 productId 순서로 잠가 예약·해제·확정이 서로 교착하지 않게 한다
     @Override
-    public boolean reserve(List<ReservationLine> lines, Instant now) {
+    public ReserveResult reserve(List<ReservationLine> lines, Instant now) {
         List<ReservationLine> ordered = lines.stream()
                 .sorted(Comparator.comparing((ReservationLine l) -> l.productId().value(), StockPersistenceAdapter::compareAsPostgres))
                 .toList();
+        // 앞서 persist 한 예약 기록을 행 락보다 먼저 내보낸다 (락 보유 시간을 줄이려고, ADR 0023)
+        repository.flush();
+        List<AvailabilityChange> soldOut = new ArrayList<>();
         for (ReservationLine line : ordered) {
-            if (repository.reserveIfAvailable(line.productId().value(), line.quantity().value(), now) == 0) {
-                return false;
+            List<Object[]> rows = repository.reserveIfAvailable(line.productId().value(), line.quantity().value(), now);
+            if (rows.isEmpty()) {
+                return ReserveResult.failed();
+            }
+            long available = ((Number) rows.getFirst()[0]).longValue();
+            long version = ((Number) rows.getFirst()[1]).longValue();
+            if (available == 0) {
+                soldOut.add(new AvailabilityChange(line.productId(), false, version));
             }
         }
-        return true;
+        return new ReserveResult(true, List.copyOf(soldOut));
     }
 
     @Override
@@ -64,8 +75,14 @@ class StockPersistenceAdapter implements StockPort {
         for (Stock stock : stocks) {
             StockJpaEntity entity = repository.findById(stock.productId().value())
                     .orElseThrow(() -> new IllegalStateException("stock not found: " + stock.productId()));
-            entity.change(stock.available(), stock.reserved(), stock.updatedAt());
+            entity.change(stock.available(), stock.reserved(), stock.availabilityVersion(), stock.updatedAt());
         }
+    }
+
+    @Override
+    public List<ProductId> markInitiallyAnnounced(int limit) {
+        repository.flush();
+        return repository.markInitiallyAnnounced(limit).stream().map(ProductId::of).toList();
     }
 
     @Override
@@ -80,6 +97,7 @@ class StockPersistenceAdapter implements StockPort {
     }
 
     private static Stock toDomain(StockJpaEntity e) {
-        return Stock.restore(ProductId.of(e.getProductId()), e.getAvailable(), e.getReserved(), e.getUpdatedAt());
+        return Stock.restore(ProductId.of(e.getProductId()), e.getAvailable(), e.getReserved(),
+                e.getAvailabilityVersion(), e.getUpdatedAt());
     }
 }

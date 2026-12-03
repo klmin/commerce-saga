@@ -25,13 +25,22 @@ class StockJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    // "살 수 있음 ↔ 품절" 전환마다 1씩 오른다 (V10, ADR 0025)
+    @Column(name = "availability_version", nullable = false)
+    private long availabilityVersion;
+
     protected StockJpaEntity() {
     }
 
-    void change(long available, long reserved, Instant updatedAt) {
+    void change(long available, long reserved, long availabilityVersion, Instant updatedAt) {
         this.available = available;
         this.reserved = reserved;
+        this.availabilityVersion = availabilityVersion;
         this.updatedAt = updatedAt;
+    }
+
+    long getAvailabilityVersion() {
+        return availabilityVersion;
     }
 
     UUID getProductId() {

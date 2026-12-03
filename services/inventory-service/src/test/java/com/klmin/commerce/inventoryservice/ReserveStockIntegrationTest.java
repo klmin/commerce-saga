@@ -363,7 +363,9 @@ class ReserveStockIntegrationTest {
     @Test
     void lastUnitRace_loserRollsBackEverything_andRetryIsRejected() throws Exception {
         UUID productId = UUID.randomUUID();
-        jdbc.update("insert into stocks (product_id, available, reserved, updated_at) values (?, 1, 0, now())", productId);
+        // availability_version 1: 처음 알림 스케줄러가 이 행을 잠그지 않게 (ADR 0025)
+        jdbc.update("insert into stocks (product_id, available, reserved, updated_at, availability_version) "
+                + "values (?, 1, 0, now(), 1)", productId);
         UUID winner = UUID.randomUUID();
         UUID loser = UUID.randomUUID();
         UUID loserMessageId = UUID.randomUUID();

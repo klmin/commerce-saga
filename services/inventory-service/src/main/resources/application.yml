@@ -54,6 +54,15 @@ idempotency:
     batch-size: 1000
     max-batches-per-run: 100
 
+# 재고 "살 수 있음" 처음 알림 (ADR 0025). 한 번도 알리지 않았는데 가용이 있는 행(V10 이전 행·시드)을 version 1 로 알린다.
+# 알릴 행이 없으면 빈 UPDATE 한 번이다. Debezium slot 이 아직 없으면 롤백하고 다음 주기에 다시 한다
+stock:
+  availability:
+    announce:
+      enabled: ${STOCK_AVAILABILITY_ANNOUNCE_ENABLED:true}
+      interval: ${STOCK_AVAILABILITY_ANNOUNCE_INTERVAL:10s}
+      batch-size: 500
+
 management:
   endpoints:
     web:

@@ -34,7 +34,7 @@ docs/scenarios/            시나리오별 재현 방법·결과
 | 서비스 | 역할 |
 |---|---|
 | order-service | 주문 애그리거트 + 주문 Saga 오케스트레이터 (Saga 상태를 DB에 저장) |
-| inventory-service | 재고 예약 / 해제, 관리자 입고·차감(ADR 0019) |
+| inventory-service | 재고 예약 / 해제, 관리자 입고·차감(ADR 0019), "살 수 있음 ↔ 품절" 전환을 `inventory.events` 로(ADR 0025) |
 | point-service | 포인트 차감 / 환불 |
 | payment-service | 가짜 PG (지연·실패·타임아웃 주입) |
 | notification-service | `order.events` 순수 소비자 (코레오그래피) |
@@ -65,7 +65,7 @@ docker compose -f infra/docker-compose.yml up -d
   - 응답: `<응답 서비스>.reply` — 오케스트레이터만 구독
   - 이벤트(과거형 사실, 수신자 0~N): `<발행 서비스>.events` — 발행 서비스 소유
   - 테이블 CDC(읽기 모델 복제용, 비즈니스 코드가 발행하지 않음): `<소유 서비스>.cdc.<테이블>` — 테이블 소유 서비스의 계약, 열은 추가만 (ADR 0010)
-- Kafka 메시지 키는 `orderId` (주문 단위 순서 보장). 주문과 상관없는 `auth.events` 는 `userId`, `product.cdc.products` 는 상품 id
+- Kafka 메시지 키는 `orderId` (주문 단위 순서 보장). 주문과 상관없는 `auth.events` 는 `userId`, `product.cdc.products`·`inventory.events` 는 상품 id
 - 메시지에 JWT·비밀값을 싣지 않는다. 식별자(`userId`, `orderId`)만
 
 ## Saga / Outbox / 멱등성

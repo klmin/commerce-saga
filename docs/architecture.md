@@ -33,6 +33,7 @@ flowchart TB
     product -. "products 테이블 CDC" .-> kafka
     kafka -. "product.cdc.products" .-> search
     auth -- "auth.events" --> kafka
+    inventory -- "inventory.events (품절 전환)" --> kafka
 
     subgraph async [메시지로만 움직이는 서비스]
         inventory[inventory-service\n재고 예약 · 반환]
@@ -59,7 +60,7 @@ flowchart TB
 | gateway | 8000 | BFF: 화면 로그인(세션에 토큰), `/api/<자원>/**` → 서비스(토큰 릴레이), JWT 1차 검증·역할·사용자별 rate limit | Redis(세션·rate limit) | 브라우저 HTTP | - |
 | auth-service | 8086 | Spring Authorization Server(OIDC): 로그인·가입·SSO 세션·JWT(RS256) 발급·JWKS·로그인 기기 | `auth_db`, Redis(SSO 세션) | 브라우저 폼, Gateway 토큰 요청 | `auth.events` |
 | order-service | 8081 | 주문 애그리거트, 주문 Saga 오케스트레이터(상태를 DB 에 저장), 장바구니, 주문 취소 | `order_db` | HTTP, `*.reply` | `inventory/point/payment.command`, `order.events` |
-| inventory-service | 8082 | 재고 예약·해제·반환, 판매 확정, 관리자 입고·차감 | `inventory_db` | `inventory.command`, `order.events` | `inventory.reply` |
+| inventory-service | 8082 | 재고 예약·해제·반환, 판매 확정, 관리자 입고·차감 | `inventory_db` | `inventory.command`, `order.events` | `inventory.reply`, `inventory.events`(살 수 있음 ↔ 품절 전환, ADR 0025) |
 | point-service | 8083 | 포인트 계정·차감·환불 | `point_db` | `point.command`, `auth.events` | `point.reply` |
 | payment-service | 8084 | 가짜 PG 결제·취소, 서킷 브레이커, 결과 모름 보정, 장애 주입 | `payment_db` | `payment.command` | `payment.reply` |
 | notification-service | 8085 | 주문 결과 알림 (순수 소비자) | `notification_db` | `order.events` | - |
@@ -76,11 +77,11 @@ flowchart TB
 |---|---|---|---|
 | 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock`·`ReturnStockLines` / `point.command`: `UsePoint`·`RefundPoint`·`RefundPointPartially` / `payment.command`: `Pay`·`CancelPayment`·`RefundPaymentPartially` |
 | 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`·`StockLinesReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`·`PointPartiallyRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled`·`PaymentPartiallyRefunded` |
-| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` |
+| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` / `inventory.events`: `StockAvailabilityChanged` |
 | 테이블 CDC (읽기 모델 복제) | `<소유 서비스>.cdc.<테이블>` | 0~N | `product.cdc.products` (Debezium, 비즈니스 코드가 내지 않음) |
 | 처리 불가 | `<토픽>.DLT` | 운영 도구 | `scripts/dlt.sh` 로 조회·재처리 |
 
-- 메시지 키 = `orderId` (주문 단위 순서). `auth.events` 는 `userId`, `product.cdc.products` 는 상품 id ([ADR 0005](adr/0005-message-key-and-topic-rules.md))
+- 메시지 키 = `orderId` (주문 단위 순서). `auth.events` 는 `userId`, `product.cdc.products`·`inventory.events` 는 상품 id ([ADR 0005](adr/0005-message-key-and-topic-rules.md))
 - 헤더: `id`(= 보낸 쪽 outbox id, 멱등 키), `type`(메시지 종류), `traceparent`(trace 문맥)
 - 스키마는 필드 추가만. 삭제·이름·타입·의미 변경은 새 타입으로
 - 동기 HTTP 는 두 경우뿐
