@@ -12,8 +12,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-kafka")
-    // product-service 가격 조회 (ADR 0016). RestClient.Builder 로 trace 문맥이 이어진다
+    // product-service 가격 조회 (ADR 0016). HTTP Interface + Boot 가 구성한 RestClient 라 trace 문맥이 이어진다
     implementation("org.springframework.boot:spring-boot-starter-restclient")
+    // 동기 호출 서킷 브레이커 (ADR 0016 보완). payment 와 같은 버전
+    implementation("io.github.resilience4j:resilience4j-circuitbreaker:2.3.0")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 
