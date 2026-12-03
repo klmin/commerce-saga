@@ -16,6 +16,7 @@ import { ListSkeleton } from "@commerce/ui/skeletons";
 import { ToneBadge } from "@/components/tone-badge";
 import { uuidCursor } from "@/lib/history/cursor";
 import {
+  notificationLink,
   notificationTypeLabel,
   paymentStatusLabel,
   pointEntryView,
@@ -221,8 +222,9 @@ export function NotificationsPage() {
               <ul className="flex flex-col divide-y">
                 {items.map((n) => (
                   <li key={n.id}>
+                    {/* 주문 알림은 주문 상세, 재입고 알림(ADR 0026, 주문 없음)은 상품 상세로 */}
                     <Link
-                      to={`/orders/${n.orderId}`}
+                      to={notificationLink(n) ?? "/notifications"}
                       className="flex items-center gap-4 py-3 hover:bg-muted/50"
                     >
                       <div className="flex flex-1 flex-col">

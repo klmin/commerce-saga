@@ -63,7 +63,20 @@ export function paymentStatusLabel(status: string): { label: string; tone: Tone 
 const NOTIFICATION_TYPE: Record<string, { label: string; tone: Tone }> = {
   OrderCompleted: { label: "주문 완료", tone: "success" },
   OrderCancelled: { label: "주문 취소", tone: "danger" },
+  OrderPartiallyCancelled: { label: "부분 취소", tone: "muted" },
+  RestockAvailable: { label: "재입고", tone: "success" },
 };
+
+/** 알림을 누르면 갈 곳: 주문 알림은 주문 상세, 재입고 알림은 상품 상세. 둘 다 없으면 없음 */
+export function notificationLink(n: { orderId?: string; productId?: string }): string | undefined {
+  if (n.orderId) {
+    return `/orders/${encodeURIComponent(n.orderId)}`;
+  }
+  if (n.productId) {
+    return `/products/${encodeURIComponent(n.productId)}`;
+  }
+  return undefined;
+}
 
 export function notificationTypeLabel(type: string): { label: string; tone: Tone } {
   return NOTIFICATION_TYPE[type] ?? { label: type, tone: "muted" };

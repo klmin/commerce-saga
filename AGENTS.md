@@ -37,7 +37,7 @@ docs/scenarios/            시나리오별 재현 방법·결과
 | inventory-service | 재고 예약 / 해제, 관리자 입고·차감(ADR 0019), "살 수 있음 ↔ 품절" 전환을 `inventory.events` 로(ADR 0025) |
 | point-service | 포인트 차감 / 환불 |
 | payment-service | 가짜 PG (지연·실패·타임아웃 주입) |
-| notification-service | `order.events` 순수 소비자 (코레오그래피) |
+| notification-service | `order.events`·`inventory.events` 소비자 (코레오그래피). 주문 알림, 재입고 알림 신청·알림(ADR 0026, `restock` 패키지만 헥사고날) |
 | product-service | 상품·가격의 주인, 가격 변경 이력. 공개 조회 API(order 가 주문 때 동기 조회, ADR 0016). 메시지를 발행하지 않음(products 테이블은 Debezium 이 검색용으로 복제, ADR 0010) |
 | search-service | 상품 검색. `product.cdc.products`(테이블 CDC)를 소비해 Elasticsearch 에 색인(외부 버전 = 원본 LSN), 공개 검색 API. ES 가 자기 저장소(DB 없음) (ADR 0010) |
 | auth-service | 회원가입, Spring Authorization Server(OIDC): 로그인·SSO 세션(Redis)·토큰(JWT RS256) 발급·JWKS·로그인 기기(SSO 세션 단위). 메시지는 `auth.events` 만 (ADR 0017, 0008) |
