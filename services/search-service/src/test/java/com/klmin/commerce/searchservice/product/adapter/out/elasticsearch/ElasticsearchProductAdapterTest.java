@@ -164,4 +164,137 @@ class ElasticsearchProductAdapterTest {
         assertThatThrownBy(() -> down.search(new SearchCriteria(null, null, null, true, null, 0, 20)))
                 .isInstanceOf(SearchStoreUnavailableException.class);
     }
+
+    // ---- 재고 필드 (ADR 0025): 상품 CDC(LSN)와 재고 이벤트(version)가 같은 문서를 쓰되 각자 자기 버전만 비교한다 ----
+
+    private SearchPage searchIn(ElasticsearchProductAdapter target, String keyword, boolean inStockOnly) {
+        return target.search(new SearchCriteria(keyword, null, null, false, null, 0, 20, null, inStockOnly));
+    }
+
+    // 재고가 상품보다 먼저 오면 재고 전용 문서가 생기지만 검색에는 안 나온다. 상품이 오면 재고를 지닌 채 나온다
+    @Test
+    void stockBeforeProduct_isHiddenUntilProductArrives_thenKeepsStock() {
+        ElasticsearchProductAdapter stock = adapter("http://" + ES.getHttpHostAddress(), "stock-order");
+        assertThat(stock.saveAvailability(id(21), true, 1)).isTrue();
+        refresh("stock-order");
+        assertThat(searchIn(stock, null, false).items()).isEmpty();
+
+        assertThat(stock.save(product(21, "재고 먼저", "", 1_000, true, "2026-12-03T00:00:00Z"), 500)).isTrue();
+        refresh("stock-order");
+        SearchPage page = searchIn(stock, "재고 먼저", false);
+        assertThat(page.items()).extracting(SearchableProduct::id).containsExactly(id(21));
+        assertThat(page.inStock(id(21))).isTrue();
+
+        // 상품이 바뀌어도 재고 필드는 그대로, 재고가 바뀌어도 상품 필드는 그대로
+        assertThat(stock.save(product(21, "재고 먼저", "", 2_000, true, "2026-12-03T00:00:01Z"), 501)).isTrue();
+        assertThat(stock.saveAvailability(id(21), false, 2)).isTrue();
+        refresh("stock-order");
+        page = searchIn(stock, "재고 먼저", false);
+        assertThat(page.items()).singleElement().satisfies(p -> assertThat(p.price()).isEqualTo(2_000));
+        assertThat(page.inStock(id(21))).isFalse();
+    }
+
+    // 같은·옛 재고 version 은 건너뛴다(재전달·순서 뒤바뀜·처음 알림 다시 보내기). 상품 LSN 과는 따로 비교한다
+    @Test
+    void stockVersion_ignoresSameAndOlder_independentOfProductVersion() {
+        ElasticsearchProductAdapter stock = adapter("http://" + ES.getHttpHostAddress(), "stock-versions");
+        assertThat(stock.save(product(22, "재고 버전", "", 1_000, true, "2026-12-03T00:00:00Z"), 9_000)).isTrue();
+        assertThat(stock.saveAvailability(id(22), false, 3)).isTrue();
+        assertThat(stock.saveAvailability(id(22), false, 3)).isFalse();
+        assertThat(stock.saveAvailability(id(22), true, 2)).isFalse();
+        // 재고 version(작은 수)이 상품 LSN 보다 작아도 반영된다
+        assertThat(stock.saveAvailability(id(22), true, 4)).isTrue();
+        // 상품의 옛 LSN 은 재고 쓰기와 상관없이 막힌다
+        assertThat(stock.save(product(22, "재고 버전", "", 5, true, "2026-12-03T00:00:00Z"), 8_999)).isFalse();
+        refresh("stock-versions");
+
+        SearchPage page = searchIn(stock, "재고 버전", false);
+        assertThat(page.items()).singleElement().satisfies(p -> assertThat(p.price()).isEqualTo(1_000));
+        assertThat(page.inStock(id(22))).isTrue();
+    }
+
+    // 재고 정보가 없으면 품절이다. 품절 제외는 재고가 있는 상품만, 정렬은 그대로
+    @Test
+    void inStockOnly_excludesSoldOutAndUnknown() {
+        ElasticsearchProductAdapter stock = adapter("http://" + ES.getHttpHostAddress(), "stock-filter");
+        stock.save(product(23, "필터 재고있음", "", 3_000, true, "2026-12-03T00:00:00Z"), 1);
+        stock.save(product(24, "필터 품절", "", 2_000, true, "2026-12-03T00:00:00Z"), 1);
+        stock.save(product(25, "필터 모름", "", 1_000, true, "2026-12-03T00:00:00Z"), 1);
+        stock.saveAvailability(id(23), true, 1);
+        stock.saveAvailability(id(24), false, 1);
+        refresh("stock-filter");
+
+        SearchPage all = stock.search(new SearchCriteria("필터", null, null, false, SearchSort.PRICE_ASC, 0, 20,
+                null, false));
+        assertThat(all.items()).extracting(SearchableProduct::id).containsExactly(id(25), id(24), id(23));
+        assertThat(all.inStockIds()).containsExactly(id(23));
+        assertThat(searchIn(stock, "필터", true).items()).extracting(SearchableProduct::id).containsExactly(id(23));
+    }
+
+    // 삭제 표시는 뒤에 온 재고 이벤트가 지우지 않는다. 삭제 전의 옛 상품 행도 되살리지 못한다
+    @Test
+    void deletedProduct_staysHidden_afterStockEvent() {
+        ElasticsearchProductAdapter stock = adapter("http://" + ES.getHttpHostAddress(), "stock-deleted");
+        stock.save(product(26, "삭제 재고", "", 1_000, true, "2026-12-03T00:00:00Z"), 10);
+        assertThat(stock.delete(id(26), 11L)).isTrue();
+        assertThat(stock.saveAvailability(id(26), true, 1)).isTrue();
+        assertThat(stock.save(product(26, "삭제 재고", "", 1_000, true, "2026-12-03T00:00:00Z"), 10)).isFalse();
+        refresh("stock-deleted");
+
+        assertThat(searchIn(stock, "삭제", false).items()).isEmpty();
+    }
+
+    /**
+     * 이 ADR 전에 외부 버전(LSN)으로 쓴 문서(product_version 없음)도 재색인 없이 그대로 검색되고, 어느 쪽 쓰기가 먼저 와도
+     * ES _version(= LSN)을 상품 버전으로 옮겨 적고 비교한다. 옛 삭제 표시(가장 큰 버전)도 그대로 막는다
+     */
+    @Test
+    void legacyExternalVersionDocs_keepOrderingAfterMigration() {
+        RestClient es = RestClient.create("http://" + ES.getHttpHostAddress());
+        es.put().uri("/legacy13-v1").contentType(org.springframework.http.MediaType.APPLICATION_JSON).body("""
+                {"aliases": {"legacy13": {}}, "mappings": {"dynamic": "strict", "properties": {
+                  "id": {"type": "keyword"}, "name": {"type": "text"}, "description": {"type": "text"},
+                  "price": {"type": "long"}, "onSale": {"type": "boolean"}, "updatedAt": {"type": "date"},
+                  "category": {"type": "keyword"}, "imageKey": {"type": "keyword", "index": false},
+                  "deleted": {"type": "boolean"}}}}
+                """).retrieve().toBodilessEntity();
+        legacyPut(es, 31, "{\"id\":\"" + id(31) + "\",\"name\":\"옛 재고먼저\",\"description\":\"\",\"price\":1000,"
+                + "\"onSale\":true,\"updatedAt\":\"2026-11-25T00:00:00Z\"}", 100);
+        legacyPut(es, 32, "{\"id\":\"" + id(32) + "\",\"name\":\"옛 상품먼저\",\"description\":\"\",\"price\":1000,"
+                + "\"onSale\":true,\"updatedAt\":\"2026-11-25T00:00:00Z\"}", 100);
+        legacyPut(es, 33, "{\"id\":\"" + id(33) + "\",\"deleted\":true}", DELETED_FOREVER);
+        ElasticsearchProductAdapter legacy = adapter("http://" + ES.getHttpHostAddress(), "legacy13");
+        refresh("legacy13");
+
+        // 쓰기 전에도 옛 문서는 검색된다(product_version 유무로 거르지 않음). 재고 정보가 없어 품절
+        SearchPage before = searchIn(legacy, "옛", false);
+        assertThat(before.items()).extracting(SearchableProduct::id).containsExactlyInAnyOrder(id(31), id(32));
+        assertThat(before.inStockIds()).isEmpty();
+
+        // 재고가 먼저: _version 100 을 상품 버전으로 옮겨 적은 뒤 → 옛 LSN 99 는 막고 101 은 반영
+        assertThat(legacy.saveAvailability(id(31), true, 1)).isTrue();
+        assertThat(legacy.save(product(31, "옛 재고먼저", "", 5, true, "2026-11-25T00:00:00Z"), 99)).isFalse();
+        assertThat(legacy.save(product(31, "옛 재고먼저", "", 2_000, true, "2026-11-25T00:00:01Z"), 101)).isTrue();
+        // 상품이 먼저: 같은 LSN 은 막고 큰 LSN 은 반영
+        assertThat(legacy.save(product(32, "옛 상품먼저", "", 5, true, "2026-11-25T00:00:00Z"), 100)).isFalse();
+        assertThat(legacy.save(product(32, "옛 상품먼저", "", 3_000, true, "2026-11-25T00:00:01Z"), 150)).isTrue();
+        // 옛 삭제 표시: 재고 이벤트가 와도 그대로, 상품 행은 영구히 막힌다
+        assertThat(legacy.saveAvailability(id(33), true, 1)).isTrue();
+        assertThat(legacy.save(product(33, "옛 삭제", "", 1, true, "2026-11-25T00:00:00Z"), 999_999_999L)).isFalse();
+        refresh("legacy13");
+
+        SearchPage after = searchIn(legacy, "옛", false);
+        assertThat(after.items()).extracting(SearchableProduct::id, SearchableProduct::price)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(id(31), 2_000L),
+                        org.assertj.core.groups.Tuple.tuple(id(32), 3_000L));
+        assertThat(after.inStockIds()).containsExactly(id(31));
+    }
+
+    private static final long DELETED_FOREVER = ElasticsearchProductAdapter.DELETED_FOREVER_VERSION;
+
+    private static void legacyPut(RestClient es, long n, String doc, long version) {
+        es.put().uri("/legacy13/_doc/" + id(n) + "?version=" + version + "&version_type=external")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(doc)
+                .retrieve().toBodilessEntity();
+    }
 }

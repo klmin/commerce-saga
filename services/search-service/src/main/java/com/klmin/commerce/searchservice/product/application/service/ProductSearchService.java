@@ -21,12 +21,13 @@ class ProductSearchService implements SearchProductsUseCase {
     @Override
     public ProductSearchResult search(SearchProductsQuery query) {
         SearchCriteria criteria = new SearchCriteria(query.keyword(), query.minPrice(), query.maxPrice(),
-                query.onSaleOnly(), SearchSort.parse(query.sort()), query.page(), query.size(), query.category());
+                query.onSaleOnly(), SearchSort.parse(query.sort()), query.page(), query.size(), query.category(),
+                query.inStockOnly());
         SearchPage page = searchPort.search(criteria);
         return new ProductSearchResult(
                 page.items().stream()
                         .map(p -> new ProductSearchResult.Item(p.id(), p.name(), p.description(), p.price(), p.onSale(),
-                                p.category(), p.imagePath()))
+                                p.category(), p.imagePath(), page.inStock(p.id())))
                         .toList(),
                 page.total(), criteria.page(), criteria.size());
     }

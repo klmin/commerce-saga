@@ -30,25 +30,30 @@ class SearchController {
                                   @RequestParam(required = false) Long minPrice,
                                   @RequestParam(required = false) Long maxPrice,
                                   @RequestParam(defaultValue = "true") boolean onSaleOnly,
+                                  // 정렬은 그대로다: 품절 상품을 뒤로 보내지 않는다 (ADR 0025)
                                   @RequestParam(required = false) String sort,
                                   @RequestParam(required = false) String category,
+                                  @RequestParam(defaultValue = "false") boolean inStockOnly,
                                   @RequestParam(defaultValue = "0") int page,
                                   @RequestParam(defaultValue = "20") int size) {
         ProductSearchResult result = searchProductsUseCase.search(
-                new SearchProductsQuery(q, minPrice, maxPrice, onSaleOnly, sort, page, size, category));
+                new SearchProductsQuery(q, minPrice, maxPrice, onSaleOnly, sort, page, size, category, inStockOnly));
         return new SearchResponse(
                 result.items().stream()
                         .map(i -> new SearchResponse.Item(i.id(), i.name(), i.description(), i.price(), i.onSale(),
-                                i.category(), i.imagePath()))
+                                i.category(), i.imagePath(), i.inStock()))
                         .toList(),
                 result.total(), result.page(), result.size());
     }
 
     record SearchResponse(List<Item> items, long total, int page, int size) {
 
-        /** imagePath: 화면이 {@code /api} 를 붙여 읽는다(product-service 이미지 API, ADR 0021). 없으면 null */
+        /**
+         * imagePath: 화면이 {@code /api} 를 붙여 읽는다(product-service 이미지 API, ADR 0021). 없으면 null.
+         * inStock: 살 수 있는가(ADR 0025). 몇 초 늦을 수 있어 상세·주문 폼은 inventory 에서 바로 읽는다
+         */
         record Item(UUID id, String name, String description, long price, boolean onSale, String category,
-                    String imagePath) {
+                    String imagePath, boolean inStock) {
         }
     }
 }
