@@ -55,3 +55,26 @@ test("가격 범위와 정렬", async ({ page }) => {
   await expect(page.getByLabel("정렬")).toHaveValue("relevance");
   await expect(page.getByLabel("최소 가격")).toHaveValue("");
 });
+
+// 품절 검색 읽기 모델 (ADR 0025): 목록은 검색 결과의 inStock 으로 품절을 보이고(상품마다 재고를 묻지 않음), 품절 주문을 막는다.
+// 품절 제외를 켜면 빠진다. 재고 0 인 시드(모니터암)는 재고 이벤트가 없어도 품절, 재고 있는 시드는 inventory 의 처음 알림으로 구매 가능
+test("목록은 품절을 보이고 주문을 막으며, 품절 제외로 뺄 수 있다", async ({ page }) => {
+  await login(page);
+  const arm = () => products(page).filter({ hasText: "단종 모니터암" });
+  const keyboard = () => products(page).filter({ hasText: "무선 키보드" });
+
+  await expect(async () => {
+    await page.reload();
+    await expect(keyboard()).toContainText("구매 가능", { timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(arm()).toContainText("품절");
+  await expect(arm().getByRole("button", { name: "품절" })).toBeDisabled();
+  await expect(arm().getByRole("link", { name: "주문" })).toHaveCount(0);
+
+  await page.getByLabel("품절 제외").check();
+  await page.getByRole("button", { name: "적용" }).click();
+  await expect(page).toHaveURL(/[?&]inStockOnly=true/);
+  await expect(keyboard()).toBeVisible();
+  await expect(arm()).toHaveCount(0);
+  await expect(page.getByLabel("품절 제외")).toBeChecked();
+});

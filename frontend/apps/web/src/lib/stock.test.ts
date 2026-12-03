@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { stockLabel, stockShortageMessage, stockState } from "./stock";
+import { stockLabel, stockShortageMessage, stockState, stockStateOf } from "./stock";
 
 describe("stockState", () => {
   it("확인 중·확인 불가·품절·적음·충분", () => {
@@ -10,6 +10,11 @@ describe("stockState", () => {
     expect(stockLabel(stockState(-1))).toBe("품절");
     expect(stockLabel(stockState(5))).toBe("5개 남음");
     expect(stockLabel(stockState(6))).toBe("재고 6개");
+  });
+
+  it("검색 결과의 inStock 은 수량 없이 구매 가능·품절 (ADR 0025)", () => {
+    expect(stockLabel(stockStateOf(true))).toBe("구매 가능");
+    expect(stockLabel(stockStateOf(false))).toBe("품절");
   });
 });
 

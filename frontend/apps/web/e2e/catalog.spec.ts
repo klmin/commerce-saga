@@ -53,6 +53,9 @@ test("품절 상품 상세는 품절로 보이고, 없는 상품은 찾을 수 �
   await expect(page.getByRole("heading", { level: 1, name: "단종 모니터암" })).toBeVisible();
   await expect(page.getByTestId("detail-stock")).toHaveText("품절");
   await expect(page.getByText("품절된 상품은 주문할 수 없습니다.")).toBeVisible();
+  // 품절이면 바로 주문을 막는다 (ADR 0025). 장바구니 담기는 된다
+  await expect(page.getByRole("button", { name: "바로 주문" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "장바구니 담기" })).toBeEnabled();
 
   await page.goto("/products/01a20000-0000-7000-8000-000000000000");
   await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없습니다" })).toBeVisible();
