@@ -95,6 +95,22 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.currentPrices[0].price").value(1200));
     }
 
+    // 주문 전 재고 확인에서 모자람 (ADR 0025): 409 + 모자란 상품과 지금 가용 수량
+    @Test
+    void placeOrder_outOfStock_409_withShortages() throws Exception {
+        given(placeOrderUseCase.placeOrder(any())).willThrow(new com.klmin.commerce.orderservice.order.application
+                .OutOfStockException(List.of(new com.klmin.commerce.orderservice.order.application
+                        .OutOfStockException.Shortage(pid(10), 2, 0))));
+
+        mvc.perform(post("/orders").with(jwt().jwt(j -> j.subject(uid(7).toString())))
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.insufficientStock[0].productId").value(pid(10).toString()))
+                .andExpect(jsonPath("$.insufficientStock[0].requested").value(2))
+                .andExpect(jsonPath("$.insufficientStock[0].available").value(0))
+                .andExpect(jsonPath("$.currentPrices").doesNotExist());
+    }
+
     @Test
     void placeOrder_productServiceDown_503_withoutInternalCause() throws Exception {
         given(placeOrderUseCase.placeOrder(any())).willThrow(

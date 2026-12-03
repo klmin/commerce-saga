@@ -30,3 +30,18 @@ export function stockLabel(state: StockState): string {
       return `재고 ${state.available}개`;
   }
 }
+
+/**
+ * 주문 전 재고 확인에서 모자랄 때(409) 안내 (ADR 0025). 확인한 순간의 가용 수량을 함께 보인다.
+ * 이름을 모르는 상품은 "상품"으로 쓴다
+ */
+export function stockShortageMessage(
+  shortages: { productId: string; available: number }[],
+  products: { id: string; name: string }[],
+): string {
+  const names = shortages.map((s) => {
+    const name = products.find((p) => p.id === s.productId)?.name ?? "상품";
+    return s.available > 0 ? `${name}(남은 수량 ${s.available}개)` : `${name}(품절)`;
+  });
+  return `재고가 모자라 주문하지 않았습니다: ${names.join(", ")}. 수량을 줄이거나 그 상품을 빼고 다시 주문해 주세요.`;
+}

@@ -9,6 +9,7 @@ import { placeOrder } from "@/api/orders";
 import { ApiError } from "@commerce/bff/api";
 import { MAX_QUANTITY, orderTotal, toOrderInput } from "@/lib/orders/order-input";
 import { type Product, type ProductId, won } from "@/lib/products";
+import { stockShortageMessage } from "@/lib/stock";
 import { uuid } from "@commerce/bff/uuid";
 
 type Props = {
@@ -106,7 +107,10 @@ export function OrderForm({
       await queryClient.invalidateQueries();
       navigate(`/orders/${order.orderId}`);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && e.problem?.insufficientStock?.length) {
+        // 주문 전 재고 확인에서 모자람 (ADR 0025). 주문은 만들어지지 않았고 키도 남지 않아 수량을 고쳐 다시 보내면 된다
+        setError(stockShortageMessage(e.problem.insufficientStock, shown));
+      } else if (e instanceof ApiError && e.status === 409) {
         // 화면 가격과 지금 가격이 다르다. 주문은 만들어지지 않았고 키도 남지 않아 같은 키로 다시 보내면 된다
         setCurrentPrices((prev) => ({ ...prev, ...pricesOf(e) }));
         setError(

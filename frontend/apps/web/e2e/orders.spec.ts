@@ -53,15 +53,16 @@ test("완료된 주문을 취소하면 결제·포인트가 환불되고 재고�
   await expect(page.getByText("1,000P")).toBeVisible();
 });
 
-test("품절 상품은 재고 예약에서 실패하고 되돌릴 것 없이 취소된다", async ({ page }) => {
+// 주문 전 재고 확인 (ADR 0025): 품절이면 주문을 만들지 않고 409 로 바로 알린다.
+// 확인과 예약 사이 경쟁으로 예약이 실패하는 Saga 보상은 시나리오 스크립트(smoke-saga 2b)와 통합 테스트가 본다
+test("품절 상품은 주문을 만들지 않고 품절이라고 알린다", async ({ page }) => {
   await signUpFresh(page);
   await page.goto(`/orders/new?productId=${SEED_PRODUCT.monitorArm}`);
   await page.getByRole("button", { name: "주문하기" }).click();
 
-  await expect(page.getByTestId("saga-state")).toHaveText("취소", { timeout: 20_000 });
-  await expect(page.getByText("취소 사유: insufficient stock")).toBeVisible();
-  await expect(page.getByText("STOCK_RESERVATION_FAILED")).toBeVisible();
-  await expect(page.getByText("STOCK_RELEASED")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("재고가 모자라 주문하지 않았습니다");
+  await expect(page.getByRole("alert")).toContainText("(품절)");
+  await expect(page).toHaveURL(/\/orders\/new/);
 });
 
 test("포인트가 모자라면 포인트 단계에서 실패하고 재고를 되돌린다 (보상)", async ({ page }) => {

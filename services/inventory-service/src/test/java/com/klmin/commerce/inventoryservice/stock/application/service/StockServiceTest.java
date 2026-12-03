@@ -499,6 +499,20 @@ class StockServiceTest {
         assertThat(service.getStock(P2).reserved()).isZero();
     }
 
+    // 여러 상품: 요청 순서대로, 중복은 한 번, 행이 없으면 0. 0개·50개 초과는 400
+    @Test
+    void getStocks_inRequestOrder_missingIsZero_andLimited() {
+        stocks.put(P1, 10);
+
+        assertThat(service.getStocks(List.of(P2, P1, P2))).extracting(s -> s.productId().value(), Stock::available)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(P2, 0L), org.assertj.core.groups.Tuple.tuple(P1, 10L));
+        assertThatThrownBy(() -> service.getStocks(List.of()))
+                .isInstanceOf(com.klmin.commerce.inventoryservice.common.error.DomainValidationException.class);
+        List<UUID> tooMany = java.util.stream.Stream.generate(UUID::randomUUID).limit(51).toList();
+        assertThatThrownBy(() -> service.getStocks(tooMany))
+                .isInstanceOf(com.klmin.commerce.inventoryservice.common.error.DomainValidationException.class);
+    }
+
     // 예약으로 가용이 0 이 된 상품만 품절로 알린다. 0 이 아닌 상품·두 번째 예약 실패는 알리지 않는다 (ADR 0025)
     @Test
     void reserve_toZero_publishesSoldOutOnce() {

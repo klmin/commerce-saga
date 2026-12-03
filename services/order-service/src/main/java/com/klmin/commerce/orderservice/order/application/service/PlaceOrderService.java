@@ -1,6 +1,8 @@
 package com.klmin.commerce.orderservice.order.application.service;
 
 import com.klmin.commerce.orderservice.order.application.OrderPriceChangedException;
+import com.klmin.commerce.orderservice.order.application.OutOfStockException;
+import com.klmin.commerce.orderservice.order.application.port.out.StockCheckPort;
 import com.klmin.commerce.orderservice.order.application.ProductNotOrderableException;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderResult;
@@ -13,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +31,12 @@ import java.util.stream.Collectors;
  *   <li>같은 Idempotency-Key 의 재요청이면 처음 주문을 그대로 돌려준다 (가격이 그 뒤 바뀌었어도)</li>
  *   <li>요청 줄을 도메인 규칙으로 먼저 검사한다 (잘못된 요청은 product 를 부르지 않는다)</li>
  *   <li>product 에서 지금 가격을 한 번에 받아, 없거나 판매 중지면 422, 화면 가격과 다르면 409</li>
- *   <li>같으면 {@link OrderService#placeOrder} (한 트랜잭션: 키 선점 + 주문 + Saga + 재고 예약 커맨드)</li>
+ *   <li>inventory 에서 지금 가용 재고를 한 번에 받아, 주문 수량보다 적으면 409 (ADR 0025). 확인할 수 없으면 건너뛴다</li>
+ *   <li>통과하면 {@link OrderService#placeOrder} (한 트랜잭션: 키 선점 + 주문 + Saga + 재고 예약 커맨드)</li>
  * </ol>
  * 확인과 저장 사이에 관리자가 가격을 바꿀 수 있다. 그 주문은 확인한 가격(사용자가 본 가격)으로 들어간다.
+ * 재고도 확인과 예약 사이에 다른 주문이 가져갈 수 있다. 그때는 지금처럼 Saga 재고 예약이 실패하고 주문이 취소된다
+ * (재고를 지키는 최종 관문은 예약이고, 이 확인은 빨리 거절하려는 것이다)
  */
 @Service
 class PlaceOrderService implements PlaceOrderUseCase {
@@ -39,10 +45,12 @@ class PlaceOrderService implements PlaceOrderUseCase {
 
     private final OrderService orderService;
     private final ProductCatalogPort productCatalogPort;
+    private final StockCheckPort stockCheckPort;
 
-    PlaceOrderService(OrderService orderService, ProductCatalogPort productCatalogPort) {
+    PlaceOrderService(OrderService orderService, ProductCatalogPort productCatalogPort, StockCheckPort stockCheckPort) {
         this.orderService = orderService;
         this.productCatalogPort = productCatalogPort;
+        this.stockCheckPort = stockCheckPort;
     }
 
     @Override
@@ -55,7 +63,28 @@ class PlaceOrderService implements PlaceOrderUseCase {
         }
         command.lines().forEach(l -> OrderLine.of(l.productId(), l.quantity(), l.unitPrice()));
         verifyPrices(command);
+        verifyStock(command);
         return orderService.placeOrder(command);
+    }
+
+    // 가용이 주문 수량보다 적은 상품이 있으면 409. 확인할 수 없으면(empty) 주문을 받아 Saga 재고 예약에 맡긴다 (fail-open)
+    private void verifyStock(PlaceOrderCommand command) {
+        Map<UUID, Long> requested = command.lines().stream()
+                .collect(Collectors.toMap(PlaceOrderCommand.Line::productId, l -> (long) l.quantity(), Long::sum,
+                        LinkedHashMap::new));
+        Optional<Map<UUID, Long>> available = stockCheckPort.availableQuantities(requested.keySet());
+        if (available.isEmpty()) {
+            return;
+        }
+        List<OutOfStockException.Shortage> shortages = requested.entrySet().stream()
+                .filter(e -> available.get().getOrDefault(e.getKey(), 0L) < e.getValue())
+                .map(e -> new OutOfStockException.Shortage(e.getKey(), e.getValue(),
+                        available.get().getOrDefault(e.getKey(), 0L)))
+                .toList();
+        if (!shortages.isEmpty()) {
+            log.info("주문 전 재고 확인에서 모자람, 409 (userId={}, shortages={})", command.userId(), shortages);
+            throw new OutOfStockException(shortages);
+        }
     }
 
     private void verifyPrices(PlaceOrderCommand command) {
