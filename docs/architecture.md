@@ -34,6 +34,7 @@ flowchart TB
     product -. "products 테이블 CDC" .-> kafka
     kafka -. "product.cdc.products" .-> search
     kafka -. "inventory.events" .-> search
+    kafka -. "inventory.events (재입고 알림)" .-> notification
     auth -- "auth.events" --> kafka
     inventory -- "inventory.events (품절 전환)" --> kafka
 
@@ -65,7 +66,7 @@ flowchart TB
 | inventory-service | 8082 | 재고 예약·해제·반환, 판매 확정, 관리자 입고·차감 | `inventory_db` | `inventory.command`, `order.events` | `inventory.reply`, `inventory.events`(살 수 있음 ↔ 품절 전환, ADR 0025) |
 | point-service | 8083 | 포인트 계정·차감·환불 | `point_db` | `point.command`, `auth.events` | `point.reply` |
 | payment-service | 8084 | 가짜 PG 결제·취소, 서킷 브레이커, 결과 모름 보정, 장애 주입 | `payment_db` | `payment.command` | `payment.reply` |
-| notification-service | 8085 | 주문 결과 알림 (순수 소비자) | `notification_db` | `order.events` | - |
+| notification-service | 8085 | 주문 결과 알림, 재입고 알림 신청·알림 (ADR 0026) | `notification_db` | `order.events`, `inventory.events` | - |
 | product-service | 8087 | 상품·가격·카테고리·대표 이미지, 관리 이력, 공개 조회 API | `product_db`, RustFS(이미지) | HTTP | (테이블 CDC 만) |
 | search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events` | - |
 
