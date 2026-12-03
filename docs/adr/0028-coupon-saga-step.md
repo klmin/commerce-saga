@@ -50,8 +50,9 @@ update coupons set issued_quantity = issued_quantity + 1
  where id = :id and issued_quantity < total_quantity and :now between issue_starts_at and issue_ends_at
 ```
 
-- 1행이 바뀌면 같은 트랜잭션에서 `user_coupons` INSERT. `(coupon_id, user_id)` 유니크 위반이면 트랜잭션을 롤백하고(수량도 되돌아감) 이미 받은 쿠폰을 200 으로 돌려준다(멱등)
-- 0행이면 소진(409 `soldOut`) 또는 발급 기간 아님(409 `notIssuable`). 행 락을 미리 잡지 않는다: UPDATE 가 행 락을 잡고 조건을 다시 보므로 수량을 넘지 않는다(ADR 0023 과 같은 방식)
+- 먼저 이 사용자가 이미 받은 쿠폰(`(coupon_id, user_id)`)이 있는지 본다. 있으면 수량·기간과 상관없이 그 쿠폰을 200 으로 돌려준다(멱등: 마지막 한 장을 받은 응답을 잃고 다시 보내도, 발급 기간이 끝난 뒤 다시 보내도 같은 결과)
+- 없으면 위 UPDATE. 1행이 바뀌면 같은 트랜잭션에서 `user_coupons` INSERT. 같은 사용자가 동시에 두 번 보내 `(coupon_id, user_id)` 유니크 위반이면 트랜잭션을 롤백하고(수량도 되돌아감) 이미 받은 쿠폰을 다시 읽어 200 으로 돌려준다
+- 0행이고 받은 쿠폰도 없으면 소진(409 `soldOut`) 또는 발급 기간 아님(409 `notIssuable`). 행 락을 미리 잡지 않는다: UPDATE 가 행 락을 잡고 조건을 다시 보므로 수량을 넘지 않는다(ADR 0023 과 같은 방식)
 - 인기 쿠폰 한 행에 몰리면 재고와 같은 행 락 대기가 생긴다(시나리오 18). 이 저장소 규모에서는 받아들이고, 시나리오에서 "N 장에 M 명이 동시에 → 정확히 N 장"만 증명한다. Redis 선점·버킷은 하지 않는다
 
 ### 4. 주문: 쿠폰과 할인액을 주문 요청에 싣고, 쿠폰 서비스가 Saga 단계에서 검증한다
@@ -59,7 +60,7 @@ update coupons set issued_quantity = issued_quantity + 1
 - 주문 요청에 `userCouponId`, `couponDiscount`(화면이 계산한 할인액)를 더한다(없으면 쿠폰 없음). order 는 동기로 쿠폰을 조회하지 않는다
   - 가격은 주문 순간 실시간 값이 꼭 필요해 동기 조회했지만(ADR 0016), 쿠폰 할인액은 정액이라 화면 값이 틀릴 일이 드물고, 틀리면 Saga 단계에서 실패시키면 된다. 동기 의존(가용성 결합)을 하나 더 늘리지 않는다
 - order 의 검사: `couponDiscount > 0`, 포인트 + 할인 <= 총액. 결제 금액 = 총액 − 할인 − 포인트
-- 할인 배분: 주문을 만들 때 할인을 **줄 금액 비율로 나눠 줄마다 저장**한다(`order_lines.discount_share`). 줄마다 내림하고, 남는 원은 금액이 가장 큰 줄(같으면 앞 줄)에 더한다. 합은 정확히 할인액이다
+- 할인 배분: 주문을 만들 때 할인을 **줄 금액 비율로 나눠 줄마다 저장**한다(`order_lines.discount_share`). 줄마다 `floor(할인 × 줄 금액 / 총액)` 으로 내림하고, 남는 원(줄 수보다 적다)은 버린 소수 부분이 큰 줄부터(같으면 앞 줄) **한 줄에 1원씩** 더한다(최대 나머지 방식). 합은 정확히 할인액이고, 줄마다 `0 <= 할인 몫 <= 줄 금액` 이다(할인 < 총액이면 내림 값이 줄 금액보다 작아 1원을 더해도 넘지 않고, 할인 = 총액이면 나머지가 없다). 그래서 부분 취소 금액(줄 금액 − 몫)이 음수가 되지 않는다
 - 멱등 요청 해시(`OrderRequestHash`)에 두 필드를 넣는다(같은 키·다른 쿠폰이면 422)
 
 ### 5. Saga: 재고 다음, 포인트 앞에 쿠폰 사용 단계
@@ -70,6 +71,7 @@ update coupons set issued_quantity = issued_quantity + 1
 ```
 
 - 쿠폰이 없으면 `USING_COUPON` 을 건너뛴다(포인트·결제와 같은 방식). 쿠폰을 쓰지 않았으면(`couponUsed = false`) `RESTORING_COUPON` 을 건너뛴다
+  - 예외: `USING_COUPON` 에서 **타임아웃으로 포기하면 응답을 못 받았어도 `RESTORING_COUPON` 을 지난다**(포인트 단계 타임아웃이 `pointUsed` 와 상관없이 환불하는 것과 같다). 사용은 커밋됐는데 `CouponUsed` 가 늦거나 사라진 경우 쿠폰이 USED 로 남지 않게 한다. 사용 기록이 없으면 복원이 RESTORED 를 먼저 남겨 뒤늦은 `UseCoupon` 도 막는다(6절)
 - 재고 다음에 두는 이유: 가장 자주 실패하는 단계(품절)를 먼저 해서 쿠폰을 쓰고 돌려주는 일을 줄인다. 포인트 앞에 두는 이유: 할인이 확정된 뒤 포인트·결제 금액이 정해지는 순서가 화면 계산과 같다
 - 진행 중 취소(ADR 0020)·타임아웃(정방향 단계는 포기 후 보상, 보상 단계는 끝까지 재전송)·늦은 응답 무시는 다른 단계와 같다
 - `SagaState`·`OrderSaga.handle`·`onTimeout`·`currentCommand` 와 화면 상태 라벨에 새 상태를 넣는다
