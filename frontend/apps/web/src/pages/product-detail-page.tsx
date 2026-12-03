@@ -105,6 +105,8 @@ function Detail({ product }: { product: Product }) {
               </Button>
               <Button
                 type="button"
+                // 품절이면 주문하지 않는다 (ADR 0025). 재고는 이 화면을 열 때 inventory 에서 바로 읽은 값
+                disabled={state.kind === "soldOut"}
                 onClick={() =>
                   withQuantity((n) =>
                     navigate(

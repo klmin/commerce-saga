@@ -38,6 +38,21 @@ describe("parseSearch", () => {
   });
 });
 
+describe("품절 제외 (ADR 0025)", () => {
+  it("inStockOnly=true 만 받고, 그것만 골라도 검색으로 본다", () => {
+    expect(parseSearch({ inStockOnly: "true" })).toEqual({ sort: "relevance", inStockOnly: true });
+    expect(parseSearch({ inStockOnly: "false" })).toBeNull();
+    expect(parseSearch({ inStockOnly: "yes" })).toBeNull();
+    expect(searchQuery({ q: "a", sort: "relevance", inStockOnly: true }, 10)).toBe(
+      "q=a&inStockOnly=true&sort=relevance&size=10",
+    );
+  });
+
+  it("조건이 없으면(null) 전체 목록 쿼리", () => {
+    expect(searchQuery(null, 100)).toBe("sort=relevance&size=100");
+  });
+});
+
 describe("searchQuery", () => {
   it("있는 조건만 넣는다", () => {
     expect(searchQuery({ q: "키보드", sort: "relevance" }, 50)).toBe(

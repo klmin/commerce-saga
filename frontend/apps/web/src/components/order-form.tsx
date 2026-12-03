@@ -59,7 +59,7 @@ export function OrderForm({
   const [currentPrices, setCurrentPrices] = useState<Record<ProductId, number>>({});
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
-  const [quantities, setQuantities] = useState<Record<ProductId, string>>(() =>
+  const [entered, setQuantities] = useState<Record<ProductId, string>>(() =>
     Object.fromEntries(
       products.map((p) => [
         p.id,
@@ -70,6 +70,11 @@ export function OrderForm({
             : "",
       ]),
     ),
+  );
+  // 품절 상품은 수량을 비우고 입력을 막는다 (ADR 0025). 재고는 폼을 연 뒤에 도착할 수 있으므로(장바구니) 처음 값이 아니라
+  // 그릴 때마다 지금 재고로 걸러 합계·주문 요청에서 뺀다. 재고를 모르면(확인 불가) 막지 않는다: 서버가 다시 확인한다
+  const quantities: Record<ProductId, string> = Object.fromEntries(
+    products.map((p) => [p.id, stocks[p.id] === 0 ? "" : (entered[p.id] ?? "")]),
   );
   const [point, setPoint] = useState("");
 
@@ -174,6 +179,7 @@ export function OrderForm({
                 className="w-20 text-right"
                 maxLength={String(MAX_QUANTITY).length}
                 value={quantities[p.id] ?? ""}
+                disabled={soldOut}
                 onChange={(e) => setQuantities((q) => ({ ...q, [p.id]: e.target.value }))}
               />
             </li>
