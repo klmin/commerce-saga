@@ -22,10 +22,17 @@ const productFields = {
 /** product-service 상품 (ADR 0021: categoryCode·imagePath) */
 const product = z.object({ ...productFields, categoryCode: optionalText });
 
-/** search-service 결과 항목: 카테고리 필드 이름이 category (9-3) */
+/**
+ * search-service 결과 항목: 카테고리 필드 이름이 category (9-3), 살 수 있는가 inStock (ADR 0025).
+ * inStock 이 없는 옛 응답은 품절로 본다(검색이 재고 정보가 없으면 품절로 보는 것과 같게)
+ */
 const searchItem = z
-  .object({ ...productFields, category: optionalText })
-  .transform(({ category, ...rest }) => ({ ...rest, categoryCode: category }));
+  .object({ ...productFields, category: optionalText, inStock: z.boolean().optional() })
+  .transform(({ category, inStock, ...rest }) => ({
+    ...rest,
+    categoryCode: category,
+    inStock: inStock ?? false,
+  }));
 
 const productList = z.object({ items: z.array(product) });
 
@@ -42,8 +49,8 @@ export async function listCategories(): Promise<Category[]> {
 const LIST_SIZE = 100;
 /** 여러 건 조회 한 번의 최대 id 수 (product-service GetProductUseCase.MAX_IDS) */
 const MAX_IDS = 50;
-/** 한 번에 보여 줄 검색 결과 수 (search-service size 최대 100) */
-const SEARCH_SIZE = 50;
+/** 한 번에 보여 줄 검색 결과 수 (search-service size 최대 100). 첫 목록도 검색이라 product 목록과 같게 */
+const SEARCH_SIZE = 100;
 
 /** 판매 중인 상품 (id 순) */
 export async function listProducts(): Promise<Product[]> {
@@ -95,11 +102,11 @@ export async function productsByIds(
 const searchResult = z.object({ items: z.array(searchItem), total: z.number().int() });
 
 /**
- * 상품 검색 (search-service, ADR 0010). 판매 중인 상품만. 결과는 CDC 로 받은 읽기 모델이라 수 초 늦을 수 있고,
- * 가격은 주문 때 다시 확인한다. 검색 저장소 장애면 ApiError(503)
+ * 상품 검색 (search-service, ADR 0010). 판매 중인 상품만. 결과는 CDC·재고 이벤트로 받은 읽기 모델이라 수 초 늦을 수 있고,
+ * 가격·재고는 주문 때 다시 확인한다. 조건이 없으면(null) 전체 목록(ADR 0025). 검색 저장소 장애면 ApiError(503)
  */
 export async function searchProducts(
-  criteria: SearchCriteria,
+  criteria: SearchCriteria | null,
 ): Promise<{ items: Product[]; total: number }> {
   return searchResult.parse(
     await api<unknown>(`/api/search/products?${searchQuery(criteria, SEARCH_SIZE)}`),

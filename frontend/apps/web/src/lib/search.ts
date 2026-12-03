@@ -18,6 +18,8 @@ export type SearchCriteria = {
   minPrice?: number;
   maxPrice?: number;
   sort: SearchSort;
+  /** 품절 제외 (ADR 0025). 검색이 재고 정보가 없는 상품도 품절로 본다 */
+  inStockOnly?: boolean;
 };
 
 type RawParams = Record<string, string | string[] | undefined>;
@@ -52,26 +54,32 @@ export function parseSearch(raw: RawParams): SearchCriteria | null {
   }
   const s = first(raw.sort);
   const sort: SearchSort = s !== undefined && s in SORTS ? (s as SearchSort) : "relevance";
+  const inStockOnly = first(raw.inStockOnly) === "true" ? true : undefined;
   if (
     q === undefined &&
     category === undefined &&
     minPrice === undefined &&
     maxPrice === undefined &&
-    sort === "relevance"
+    sort === "relevance" &&
+    inStockOnly === undefined
   ) {
     return null;
   }
-  return { q, category, minPrice, maxPrice, sort };
+  return { q, category, minPrice, maxPrice, sort, inStockOnly };
 }
 
-/** search-service 쿼리 문자열 (판매 중인 상품만) */
-export function searchQuery(c: SearchCriteria, size: number): string {
+/**
+ * search-service 쿼리 문자열 (판매 중인 상품만). 조건이 없으면(null) 전체 목록을 관련도순(= id 순)으로
+ * (첫 목록도 검색으로 읽어 품절을 함께 받는다, ADR 0025)
+ */
+export function searchQuery(c: SearchCriteria | null, size: number): string {
   const params = new URLSearchParams();
-  if (c.q) params.set("q", c.q);
-  if (c.category) params.set("category", c.category);
-  if (c.minPrice !== undefined) params.set("minPrice", String(c.minPrice));
-  if (c.maxPrice !== undefined) params.set("maxPrice", String(c.maxPrice));
-  params.set("sort", c.sort);
+  if (c?.q) params.set("q", c.q);
+  if (c?.category) params.set("category", c.category);
+  if (c?.minPrice !== undefined) params.set("minPrice", String(c.minPrice));
+  if (c?.maxPrice !== undefined) params.set("maxPrice", String(c.maxPrice));
+  if (c?.inStockOnly) params.set("inStockOnly", "true");
+  params.set("sort", c?.sort ?? "relevance");
   params.set("size", String(size));
   return params.toString();
 }

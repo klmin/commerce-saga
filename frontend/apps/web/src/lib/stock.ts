@@ -5,6 +5,7 @@ export type StockState =
   | { kind: "checking" }
   | { kind: "unknown" }
   | { kind: "soldOut" }
+  | { kind: "available" }
   | { kind: "low"; available: number }
   | { kind: "inStock"; available: number };
 
@@ -16,6 +17,11 @@ export function stockState(available: number | undefined, pending = false): Stoc
   return { kind: "inStock", available };
 }
 
+/** 검색 결과의 inStock 으로 (목록 카드, ADR 0025). 수량은 모른다: 살 수 있음·품절만 */
+export function stockStateOf(inStock: boolean): StockState {
+  return inStock ? { kind: "available" } : { kind: "soldOut" };
+}
+
 export function stockLabel(state: StockState): string {
   switch (state.kind) {
     case "checking":
@@ -24,6 +30,8 @@ export function stockLabel(state: StockState): string {
       return "재고 확인 불가";
     case "soldOut":
       return "품절";
+    case "available":
+      return "구매 가능";
     case "low":
       return `${state.available}개 남음`;
     case "inStock":
