@@ -49,6 +49,12 @@ public interface StockPort {
      */
     List<Stock> findAllForUpdate(Collection<ProductId> productIds);
 
+    /**
+     * 재고 행을 productId 순서로 잠그기만 한다(읽은 값은 쓰지 않는다). 커맨드 묶음이 처음에 불러, 묶음 안 커맨드가 어떤 순서로
+     * 행을 건드려도 락을 잡는 순서는 늘 productId 순이 되게 한다 (ADR 0027). 없는 상품은 건너뛴다
+     */
+    void lockInOrder(Collection<ProductId> productIds);
+
     void update(Collection<Stock> stocks);
 
     /**

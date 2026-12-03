@@ -19,6 +19,11 @@ interface StockJpaRepository extends JpaRepository<StockJpaEntity, UUID> {
     @Query("select s from StockJpaEntity s where s.productId in :productIds order by s.productId")
     List<StockJpaEntity> findAllForUpdate(@Param("productIds") Collection<UUID> productIds);
 
+    // 잠그기만 한다 (커맨드 묶음 시작, ADR 0027). 엔티티를 올리지 않으려고 id 만 돌려받는다. 순서는 findAllForUpdate 와 같다
+    @Query(value = "select product_id from stocks where product_id in (:productIds) order by product_id for update",
+            nativeQuery = true)
+    List<UUID> lockInOrder(@Param("productIds") Collection<UUID> productIds);
+
     // 예약 차감 (ADR 0023). 행 락은 이 UPDATE 에서 잡힌다. 앞서 persist 한 예약 기록이 락 밖에서 나가도록 부르는 쪽이 먼저 flush 한다.
     // 다른 트랜잭션이 같은 행을 바꾸고 있으면 기다렸다가, 커밋된 새 값으로 조건을 다시 본다(READ COMMITTED) → 모자라면 0행.
     // 이 차감으로 가용이 0 이 되면(SET 의 available 은 바뀌기 전 값) availability_version 을 같은 UPDATE 에서 올린다 (ADR 0025).
