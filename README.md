@@ -222,6 +222,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0023 재고 예약은 잠그지 않고 확인하고, 조건부 UPDATE 를 트랜잭션 끝에 둔다](docs/adr/0023-stock-reserve-conditional-update.md)
 - [0024 부분 취소·반품: 완료된 주문의 줄 단위 취소를 같은 Saga 의 취소 건으로, 현금부터 환불, 완료 후 7일](docs/adr/0024-partial-cancellation-and-return.md)
 - [0025 품절을 검색 읽기 모델로: inventory 가 재고 있음 ↔ 품절 전환만 이벤트로, search 가 색인에 반영](docs/adr/0025-stock-availability-read-model.md)
+- [0026 재입고 알림: notification 이 신청을 갖고, inventory.events 의 "살 수 있음"으로 신청자에게 한 번 알린다](docs/adr/0026-restock-notification.md)
 
 ## 구성
 
