@@ -16,7 +16,8 @@ jobs:
   saga:
     name: saga (${{ matrix.relay }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 서비스에 OpenTelemetry agent 가 붙어 기동이 느려져(ADR 0029) debezium 쪽이 20분 가까이 걸린다
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
