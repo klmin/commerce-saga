@@ -29,6 +29,7 @@
 | 후속 12 | 부분 취소·반품(완료 후 7일 안에 상품 줄 단위, 현금 먼저 환불) | `v0.13-partial-cancel` |
 | 후속 13 | 품절 검색 읽기 모델(재고 전환 이벤트 → 검색 `inStock`·품절 제외) + 주문 전 재고 확인(모자라면 409, 확인 실패면 Saga 로) | `v0.14-stock-availability` |
 | 후속 14 | 재입고 알림(품절 상품에 신청 → 입고되면 신청자에게 한 번 알림, `inventory.events` 의 두 번째 소비자) | `v0.15-restock-notification` |
+| 후속 15 | 인기 상품 재고 처리량: 재고 커맨드를 묶어 한 트랜잭션에서 한 번 커밋(재고 행은 상품 id 순으로 먼저 잠금). 인스턴스 하나 인기 상품 약 145 → 433 ~ 637건/s | `v0.16-batch-commit` |
 
 ## 화면
 
@@ -188,7 +189,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 15 | [PG 장애가 이어지면 서킷 브레이커가 열려 결제 즉시 실패·보상, 복구 후 시험 호출로 닫힘](docs/scenarios/15-pg-circuit-breaker.md) | CI `e2e` |
 | 16 | [상품 테이블 CDC: products 변경이 product.cdc.products 로 (키 = 상품 id, 변경 후 행, 헤더 __lsn)](docs/scenarios/16-product-cdc.md) | CI `e2e`·`k8s` |
 | 17 | [상품 검색: 가격 변경·판매 중지가 몇 초 안에 검색에 반영, 옛 변경 무시, ES 중단 중 검색만 503 → 재개 후 따라잡음, 카테고리 필터·이미지 경로](docs/scenarios/17-product-search.md) | CI `e2e`·`k8s` |
-| 18 | [인기 상품 재고 락: 한 상품에 몰린 예약은 약 150건/s 에서 막히고 인스턴스를 늘려도 그대로(락 대기), 상품이 나뉘면 늘어남 → 조건부 UPDATE 를 트랜잭션 끝에 두어(ADR 0023) 인스턴스 3개에서 약 153 → 217건/s](docs/scenarios/18-hot-stock-lock.md) | 측정 (로컬) |
+| 18 | [인기 상품 재고 락: 한 상품에 몰린 예약은 약 150건/s 에서 막히고 인스턴스를 늘려도 그대로(락 대기), 상품이 나뉘면 늘어남 → 조건부 UPDATE 를 트랜잭션 끝에 두어(ADR 0023) 인스턴스 3개에서 약 153 → 217건/s → 커맨드를 묶어 한 번에 커밋(ADR 0027) 인스턴스 하나에서 약 145 → 433 ~ 637건/s, 인기 상품 한 행은 인스턴스를 늘려도 그대로](docs/scenarios/18-hot-stock-lock.md) | 측정 (로컬) |
 | 19 | [SSO·로그아웃(이 기기만)·로그인 기기(다른 기기 로그아웃 → 그 기기 refresh 거절·로그인 화면)·클라이언트 시크릿 교체](docs/scenarios/19-sso-logout-devices.md) | CI `browser-e2e`·`compose`·`k8s`, 통합 테스트 |
 | 20 | [주문 취소: 완료된 주문은 결제 환불 → 포인트 환불 → 재고 반환, 결제 중 취소는 승인 응답을 기다렸다 보상, 남의 주문 404](docs/scenarios/20-order-cancel.md) | CI `e2e`(두 relay 모드), 단위·통합 테스트 |
 | 21 | [부분 취소·반품: 완료된 주문의 줄 단위 취소가 결제 부분 환불 → 포인트 부분 환불 → 재고 줄 반환으로, 현금 먼저, 늦은 앞 취소 건 응답 무시, 마지막 줄까지 취소하면 주문 취소, 완료 후 7일 기한](docs/scenarios/21-partial-cancel.md) | 단위·통합 테스트, CI `browser-e2e` |
