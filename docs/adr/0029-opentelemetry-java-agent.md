@@ -95,6 +95,8 @@ trace 에 남는다)가 그대로 agent 경로를 검증한다. CI 의 시나리
   같은 방식이라 운영 지식이 하나다
 - 비용: 기동 시간과 메모리(agent 계측). 이미지에 jar 가 하나 늘어난다(약 20MB). agent 를 붙이지 않고 띄우면 trace·로그 내보내기가 없다
   (메트릭은 있다)
+  - CPU 가 좁은 곳(kind·CI 러너)에서 서비스 10개가 한꺼번에 뜨면 서비스마다 2~3분이 걸린다. startup probe 를 5분으로, CI 의 기동 대기를
+    서비스마다 5분으로 늘렸다. 커넥터가 outbox 테이블보다 먼저 떠 실패해도 다시 시작하도록 KafkaConnector `autoRestart` 를 켰다
 - 바뀌는 이름: HTTP 서버 span `http post /orders` → `POST /orders`, 속성 `uri`·`outcome` → `http.route`·`url.path`·
   `http.response.status_code`. Tempo 에서 주문 id 로 찾는 `messaging.kafka.message.key` 는 그대로
 - 되돌리기: 이 전환 직전 main 을 `backup/otel-spring-starter` 브랜치로 남겨 둔다

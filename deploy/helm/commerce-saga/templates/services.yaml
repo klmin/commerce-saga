@@ -228,10 +228,12 @@ spec:
             - name: {{ $k }}
               value: {{ $v | quote }}
             {{- end }}
+          # 최대 5분. OpenTelemetry agent 계측으로 기동이 느려져(ADR 0029) CPU 가 좁은 노드에서 한꺼번에 뜨면 3분을 넘긴다.
+          # 넘기면 재시작돼 기동이 처음부터 다시 시작된다
           startupProbe:
             httpGet: { path: /actuator/health/liveness, port: http }
             periodSeconds: 3
-            failureThreshold: 60
+            failureThreshold: 100
           livenessProbe:
             httpGet: { path: /actuator/health/liveness, port: http }
             periodSeconds: 10
