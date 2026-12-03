@@ -14,7 +14,6 @@ import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStock
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockUseCase;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,7 +21,8 @@ import java.util.HashSet;
 import java.util.UUID;
 
 /**
- * inventory.command 소비 (ReserveStock, ReleaseStock, ReturnStock, ReturnStockLines).
+ * inventory.command 커맨드 하나의 처리 (ReserveStock, ReleaseStock, ReturnStock, ReturnStockLines). 구독은
+ * {@link InventoryCommandBatchListener} 가 하고, 묶음이면 한 트랜잭션 안에서 이 처리를 차례로 부른다 (ADR 0027).
  * 부분 취소의 줄 반환은 줄마다 취소 건을 남겨 같은 줄을 두 번 들이지 않는다 (ADR 0024). 처리 중 일시 오류는 복구될 때까지 재시도하고,
  * 재시도해도 같은 오류(본문·헤더 이상)는 NonRetryableMessageException 으로 DLT 에 보존된다 (KafkaErrorHandlingConfig).
  * 같은 메시지의 재전달은 processed_message(id 헤더)로, 내용이 같은 다른 메시지는 주문별 예약 기록(stock_reservations)으로
@@ -47,7 +47,7 @@ class InventoryCommandListener {
         this.json = json;
     }
 
-    @KafkaListener(topics = Topics.INVENTORY_COMMAND)
+    // 커맨드 하나를 처리한다. 토픽 구독은 InventoryCommandBatchListener 가 묶음으로 받아 이 메서드를 부른다 (ADR 0027)
     void onMessage(ConsumerRecord<String, String> record) {
         // 커맨드 토픽에는 계약에 정한 타입만 온다. 헤더가 없거나 모르는 타입이면 DLT 로 보존한다
         String type = Messages.type(record);
