@@ -2,12 +2,17 @@ package com.klmin.commerce.inventoryservice.common.config;
 
 import com.klmin.commerce.inventoryservice.common.error.InvariantViolationException;
 import com.klmin.commerce.inventoryservice.common.error.NonRetryableMessageException;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.util.backoff.ExponentialBackOff;
 import tools.jackson.core.JacksonException;
 
@@ -32,12 +37,31 @@ class KafkaErrorHandlingConfig {
     DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafkaTemplate) {
         // 파티션을 -1 로 두면 원본 키(orderId)로 파티션이 정해진다
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafkaTemplate,
-                (record, ex) -> new TopicPartition(record.topic() + DLT_SUFFIX, -1));
+                (record, ex) -> new TopicPartition(record.topic() + DLT_SUFFIX, -1)) {
+            @Override
+            public void accept(ConsumerRecord<?, ?> record, @Nullable Consumer<?, ?> consumer, Exception exception) {
+                super.accept(record, consumer, unwrapBatchFailure(exception));
+            }
+        };
         ExponentialBackOff backOff = new ExponentialBackOff(500L, 2.0);
         backOff.setMaxInterval(30_000L);
         DefaultErrorHandler handler = new DefaultErrorHandler(recoverer, backOff);
         handler.addNotRetryableExceptions(JacksonException.class, NonRetryableMessageException.class,
                 InvariantViolationException.class);
         return handler;
+    }
+
+    /**
+     * 배치 리스너(재고 커맨드, ADR 0027)가 실패한 레코드 위치를 알리려고 던진 {@link BatchListenerFailedException} 을 벗겨, DLT 헤더
+     * (kafka_dlt-exception-*)에 레코드 리스너와 같이 리스너가 던진 원래 예외(JSON 파싱 실패 등)가 원인으로 남게 한다. 벗기지 않으면
+     * 원인이 모두 BatchListenerFailedException 으로 보여 scripts/dlt.sh 로 실패 이유를 알 수 없다
+     */
+    static Exception unwrapBatchFailure(Exception exception) {
+        for (Throwable t = exception; t != null; t = t.getCause()) {
+            if (t instanceof BatchListenerFailedException failed && failed.getCause() instanceof Exception cause) {
+                return new ListenerExecutionFailedException(failed.getMessage(), cause);
+            }
+        }
+        return exception;
     }
 }

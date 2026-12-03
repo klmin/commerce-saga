@@ -5,6 +5,7 @@ import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.inventory.ReserveStock;
 import com.klmin.commerce.contract.inventory.StockReservationFailed;
 import com.klmin.commerce.contract.inventory.StockReserved;
+import com.klmin.commerce.inventoryservice.common.error.NonRetryableMessageException;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -111,6 +112,11 @@ class CommandBatchIntegrationTest {
             });
             assertThat(dead.stream().filter(r -> orders.contains(safeUuid(r.key())))).as("정상 커맨드는 DLT 로 가지 않는다")
                     .isEmpty();
+            // DLT 의 실패 원인은 묶음 위치 예외가 아니라 리스너가 던진 원래 예외 (scripts/dlt.sh 에 보이는 값)
+            ConsumerRecord<String, String> poison = dead.stream().filter(r -> poisonKey.toString().equals(r.key()))
+                    .findFirst().orElseThrow();
+            assertThat(header(poison, "kafka_dlt-exception-cause-fqcn"))
+                    .isEqualTo(NonRetryableMessageException.class.getName());
         }
     }
 
