@@ -7,6 +7,7 @@ import com.klmin.commerce.inventoryservice.stock.application.port.in.AdjustStock
 import com.klmin.commerce.inventoryservice.stock.application.port.in.AdjustStockResult;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.StockAdjustmentPageResult;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.StockAdjustmentPort;
+import com.klmin.commerce.inventoryservice.stock.domain.AvailabilityChange;
 import com.klmin.commerce.inventoryservice.stock.domain.ProductId;
 import com.klmin.commerce.inventoryservice.stock.domain.StockAdjustment;
 import org.junit.jupiter.api.Test;
@@ -33,11 +34,33 @@ class StockAdjustmentServiceTest {
 
     private final StockServiceTest.InMemoryStocks stocks = new StockServiceTest.InMemoryStocks();
     private final InMemoryAdjustments adjustments = new InMemoryAdjustments();
+    private final StockServiceTest.RecordingStockEvents events = new StockServiceTest.RecordingStockEvents();
     private final StockAdjustmentService service =
-            new StockAdjustmentService(stocks, adjustments, Clock.fixed(NOW, ZoneOffset.UTC));
+            new StockAdjustmentService(stocks, adjustments, events, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static AdjustStockCommand command(UUID productId, int delta, String reason, String key) {
         return new AdjustStockCommand(productId, delta, reason, ADMIN, key);
+    }
+
+    // 새 상품 첫 입고 = 재고 행(0) 생성 뒤 0 에서 올라감 → 살 수 있음 version 1. 0 까지 차감하면 품절 version 2 (ADR 0025)
+    @Test
+    void adjust_firstInboundThenDrainToZero_publishesTransitions() {
+        service.adjust(command(P1, 10, "입고", "k1"));
+        service.adjust(command(P1, 5, "입고", "k2"));
+        service.adjust(command(P1, -15, "폐기", "k3"));
+
+        assertThat(events.log).containsExactly(
+                new AvailabilityChange(ProductId.of(P1), true, 1),
+                new AvailabilityChange(ProductId.of(P1), false, 2));
+    }
+
+    // 같은 키 재요청은 재고를 다시 바꾸지 않으므로 알리지도 않는다
+    @Test
+    void adjust_replay_publishesNothingAgain() {
+        service.adjust(command(P1, 10, "입고", "k1"));
+        service.adjust(command(P1, 10, "입고", "k1"));
+
+        assertThat(events.log).hasSize(1);
     }
 
     @Test

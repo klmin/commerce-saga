@@ -3,11 +3,12 @@ package com.klmin.commerce.inventoryservice.stock.application.service;
 import com.klmin.commerce.inventoryservice.stock.application.StockLinesReturnRejectedException;
 import com.klmin.commerce.inventoryservice.stock.application.StockReservationRaceException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReturnStockLinesCommand;
-import com.klmin.commerce.inventoryservice.stock.application.StockNotFoundException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockCommand;
+import com.klmin.commerce.inventoryservice.stock.application.port.out.PublishStockEventPort;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.SendStockReplyPort;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.StockPort;
 import com.klmin.commerce.inventoryservice.stock.application.port.out.StockReservationPort;
+import com.klmin.commerce.inventoryservice.stock.domain.AvailabilityChange;
 import com.klmin.commerce.inventoryservice.stock.domain.ProductId;
 import com.klmin.commerce.inventoryservice.stock.domain.ReservationLine;
 import com.klmin.commerce.inventoryservice.stock.domain.ReservationStatus;
@@ -42,8 +43,9 @@ class StockServiceTest {
     private final InMemoryReservations reservations = new InMemoryReservations();
     private final RecordingReplies replies = new RecordingReplies();
     private final InMemoryProcessedMessages processed = new InMemoryProcessedMessages();
+    private final RecordingStockEvents events = new RecordingStockEvents();
     private final StockService service =
-            new StockService(stocks, reservations, replies, processed, Clock.fixed(NOW, ZoneOffset.UTC));
+            new StockService(stocks, reservations, replies, processed, events, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static ReserveStockCommand command(UUID orderId, ReserveStockCommand.Line... lines) {
         return new ReserveStockCommand(orderId, List.of(lines));
@@ -487,12 +489,87 @@ class StockServiceTest {
         assertThat(replies.log).isEmpty();
     }
 
+    // 재고 행이 없는 상품은 팔 수 있는 재고 0 (ADR 0025)
     @Test
-    void getStock() {
+    void getStock_missingRow_isZero() {
         stocks.put(P1, 10);
 
         assertThat(service.getStock(P1).available()).isEqualTo(10);
-        assertThatThrownBy(() -> service.getStock(P2)).isInstanceOf(StockNotFoundException.class);
+        assertThat(service.getStock(P2).available()).isZero();
+        assertThat(service.getStock(P2).reserved()).isZero();
+    }
+
+    // 예약으로 가용이 0 이 된 상품만 품절로 알린다. 0 이 아닌 상품·두 번째 예약 실패는 알리지 않는다 (ADR 0025)
+    @Test
+    void reserve_toZero_publishesSoldOutOnce() {
+        stocks.put(P1, 10);
+        stocks.put(P2, 5);
+
+        service.reserve(UUID.randomUUID(), command(UUID.randomUUID(), line(P1, 3), line(P2, 5)));
+        service.reserve(UUID.randomUUID(), command(UUID.randomUUID(), line(P2, 1)));
+
+        assertThat(events.log).containsExactly(new AvailabilityChange(ProductId.of(P2), false, 1));
+    }
+
+    @Test
+    void reserve_notToZero_publishesNothing() {
+        stocks.put(P1, 10);
+
+        service.reserve(UUID.randomUUID(), command(UUID.randomUUID(), line(P1, 9)));
+
+        assertThat(events.log).isEmpty();
+    }
+
+    // 해제로 0 에서 올라가면 다시 살 수 있음. version 은 전환마다 1씩 오른다
+    @Test
+    void release_fromZero_publishesInStock_withNextVersion() {
+        stocks.put(P1, 3);
+        UUID orderId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 3)));
+
+        service.release(UUID.randomUUID(), orderId);
+
+        assertThat(events.log).containsExactly(new AvailabilityChange(ProductId.of(P1), false, 1),
+                new AvailabilityChange(ProductId.of(P1), true, 2));
+        assertThat(stocks.store.get(ProductId.of(P1)).availabilityVersion()).isEqualTo(2);
+    }
+
+    // 판매 확정은 가용을 바꾸지 않는다. 반환(재입고)은 0 에서 올라가면 알린다
+    @Test
+    void confirm_publishesNothing_thenReturn_publishesInStock() {
+        stocks.put(P1, 2);
+        UUID orderId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 2)));
+        service.confirm(UUID.randomUUID(), orderId);
+        assertThat(events.log).containsExactly(new AvailabilityChange(ProductId.of(P1), false, 1));
+
+        service.returnStock(UUID.randomUUID(), orderId);
+
+        assertThat(events.log).containsExactly(new AvailabilityChange(ProductId.of(P1), false, 1),
+                new AvailabilityChange(ProductId.of(P1), true, 2));
+    }
+
+    // 가용이 남아 있는 상품의 해제는 전환이 아니다
+    @Test
+    void release_notFromZero_publishesNothing() {
+        stocks.put(P1, 5);
+        UUID orderId = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(orderId, line(P1, 2)));
+
+        service.release(UUID.randomUUID(), orderId);
+
+        assertThat(events.log).isEmpty();
+    }
+
+    // 예약이 롤백되면(경쟁) 알림도 같은 트랜잭션이라 나가지 않는다: 서비스는 예외 전에 알리지 않는다
+    @Test
+    void reserve_race_publishesNothing() {
+        stocks.put(P1, 1);
+        stocks.beforeReserve = () -> stocks.put(P1, 0);
+
+        assertThatThrownBy(() -> service.reserve(UUID.randomUUID(), command(UUID.randomUUID(), line(P1, 1))))
+                .isInstanceOf(StockReservationRaceException.class);
+        assertThat(events.log).isEmpty();
     }
 
     static class InMemoryStocks implements StockPort {
@@ -524,19 +601,23 @@ class StockServiceTest {
             return productIds.stream().filter(store::containsKey).map(id -> copy(store.get(id))).toList();
         }
 
-        // 조건부 UPDATE 흉내: 상품 순서대로 가용이 충분할 때만 옮긴다. 모자라면 false (앞 상품 변경은 남는다 = 롤백은 트랜잭션 몫)
+        // 조건부 UPDATE 흉내: 상품 순서대로 가용이 충분할 때만 옮긴다. 모자라면 실패 (앞 상품 변경은 남는다 = 롤백은 트랜잭션 몫).
+        // 0 이 되면 같은 UPDATE 에서 version 을 올리고 품절 전환을 돌려준다
         @Override
-        public boolean reserve(List<ReservationLine> lines, Instant now) {
+        public ReserveResult reserve(List<ReservationLine> lines, Instant now) {
             lockCalls++;
             beforeReserve.run();
+            List<AvailabilityChange> soldOut = new ArrayList<>();
             for (ReservationLine line : lines.stream().sorted(Comparator.comparing(ReservationLine::productId)).toList()) {
-                Stock stock = store.get(line.productId());
+                Stock stock = Optional.ofNullable(store.get(line.productId())).map(InMemoryStocks::copy).orElse(null);
                 if (stock == null || !stock.canReserve(line.quantity())) {
-                    return false;
+                    return ReserveResult.failed();
                 }
                 stock.reserve(line.quantity(), now);
+                stock.availabilityChange().ifPresent(soldOut::add);
+                store.put(stock.productId(), copy(stock));
             }
-            return true;
+            return new ReserveResult(true, soldOut);
         }
 
         @Override
@@ -556,7 +637,17 @@ class StockServiceTest {
         }
 
         private static Stock copy(Stock s) {
-            return Stock.restore(s.productId(), s.available(), s.reserved(), s.updatedAt());
+            return Stock.restore(s.productId(), s.available(), s.reserved(), s.availabilityVersion(), s.updatedAt());
+        }
+    }
+
+    static class RecordingStockEvents implements PublishStockEventPort {
+
+        final List<AvailabilityChange> log = new ArrayList<>();
+
+        @Override
+        public void availabilityChanged(AvailabilityChange change, Instant occurredAt) {
+            log.add(change);
         }
     }
 

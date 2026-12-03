@@ -1,6 +1,5 @@
 package com.klmin.commerce.inventoryservice.stock.adapter.in.web;
 
-import com.klmin.commerce.inventoryservice.stock.application.StockNotFoundException;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.GetStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.domain.ProductId;
 import com.klmin.commerce.inventoryservice.stock.domain.Stock;
@@ -43,11 +42,15 @@ class StockControllerTest {
                 .andExpect(jsonPath("$.reserved").value(3));
     }
 
+    // 재고 행이 없는 상품은 404 가 아니라 가용 0 (ADR 0025)
     @Test
-    void getStock_notFound_returns404() throws Exception {
-        given(getStockUseCase.getStock(P9)).willThrow(new StockNotFoundException(P9));
+    void getStock_missingRow_returnsZero() throws Exception {
+        given(getStockUseCase.getStock(P9)).willReturn(Stock.none(ProductId.of(P9), Instant.now()));
 
-        mvc.perform(get("/stocks/" + P9)).andExpect(status().isNotFound());
+        mvc.perform(get("/stocks/" + P9))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(0))
+                .andExpect(jsonPath("$.reserved").value(0));
     }
 
     @Test
