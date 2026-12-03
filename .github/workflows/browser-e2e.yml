@@ -35,7 +35,7 @@ jobs:
           node-version: 26
 
       - name: bootJar
-        run: ./gradlew :services:order-service:bootJar :services:inventory-service:bootJar :services:point-service:bootJar :services:payment-service:bootJar :services:notification-service:bootJar :services:auth-service:bootJar :services:product-service:bootJar :services:search-service:bootJar :services:gateway:bootJar
+        run: ./gradlew :services:order-service:bootJar :services:inventory-service:bootJar :services:point-service:bootJar :services:payment-service:bootJar :services:notification-service:bootJar :services:auth-service:bootJar :services:product-service:bootJar :services:search-service:bootJar :services:coupon-service:bootJar :services:gateway:bootJar
 
       # 버전은 frontend/package.json 의 packageManager 와 같게
       - name: 화면 SPA 빌드 (사용자·관리자·인증)
@@ -52,7 +52,7 @@ jobs:
       - name: 서비스·화면 기동
         run: |
           mkdir -p logs
-          for svc in auth-service product-service search-service inventory-service point-service payment-service order-service notification-service gateway; do
+          for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service notification-service gateway; do
             nohup java -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
           done
           # 사용자 SPA(:5173). vite preview 가 /api·로그인 경로를 Gateway(:8000)로 넘긴다 (Vite 프록시, 설계 문서 7-2)

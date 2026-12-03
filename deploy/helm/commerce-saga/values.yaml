@@ -91,6 +91,9 @@ kafka:
     - point.reply
     - payment.command
     - payment.reply
+    # 쿠폰 사용·복원 (ADR 0028)
+    - coupon.command
+    - coupon.reply
     - order.events
     - auth.events
     # products 테이블 CDC (검색용, ADR 0010). 키가 상품 id
@@ -153,6 +156,11 @@ services:
   payment-service:
     port: 8084
     db: payment
+    outbox: true
+  # 쿠폰 (ADR 0028). 쿠폰 사용 응답 outbox
+  coupon-service:
+    port: 8090
+    db: coupon
     outbox: true
   notification-service:
     port: 8085

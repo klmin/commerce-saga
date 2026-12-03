@@ -69,6 +69,7 @@ flowchart TB
 | notification-service | 8085 | 주문 결과 알림, 재입고 알림 신청·알림 (ADR 0026) | `notification_db` | `order.events`, `inventory.events` | - |
 | product-service | 8087 | 상품·가격·카테고리·대표 이미지, 관리 이력, 공개 조회 API | `product_db`, RustFS(이미지) | HTTP | (테이블 CDC 만) |
 | search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events` | - |
+| coupon-service | 8090 | 정액 쿠폰 생성(관리자)·선착순 받기, 주문의 쿠폰 사용·복원 (ADR 0028) | `coupon_db` | HTTP, `coupon.command` | `coupon.reply` |
 
 - Postgres 는 로컬에서 하나지만 서비스마다 DB 와 계정이 따로다. 다른 서비스 DB 에 접근하지 않는다
 - 서비스끼리 모듈을 공유하지 않는다. 공유는 `libs/messaging-contract`(메시지 스키마)와 `libs/outbox`(인프라)뿐

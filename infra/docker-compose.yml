@@ -120,11 +120,11 @@ services:
         # auth.events: 키가 userId(UUID 문자열) (가입 → 포인트 계정, 후속 2 A-3-2)
         # product.cdc.products: products 테이블 CDC(검색용, ADR 0010). 키가 상품 id
         # inventory.events: 재고 "살 수 있음 ↔ 품절" 전환(검색 품절 표시, ADR 0025). 키가 상품 id
-        for t in inventory.command inventory.reply inventory.events point.command point.reply payment.command payment.reply order.events auth.events product.cdc.products inventory.command.DLT inventory.reply.DLT inventory.events.DLT point.command.DLT point.reply.DLT payment.command.DLT payment.reply.DLT order.events.DLT auth.events.DLT product.cdc.products.DLT; do
+        for t in inventory.command inventory.reply inventory.events point.command point.reply payment.command payment.reply coupon.command coupon.reply order.events auth.events product.cdc.products inventory.command.DLT inventory.reply.DLT inventory.events.DLT point.command.DLT point.reply.DLT payment.command.DLT payment.reply.DLT coupon.command.DLT coupon.reply.DLT order.events.DLT auth.events.DLT product.cdc.products.DLT; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$t" --partitions 3 --replication-factor 1
         done
         # Debezium 커넥터 heartbeat (heartbeat.interval.ms). 트래픽이 없는 DB 의 slot 위치를 앞으로 옮긴다 (시나리오 5)
-        for c in order-outbox inventory-outbox point-outbox payment-outbox auth-outbox product-cdc; do
+        for c in order-outbox inventory-outbox point-outbox payment-outbox auth-outbox product-cdc coupon-outbox; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "__debezium-heartbeat.$$c" --partitions 1 --replication-factor 1
         done
     restart: "no"
@@ -166,6 +166,7 @@ services:
       PAYMENT_DB_PASSWORD: payment_svc
       AUTH_DB_PASSWORD: auth_svc
       PRODUCT_DB_PASSWORD: product_svc
+      COUPON_DB_PASSWORD: coupon_svc
     ports:
       # 8083 은 point-service 가 쓰므로 호스트에는 8088 로 연다
       - "${CONNECT_PORT:-8088}:8083"
@@ -206,7 +207,7 @@ services:
     environment:
       # tail sampling: 오류·느린 trace 를 뺀 나머지 중 남길 비율(%). actuator trace 는 늘 버린다
       TRACE_SAMPLING_PERCENT: ${TRACE_SAMPLING_PERCENT:-100}
-      # 메트릭을 긁을 서비스 9개. 서비스는 호스트에서 뜨므로 host.docker.internal (리눅스 CI 는 아래 extra_hosts 의 host-gateway)
+      # 메트릭을 긁을 서비스 10개. 서비스는 호스트에서 뜨므로 host.docker.internal (리눅스 CI 는 아래 extra_hosts 의 host-gateway)
       METRICS_SERVICE_TARGETS: >-
         [{"__address__":"host.docker.internal:8081","service":"order-service"},
         {"__address__":"host.docker.internal:8082","service":"inventory-service"},
@@ -216,6 +217,7 @@ services:
         {"__address__":"host.docker.internal:8086","service":"auth-service"},
         {"__address__":"host.docker.internal:8087","service":"product-service"},
         {"__address__":"host.docker.internal:8089","service":"search-service"},
+        {"__address__":"host.docker.internal:8090","service":"coupon-service"},
         {"__address__":"host.docker.internal:8000","service":"gateway"}]
     extra_hosts:
       - "host.docker.internal:host-gateway"

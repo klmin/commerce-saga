@@ -123,6 +123,7 @@ services:
         {"__address__":"auth-service:8086","service":"auth-service"},
         {"__address__":"product-service:8087","service":"product-service"},
         {"__address__":"search-service:8089","service":"search-service"},
+        {"__address__":"coupon-service:8090","service":"coupon-service"},
         {"__address__":"gateway:8000","service":"gateway"}]
 
   product-service:
@@ -185,6 +186,16 @@ services:
       SERVER_PORT: 8084
       PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/payment_db
 
+  # 쿠폰 (후속 16, ADR 0028)
+  coupon-service:
+    <<: *service
+    build: { <<: *build, args: { JAR: services/coupon-service/build/libs/coupon-service-0.0.1-SNAPSHOT.jar } }
+    image: commerce-saga/coupon-service:local
+    environment:
+      <<: *env
+      SERVER_PORT: 8090
+      COUPON_DB_URL: jdbc:postgresql://postgres:5432/coupon_db
+
   notification-service:
     <<: *service
     build: { <<: *build, args: { JAR: services/notification-service/build/libs/notification-service-0.0.1-SNAPSHOT.jar } }
@@ -217,6 +228,7 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       PRODUCT_SERVICE_URL: http://product-service:8087
       SEARCH_SERVICE_URL: http://search-service:8089
+      COUPON_SERVICE_URL: http://coupon-service:8090
       # 전달 헤더(X-Forwarded-*)를 믿을 앞단 = Caddy. compose 네트워크 대역 (docker 기본 사설 대역)
       GATEWAY_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1
       # BFF 로그인: 화면별 클라이언트·돌아올 곳 (설계 문서 7-3·7-4)
