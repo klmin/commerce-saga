@@ -26,7 +26,8 @@ flowchart TB
     gw --> order
     gw --> product
     gw --> search
-    order -. "주문 때 가격 조회 (유일한 동기 호출)" .-> product
+    order -. "주문 때 가격 조회 (동기)" .-> product
+    order -. "주문 전 재고 확인 (동기, 실패 시 건너뜀)" .-> inventory
 
     kafka{{Kafka\n커맨드 · 응답 · 이벤트 · CDC}}
     order <-->|"outbox → *.command / *.reply"| kafka
@@ -85,9 +86,11 @@ flowchart TB
 - 메시지 키 = `orderId` (주문 단위 순서). `auth.events` 는 `userId`, `product.cdc.products`·`inventory.events` 는 상품 id ([ADR 0005](adr/0005-message-key-and-topic-rules.md))
 - 헤더: `id`(= 보낸 쪽 outbox id, 멱등 키), `type`(메시지 종류), `traceparent`(trace 문맥)
 - 스키마는 필드 추가만. 삭제·이름·타입·의미 변경은 새 타입으로
-- 동기 HTTP 는 두 경우뿐
+- 동기 HTTP 는 이 경우뿐
   - 브라우저 → Gateway → 서비스 (조회와 사용자 요청 접수)
-  - 주문 생성 때 order → product 가격 조회 ([ADR 0016](adr/0016-order-price-sync-query.md)). 화면 가격과 다르면 409, product 가 멈추면 새 주문만 503. Saga 리스너 안에서는 동기 조회를 하지 않는다
+  - 주문 생성 때 order → product 가격 조회 ([ADR 0016](adr/0016-order-price-sync-query.md)). 화면 가격과 다르면 409, product 가 멈추면 새 주문만 503
+  - 주문 생성 때 order → inventory 재고 확인 ([ADR 0025](adr/0025-stock-availability-read-model.md)). 모자라면 409, 확인할 수 없으면(타임아웃·오류·서킷 열림) 건너뛰고 주문을 받는다. 재고를 지키는 것은 Saga 재고 예약이다
+  - 두 호출 모두 HTTP Interface + 서킷 브레이커(ADR 0016 보완). Saga 리스너 안에서는 동기 조회를 하지 않는다
 - 외부 시스템(PG, RustFS)은 그 서비스의 `adapter.out` 에서 트랜잭션 밖으로 부른다. 돈을 바꾸는 호출이 타임아웃이면 실패가 아니라 "결과 모름"으로 두고 조회로 확정한다 ([ADR 0007](adr/0007-saga-timeout.md))
 
 ## 4. 주문 Saga
@@ -107,6 +110,7 @@ sequenceDiagram
     B->>G: POST /api/orders (세션 쿠키, Idempotency-Key)
     G->>O: POST /orders (Bearer JWT)
     O->>P: 가격 조회 (동기)
+    O->>I: 재고 확인 (동기, 모자라면 409, 실패 시 건너뜀)
     O->>O: 주문 + Saga(RESERVING_STOCK) + outbox(ReserveStock) 한 트랜잭션
     O-->>B: 201 주문 (PENDING, 화면은 1초마다 상태 조회)
     O--)K: relay: ReserveStock

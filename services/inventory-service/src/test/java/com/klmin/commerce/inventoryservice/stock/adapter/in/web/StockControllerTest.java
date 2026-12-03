@@ -57,4 +57,27 @@ class StockControllerTest {
     void getStock_invalidId_returns400() throws Exception {
         mvc.perform(get("/stocks/not-a-uuid")).andExpect(status().isBadRequest());
     }
+
+    // 여러 상품 (order 의 주문 전 확인, ADR 0025)
+    @Test
+    void getStocks_byIds() throws Exception {
+        given(getStockUseCase.getStocks(java.util.List.of(P1, P9))).willReturn(java.util.List.of(
+                Stock.restore(ProductId.of(P1), 7, 3, Instant.now()), Stock.none(ProductId.of(P9), Instant.now())));
+
+        mvc.perform(get("/stocks").param("ids", P1 + "," + P9))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].productId").value(P1.toString()))
+                .andExpect(jsonPath("$.items[0].available").value(7))
+                .andExpect(jsonPath("$.items[1].productId").value(P9.toString()))
+                .andExpect(jsonPath("$.items[1].available").value(0));
+    }
+
+    @Test
+    void getStocks_tooMany_isBadRequest() throws Exception {
+        given(getStockUseCase.getStocks(org.mockito.ArgumentMatchers.anyList()))
+                .willThrow(new com.klmin.commerce.inventoryservice.common.error.DomainValidationException("too many"));
+
+        mvc.perform(get("/stocks").param("ids", P1.toString())).andExpect(status().isBadRequest());
+        mvc.perform(get("/stocks").param("ids", "not-a-uuid")).andExpect(status().isBadRequest());
+    }
 }

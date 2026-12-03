@@ -12,7 +12,8 @@
 #
 # 확인하는 것
 #   1. 정상 주문(포인트 일부 사용) -> COMPLETED. 포인트 차감, 결제 승인, 재고 판매 확정(reserved 원복)
-#   2. 품절 상품 포함 주문 -> CANCELLED. 함께 주문한 상품 재고도 그대로
+#   2. 품절 상품 포함 주문 -> 409 (주문 전 재고 확인, ADR 0025). 주문을 만들지 않고 함께 주문한 상품 재고도 그대로
+#   2b. 마지막 1개를 둘이 동시에 -> 하나 COMPLETED, 하나는 재고 예약 실패로 CANCELLED (확인을 지나도 Saga 가 지킨다)
 #   3. 결제 실패 주입 -> 포인트 환불 -> 재고 해제 -> CANCELLED (보상 순서 검증)
 #   4. 다른 사용자의 주문·결제 조회 -> 404
 set -euo pipefail
@@ -100,13 +101,61 @@ wait_until "stock confirmed" reserved_is "$PRODUCT_KEYBOARD" "$reserved_before"
 expect_eq "상품 1 available" $(( avail_before - 2 )) "$(stock "$PRODUCT_KEYBOARD" | field available)"
 expect_eq "Saga 단계" COMPLETED "$(saga "$USER1" "$order_id" | field state)"
 
-echo "== 2. 품절 상품 포함 주문 -> CANCELLED, 아무 재고도 잡지 않음"
+echo "== 2. 품절 상품 포함 주문 -> 409 (주문 전 재고 확인, ADR 0025), 주문을 만들지 않음"
 avail2_before=$(stock "$PRODUCT_MOUSE" | field available)
-order=$(place_order "$USER1" "{\"lines\":[{\"productId\":\"$PRODUCT_MOUSE\",\"quantity\":1,\"unitPrice\":25000},{\"productId\":\"$PRODUCT_MONITOR_ARM\",\"quantity\":1,\"unitPrice\":45000}]}")
-oos_id=$(echo "$order" | field orderId)
-wait_until "order CANCELLED" status_is 1 "$oos_id" CANCELLED
-expect_eq "cancelReason" "insufficient stock: productId=$PRODUCT_MONITOR_ARM" "$(get_order "$USER1" "$oos_id" | field cancelReason)"
+oos_body=$(mktemp)
+code=$(curl -s -o "$oos_body" -w '%{http_code}' -X POST "$ORDER_URL/orders" -H 'Content-Type: application/json' \
+  -H "$(auth "$USER1")" \
+  -d "{\"lines\":[{\"productId\":\"$PRODUCT_MOUSE\",\"quantity\":1,\"unitPrice\":25000},{\"productId\":\"$PRODUCT_MONITOR_ARM\",\"quantity\":1,\"unitPrice\":45000}]}")
+expect_eq "품절 주문 응답" 409 "$code"
+grep -q "\"insufficientStock\":\[{\"productId\":\"$PRODUCT_MONITOR_ARM\",\"requested\":1,\"available\":0}\]" "$oos_body" \
+  || { echo "FAIL: 409 본문에 품절 상품이 없음: $(cat "$oos_body")" >&2; exit 1; }
+echo "  ok  insufficientStock = [$PRODUCT_MONITOR_ARM 요청 1, 가용 0]"
+rm -f "$oos_body"
 expect_eq "상품 2 available" "$avail2_before" "$(stock "$PRODUCT_MOUSE" | field available)"
+
+echo "== 2b. 마지막 1개를 둘이 동시에 -> 하나 COMPLETED, 하나는 재고 예약 실패로 CANCELLED (Saga 보상)"
+# 주문 전 확인은 둘 다 통과한다(예약은 그 뒤 Kafka 로 일어남). 재고를 지키는 것은 Saga 의 재고 예약(조건부 UPDATE)이다
+adjust_stock() { # 상품 id, 증감
+  curl -sf -X POST "$INVENTORY_URL/admin/stocks/$1/adjustments" -H "$(auth "$ADMIN")" \
+    -H "Idempotency-Key: smoke-saga-2b-$(now_ms)-$RANDOM" -H 'Content-Type: application/json' \
+    -d "{\"delta\":$2,\"reason\":\"smoke-saga 2b\"}" > /dev/null
+}
+last_unit="{\"lines\":[{\"productId\":\"$PRODUCT_MONITOR_ARM\",\"quantity\":1,\"unitPrice\":45000}]}"
+raced=false
+for attempt in 1 2 3; do
+  [ "$(stock "$PRODUCT_MONITOR_ARM" | field available)" = 0 ] || { echo "FAIL: 시드 5 가용이 0 이 아님" >&2; exit 1; }
+  adjust_stock "$PRODUCT_MONITOR_ARM" 1
+  a=$(mktemp); b=$(mktemp)
+  place_order "$USER3" "$last_unit" > "$a" & pa=$!
+  place_order "$USER4" "$last_unit" > "$b" & pb=$!
+  if wait "$pa" && wait "$pb"; then
+    race_a=$(field orderId < "$a"); race_b=$(field orderId < "$b")
+    rm -f "$a" "$b"
+    raced=true
+    break
+  fi
+  # 드물게 늦은 쪽의 확인이 앞 주문의 예약 뒤에 와서 409 가 된다. 남은 재고를 비우고 다시 시도한다
+  wait || true
+  rm -f "$a" "$b"
+  echo "  ..  $attempt 번째 시도에서 한쪽이 주문 전 확인에서 거절됨, 다시 시도"
+  left=$(stock "$PRODUCT_MONITOR_ARM" | field available)
+  [ "$left" = 0 ] || adjust_stock "$PRODUCT_MONITOR_ARM" "-$left"
+  sleep 2
+done
+[ "$raced" = true ] || { echo "FAIL: 세 번 모두 두 주문이 동시에 접수되지 않음" >&2; exit 1; }
+terminal() { local s; s=$(get_order "$1" "$2" | field status); [ "$s" = COMPLETED ] || [ "$s" = CANCELLED ]; }
+wait_until "race order A terminal" terminal "$USER3" "$race_a"
+wait_until "race order B terminal" terminal "$USER4" "$race_b"
+statuses="$(get_order "$USER3" "$race_a" | field status) $(get_order "$USER4" "$race_b" | field status)"
+case "$statuses" in
+  "COMPLETED CANCELLED") loser_user=$USER4; loser=$race_b ;;
+  "CANCELLED COMPLETED") loser_user=$USER3; loser=$race_a ;;
+  *) echo "FAIL: 하나는 COMPLETED, 하나는 CANCELLED 여야 하는데 $statuses" >&2; exit 1 ;;
+esac
+expect_eq "진 쪽 cancelReason" "insufficient stock: productId=$PRODUCT_MONITOR_ARM" \
+  "$(get_order "$loser_user" "$loser" | field cancelReason)"
+expect_eq "시드 5 available (이긴 쪽이 가져감)" 0 "$(stock "$PRODUCT_MONITOR_ARM" | field available)"
 
 echo "== 3. 결제 실패 -> 포인트 환불 -> 재고 해제 -> CANCELLED"
 set_pg DECLINE

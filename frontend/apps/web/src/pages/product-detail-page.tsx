@@ -96,8 +96,7 @@ function Detail({ product }: { product: Product }) {
             </div>
             {state.kind === "soldOut" && (
               <p className="text-sm text-muted-foreground">
-                품절이어도 주문할 수 있습니다. 재고 예약 단계에서 실패하고 주문이 취소되는 과정을
-                주문 상세에서 볼 수 있습니다.
+                품절된 상품은 주문할 수 없습니다. 입고되면 다시 주문할 수 있습니다.
               </p>
             )}
             <div className="flex flex-wrap gap-2">

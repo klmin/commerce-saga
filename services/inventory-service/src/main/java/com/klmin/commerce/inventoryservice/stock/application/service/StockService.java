@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -283,6 +284,19 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
     public Stock getStock(UUID productId) {
         ProductId id = ProductId.of(productId);
         return stockPort.findById(id).orElseGet(() -> Stock.none(id, clock.instant()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Stock> getStocks(Collection<UUID> productIds) {
+        List<ProductId> ids = productIds.stream().distinct().map(ProductId::of).toList();
+        if (ids.isEmpty() || ids.size() > MAX_IDS) {
+            throw new DomainValidationException("상품은 1~" + MAX_IDS + "개까지 물을 수 있습니다.");
+        }
+        Map<ProductId, Stock> found = stockPort.findAll(ids).stream()
+                .collect(Collectors.toMap(Stock::productId, Function.identity()));
+        Instant now = clock.instant();
+        return ids.stream().map(id -> found.getOrDefault(id, Stock.none(id, now))).toList();
     }
 
     private void reject(ReserveStockCommand command, List<ReservationLine> lines, String reason, Instant now) {
