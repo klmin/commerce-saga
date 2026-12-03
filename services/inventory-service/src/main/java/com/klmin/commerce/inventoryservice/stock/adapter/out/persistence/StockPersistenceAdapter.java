@@ -80,6 +80,12 @@ class StockPersistenceAdapter implements StockPort {
     }
 
     @Override
+    public List<ProductId> markInitiallyAnnounced(int limit) {
+        repository.flush();
+        return repository.markInitiallyAnnounced(limit).stream().map(ProductId::of).toList();
+    }
+
+    @Override
     public void createIfAbsent(ProductId productId, Instant now) {
         repository.insertIfAbsent(productId.value(), now);
     }

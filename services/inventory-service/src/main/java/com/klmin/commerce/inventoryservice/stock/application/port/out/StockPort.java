@@ -30,6 +30,12 @@ public interface StockPort {
      * @param reserved 모든 줄을 차감했는가
      * @param soldOut  이 예약으로 품절이 된 상품들 (reserved 일 때만 의미가 있다)
      */
+    /**
+     * 한 번도 알리지 않았는데 가용이 있는 행(availability version 0, available > 0)을 최대 limit 개 잠가(SKIP LOCKED)
+     * version 1 로 바꾸고 그 상품들을 돌려준다 (ADR 0025)
+     */
+    List<ProductId> markInitiallyAnnounced(int limit);
+
     record ReserveResult(boolean reserved, List<AvailabilityChange> soldOut) {
 
         public static ReserveResult failed() {

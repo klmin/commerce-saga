@@ -27,9 +27,11 @@
 - `version` 은 상품별로 전환마다 1씩 오르는 값이다. `stocks.availability_version`(V10)에 두고, 전환을 일으킨 **같은 UPDATE 안에서** 올린다. 행 락 순서 = 커밋 순서라 version 은 커밋 순서와 같다. 받는 쪽은 이 값으로 늦게 온·중복된 이벤트를 거른다
 - 예약의 조건부 UPDATE(ADR 0023)는 `RETURNING` 으로 바뀐 뒤 `available` 과 `availability_version` 을 받아, 0 이 됐을 때만 outbox 를 더 쓴다. 엔티티로 바꾸는 경로(해제·반환·관리자 증감)는 도메인 `Stock` 이 전후를 비교해 알린다
 - 남은 수량은 싣지 않는다. 매 예약마다 내면 인기 상품 하나에 초당 수백 건(시나리오 18)이 검색으로 흐르는데, 검색이 쓰는 것은 "살 수 있나" 하나다. "N개 남음"은 상세 화면이 지금처럼 inventory 에서 바로 읽는다
-- 처음 한 번(V10): 기존 행마다 `availability_version = 1` 로 두고 지금 상태의 이벤트를 outbox 에 넣는다(id 는 Postgres 18 `uuidv7()`). 색인을 잃었을 때 다시 보내는 스크립트 `scripts/resend-stock-availability.sh` 도 둔다(같은 version 으로 다시 넣으므로 이미 반영된 곳에서는 건너뜀)
-  - 스케줄러 relay 는 이 행을 읽어 보내고 지운다. Debezium relay 는 slot 이 이미 있으면 WAL 로, 커넥터를 처음 등록하면 스냅샷(`snapshot.mode=initial`)으로 보낸다. 마이그레이션은 relay 방식을 모르므로 이 행들은 지우지 않고 남긴다(다시 나가도 같은 version 이라 받는 쪽이 건너뜀). 스크립트는 이 DB 에 outbox slot 이 있으면 `OutboxWriter` 처럼 넣고 같은 트랜잭션에서 지운다
-  - 관리자가 만들고 아직 입고하지 않은 행(version 0, 가용 0)은 알리지 않는다. 받는 쪽은 재고 정보가 없으면 품절로 본다(아래 2절)
+- 처음 한 번: V10 은 열만 더한다(기본 0 = 아직 알리지 않음). 앱의 알림 스케줄러(기본 10초)가 **version 0 이고 가용이 있는 행**(V10 이전 행·시드)을 `FOR UPDATE SKIP LOCKED` 로 잠가 version 1 로 올리고, 같은 트랜잭션에서 "살 수 있음" 이벤트를 `OutboxWriter` 로 쓴다(2026-12-03 13-1 에서 바꿈)
+  - 마이그레이션이 outbox 에 직접 넣으면 relay 방식을 몰라 Debezium 모드의 "넣고 지운다"를 지킬 수 없다(행이 남음). `OutboxWriter` 는 relay 방식대로 쓰고, Debezium slot 이 아직 없으면 롤백한다. 그러면 다음 주기에 다시 한다
+  - 품절인 행(version 0, 가용 0)은 알리지 않는다. 받는 쪽은 재고 정보가 없으면 품절로 본다(아래 2절). 이런 행이 0 에서 올라가면 그때 전환으로 version 1 이 나간다
+  - 잠근 동안 온 예약은 기다렸다가 version 1 을 보고 다음 전환을 version 2 로 낸다. 알릴 행이 없으면 빈 UPDATE 한 번이다
+- 색인을 잃었을 때 다시 보내는 스크립트 `scripts/resend-stock-availability.sh` 를 둔다. 같은 version 으로 다시 넣으므로 이미 반영된 곳에서는 건너뛴다. 이 DB 에 outbox slot 이 있으면 `OutboxWriter` 처럼 넣고 같은 트랜잭션에서 지운다
 
 ### 2. search 는 같은 문서에 재고 필드를 더하고, 두 원본의 버전을 따로 비교한다
 
@@ -69,7 +71,7 @@
 | 단계 | 범위 |
 |---|---|
 | 13-0 | 이 ADR, PROGRESS 후속 표, README ADR 목록 |
-| 13-1 | 계약 `StockAvailabilityChanged`·`Topics.INVENTORY_EVENTS`(키 규칙 문서). inventory: V10(`availability_version`, 처음 한 번 이벤트), 전환 감지(조건부 UPDATE `RETURNING`·도메인), outbox, `GET /stocks/{id}` 행 없음 = 0, 다시 보내기 스크립트. 토픽 생성(compose·Helm), Debezium 라우팅 확인. 통합 테스트(동시 예약으로 0 이 될 때 이벤트 한 번, 해제로 다시 true) |
+| 13-1 | 계약 `StockAvailabilityChanged`·`Topics.INVENTORY_EVENTS`(키 규칙 문서). inventory: V10(`availability_version`), 처음 한 번 알림 스케줄러, 전환 감지(조건부 UPDATE `RETURNING`·도메인), outbox, `GET /stocks/{id}` 행 없음 = 0, 다시 보내기 스크립트. 토픽 생성(compose·Helm), Debezium 라우팅 확인. 통합 테스트(동시 예약으로 0 이 될 때 이벤트 한 번, 해제로 다시 true) |
 | 13-2 | search: 두 쓰기를 스크립트 업데이트로, `inventory.events` 리스너, `inStock`·`inStockOnly`. 통합 테스트(순서 뒤바뀜·중복·상품보다 먼저 온 재고·삭제 뒤 재고·기존 v1 문서). 시나리오 22 |
 | 13-2b | order: 주문 전 재고 확인(HTTP Interface `inventory` 그룹 + 서킷 브레이커, 모자라면 409, 확인 실패면 건너뜀). 건너뛴 건수 메트릭. 테스트(모자람 409·확인 실패 시 진행·서킷 열림 시 진행) |
 | 13-3 | 사용자 화면: 첫 목록을 검색으로, 카드 품절은 `inStock`, "품절 제외", 검색 503 이면 지금 방식. 상세·주문 폼은 가용 0 이면 주문 버튼을 끄고 409 를 안내. e2e(새 상품 품절 → 관리자 입고 → 몇 초 안에 재고 있음) |

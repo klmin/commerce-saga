@@ -561,6 +561,22 @@ class StockServiceTest {
         assertThat(events.log).isEmpty();
     }
 
+    // 한 번도 알리지 않았는데 가용이 있는 행만 version 1 "살 수 있음"으로 한 번 알린다. 품절 행은 알리지 않는다(받는 쪽 기본값)
+    @Test
+    void initialAnnouncement_onlyUnannouncedInStock_once() {
+        stocks.put(P1, 5);
+        stocks.put(P2, 0);
+        var initial = new InitialAvailabilityService(stocks, events, Clock.fixed(NOW, ZoneOffset.UTC), 100);
+
+        assertThat(initial.announceBatch()).isEqualTo(1);
+        assertThat(initial.announceBatch()).isZero();
+
+        assertThat(events.log).containsExactly(new AvailabilityChange(ProductId.of(P1), true, 1));
+        // 알린 뒤의 전환은 version 2 부터
+        service.reserve(UUID.randomUUID(), command(UUID.randomUUID(), line(P1, 5)));
+        assertThat(events.log).last().isEqualTo(new AvailabilityChange(ProductId.of(P1), false, 2));
+    }
+
     // 예약이 롤백되면(경쟁) 알림도 같은 트랜잭션이라 나가지 않는다: 서비스는 예외 전에 알리지 않는다
     @Test
     void reserve_race_publishesNothing() {
@@ -629,6 +645,18 @@ class StockServiceTest {
         @Override
         public void update(Collection<Stock> stocks) {
             stocks.forEach(s -> store.put(s.productId(), copy(s)));
+        }
+
+        @Override
+        public List<ProductId> markInitiallyAnnounced(int limit) {
+            List<ProductId> marked = store.values().stream()
+                    .filter(s -> s.availabilityVersion() == 0 && s.available() > 0)
+                    .map(Stock::productId).limit(limit).toList();
+            marked.forEach(id -> {
+                Stock s = store.get(id);
+                store.put(id, Stock.restore(id, s.available(), s.reserved(), 1, s.updatedAt()));
+            });
+            return marked;
         }
 
         @Override

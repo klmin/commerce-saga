@@ -5,6 +5,7 @@ import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.inventory.StockAvailabilityChanged;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.AdjustStockCommand;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.AdjustStockUseCase;
+import com.klmin.commerce.inventoryservice.stock.application.port.in.AnnounceInitialAvailabilityUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReleaseStockUseCase;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockCommand;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ReserveStockUseCase;
@@ -35,7 +36,7 @@ import static org.awaitility.Awaitility.await;
 
 /**
  * 재고 "살 수 있음 ↔ 품절" 전환 → outbox → relay → inventory.events (ADR 0025).
- * 실제 Postgres 에서 예약 조건부 UPDATE 의 RETURNING·version 증가와 V10 처음 한 번 이벤트를 본다.
+ * 실제 Postgres 에서 예약 조건부 UPDATE 의 RETURNING·version 증가와 처음 한 번 알림을 본다.
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -54,6 +55,9 @@ class StockAvailabilityEventsIntegrationTest {
 
     @Autowired
     AdjustStockUseCase adjustStockUseCase;
+
+    @Autowired
+    AnnounceInitialAvailabilityUseCase announceUseCase;
 
     @Autowired
     ConsumerFactory<String, String> consumerFactory;
@@ -78,18 +82,27 @@ class StockAvailabilityEventsIntegrationTest {
         consumer.close();
     }
 
-    // V10: 이미 있던 행마다 지금 상태를 version 1 로 한 번 알린다
+    // 한 번도 알리지 않았는데 가용이 있는 행(V10 이전 행·시드)은 "살 수 있음" version 1 로 한 번 알린다.
+    // 스케줄러와 겹쳐 불러도 SKIP LOCKED·version 조건으로 한 번만 나간다. 품절 시드(P5)는 알리지 않는다(받는 쪽 기본값이 품절)
     @Test
-    void migration_publishesCurrentStateOnce() {
-        List<StockAvailabilityChanged> events = awaitEvents(P5, 1);
+    void unannouncedInStockRows_areAnnouncedOnce() {
+        UUID productId = UUID.randomUUID();
+        jdbc.update("insert into stocks (product_id, available, reserved, updated_at) values (?, 4, 0, now())",
+                productId);
 
+        announceUseCase.announceBatch();
+        announceUseCase.announceBatch();
+
+        List<StockAvailabilityChanged> events = awaitEvents(productId, 1);
         assertThat(events.getFirst()).satisfies(e -> {
-            assertThat(e.productId()).isEqualTo(P5);
-            assertThat(e.inStock()).isFalse();
+            assertThat(e.productId()).isEqualTo(productId);
+            assertThat(e.inStock()).isTrue();
             assertThat(e.version()).isEqualTo(1);
             assertThat(e.occurredAt()).isNotNull();
         });
-        assertThat(version(P5)).isEqualTo(1);
+        assertThat(version(productId)).isEqualTo(1);
+        assertThat(version(P5)).isZero();
+        assertNoMoreEvents(productId, 1);
     }
 
     // 마지막 재고를 잡은 예약만 품절을 알리고, 해제로 다시 살 수 있게 되면 다음 version 으로 알린다
@@ -104,9 +117,9 @@ class StockAvailabilityEventsIntegrationTest {
 
         List<StockAvailabilityChanged> events = awaitEvents(productId, 2);
         assertThat(events).extracting(StockAvailabilityChanged::inStock, StockAvailabilityChanged::version)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple(false, 1L),
-                        org.assertj.core.groups.Tuple.tuple(true, 2L));
-        assertThat(version(productId)).isEqualTo(2);
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(false, 2L),
+                        org.assertj.core.groups.Tuple.tuple(true, 3L));
+        assertThat(version(productId)).isEqualTo(3);
         assertNoMoreEvents(productId, 2);
     }
 
@@ -133,8 +146,8 @@ class StockAvailabilityEventsIntegrationTest {
                 .isZero();
         assertThat(awaitEvents(productId, 1)).extracting(StockAvailabilityChanged::inStock,
                         StockAvailabilityChanged::version)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple(false, 1L));
-        assertThat(version(productId)).isEqualTo(1);
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(false, 2L));
+        assertThat(version(productId)).isEqualTo(2);
         assertNoMoreEvents(productId, 1);
     }
 
@@ -154,10 +167,11 @@ class StockAvailabilityEventsIntegrationTest {
         assertThat(event.version()).isEqualTo(1);
     }
 
+    /** 이미 "살 수 있음" version 1 로 알린 재고 (처음 알림 스케줄러가 건드리지 않게) */
     private UUID newStock(int available) {
         UUID productId = UUID.randomUUID();
-        jdbc.update("insert into stocks (product_id, available, reserved, updated_at) values (?, ?, 0, now())",
-                productId, available);
+        jdbc.update("insert into stocks (product_id, available, reserved, updated_at, availability_version) "
+                + "values (?, ?, 0, now(), 1)", productId, available);
         return productId;
     }
 

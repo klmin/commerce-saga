@@ -32,6 +32,16 @@ interface StockJpaRepository extends JpaRepository<StockJpaEntity, UUID> {
     List<Object[]> reserveIfAvailable(@Param("productId") UUID productId, @Param("quantity") long quantity,
                                       @Param("now") Instant now);
 
+    // 처음 한 번 "살 수 있음" 알림 (ADR 0025). 예약·다른 인스턴스가 잡은 행은 건너뛴다(다음 주기에 다시)
+    @Query(value = """
+            update stocks set availability_version = 1
+            where product_id in (
+                select product_id from stocks where availability_version = 0 and available > 0
+                order by product_id limit :limit for update skip locked)
+            returning product_id
+            """, nativeQuery = true)
+    List<UUID> markInitiallyAnnounced(@Param("limit") int limit);
+
     // 없을 때만 0 으로. 동시에 같은 행을 넣으면 뒤 INSERT 는 앞 트랜잭션이 끝날 때까지 기다렸다가 건너뛴다
     @Modifying
     @Query(value = """
