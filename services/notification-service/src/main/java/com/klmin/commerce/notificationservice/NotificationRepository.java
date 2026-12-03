@@ -38,7 +38,7 @@ class NotificationRepository {
         return jdbc.sql("""
                         insert into notifications (id, order_id, user_id, type, cancellation_id, message)
                         values (?, ?, ?, ?, cast(? as uuid), ?)
-                        on conflict (order_id, type, cancellation_id) do nothing
+                        on conflict (order_id, type, cancellation_id) where order_id is not null do nothing
                         """)
                 .params(UuidCreator.getTimeOrderedEpoch(), orderId, userId, type, cancellationId, message)
                 .update() == 1;
@@ -47,7 +47,7 @@ class NotificationRepository {
     /** 최신순. beforeId 가 있으면 그보다 오래된 것 (커서 페이징) */
     List<Notification> findByUser(UUID userId, UUID beforeId, int size) {
         return jdbc.sql("""
-                        select id, order_id, type, message, created_at
+                        select id, order_id, type, message, created_at, product_id
                         from notifications
                         where user_id = :userId and (:beforeId::uuid is null or id < :beforeId::uuid)
                         order by id desc
@@ -60,6 +60,14 @@ class NotificationRepository {
                 .list();
     }
 
-    record Notification(UUID id, UUID orderId, String type, String message, Instant createdAt) {
+    /**
+     * @param orderId   주문 알림의 주문. 재입고 알림(ADR 0026)은 null
+     * @param productId 재입고 알림의 상품(화면이 이름·상세 링크를 붙인다). 주문 알림은 null
+     */
+    record Notification(UUID id, UUID orderId, String type, String message, Instant createdAt, UUID productId) {
+
+        Notification(UUID id, UUID orderId, String type, String message, Instant createdAt) {
+            this(id, orderId, type, message, createdAt, null);
+        }
     }
 }
