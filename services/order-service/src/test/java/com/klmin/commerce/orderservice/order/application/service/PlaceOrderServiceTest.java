@@ -203,14 +203,38 @@ class PlaceOrderServiceTest {
         assertThat(stock.calls).isZero();
     }
 
+    // 같은 키 요청 둘이 겹침: 뒤 요청의 재고 확인 사이에 앞 요청이 커밋되고 재고를 가져갔다.
+    // 뒤 요청은 409 가 아니라 앞 요청이 만든 주문을 돌려받는다 (주문은 하나)
+    @Test
+    void sameKeyCommittedDuringStockCheck_returnsThatOrder_not409() {
+        stock.available = Map.of(pid(10), 2L, pid(11), 1L);
+        PlaceOrderResult[] first = new PlaceOrderResult[1];
+        stock.onNextCall = () -> {
+            first[0] = service.placeOrder(command("k5", 1_000L));   // 앞 요청 (그 시점엔 재고 있음)
+            stock.available = Map.of(pid(10), 0L, pid(11), 0L);     // Saga 가 예약해 가용 0
+        };
+
+        PlaceOrderResult again = service.placeOrder(command("k5", 1_000L));
+
+        assertThat(again.created()).isFalse();
+        assertThat(again.order().id()).isEqualTo(first[0].order().id());
+        assertThat(orders.store).hasSize(1);
+    }
+
     static final class FakeStock implements StockCheckPort {
 
         Map<UUID, Long> available = Map.of();
         int calls;
+        Runnable onNextCall;
 
         @Override
         public java.util.Optional<Map<UUID, Long>> availableQuantities(Collection<UUID> productIds) {
             calls++;
+            if (onNextCall != null) {
+                Runnable hook = onNextCall;
+                onNextCall = null;
+                hook.run();
+            }
             if (available == null) {
                 return java.util.Optional.empty();
             }

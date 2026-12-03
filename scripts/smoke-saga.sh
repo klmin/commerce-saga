@@ -127,8 +127,8 @@ for attempt in 1 2 3; do
   [ "$(stock "$PRODUCT_MONITOR_ARM" | field available)" = 0 ] || { echo "FAIL: 시드 5 가용이 0 이 아님" >&2; exit 1; }
   adjust_stock "$PRODUCT_MONITOR_ARM" 1
   a=$(mktemp); b=$(mktemp)
-  place_order "$USER1" "$last_unit" > "$a" & pa=$!
-  place_order "$USER2" "$last_unit" > "$b" & pb=$!
+  place_order "$USER3" "$last_unit" > "$a" & pa=$!
+  place_order "$USER4" "$last_unit" > "$b" & pb=$!
   if wait "$pa" && wait "$pb"; then
     race_a=$(field orderId < "$a"); race_b=$(field orderId < "$b")
     rm -f "$a" "$b"
@@ -145,12 +145,12 @@ for attempt in 1 2 3; do
 done
 [ "$raced" = true ] || { echo "FAIL: 세 번 모두 두 주문이 동시에 접수되지 않음" >&2; exit 1; }
 terminal() { local s; s=$(get_order "$1" "$2" | field status); [ "$s" = COMPLETED ] || [ "$s" = CANCELLED ]; }
-wait_until "race order A terminal" terminal "$USER1" "$race_a"
-wait_until "race order B terminal" terminal "$USER2" "$race_b"
-statuses="$(get_order "$USER1" "$race_a" | field status) $(get_order "$USER2" "$race_b" | field status)"
+wait_until "race order A terminal" terminal "$USER3" "$race_a"
+wait_until "race order B terminal" terminal "$USER4" "$race_b"
+statuses="$(get_order "$USER3" "$race_a" | field status) $(get_order "$USER4" "$race_b" | field status)"
 case "$statuses" in
-  "COMPLETED CANCELLED") loser_user=$USER2; loser=$race_b ;;
-  "CANCELLED COMPLETED") loser_user=$USER1; loser=$race_a ;;
+  "COMPLETED CANCELLED") loser_user=$USER4; loser=$race_b ;;
+  "CANCELLED COMPLETED") loser_user=$USER3; loser=$race_a ;;
   *) echo "FAIL: 하나는 COMPLETED, 하나는 CANCELLED 여야 하는데 $statuses" >&2; exit 1 ;;
 esac
 expect_eq "진 쪽 cancelReason" "insufficient stock: productId=$PRODUCT_MONITOR_ARM" \

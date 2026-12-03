@@ -63,7 +63,19 @@ class PlaceOrderService implements PlaceOrderUseCase {
         }
         command.lines().forEach(l -> OrderLine.of(l.productId(), l.quantity(), l.unitPrice()));
         verifyPrices(command);
-        verifyStock(command);
+        try {
+            verifyStock(command);
+        } catch (OutOfStockException e) {
+            // 같은 키의 요청이 겹치면 앞 요청이 그사이 커밋되고 Saga 가 재고를 예약해, 뒤 요청의 확인이 모자람으로 볼 수 있다.
+            // 그때는 주문이 이미 접수된 것이므로 409 가 아니라 그 주문을 돌려준다 (처음 재처리 확인 뒤에 커밋된 경우)
+            if (command.idempotencyKey() != null) {
+                Optional<PlaceOrderResult> replay = orderService.findReplay(command);
+                if (replay.isPresent()) {
+                    return replay.get();
+                }
+            }
+            throw e;
+        }
         return orderService.placeOrder(command);
     }
 
