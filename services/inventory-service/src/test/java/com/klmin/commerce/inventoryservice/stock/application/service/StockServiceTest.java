@@ -277,6 +277,29 @@ class StockServiceTest {
         assertThat(replies.log).last().isEqualTo("reserved:" + orderId);
     }
 
+    // 커맨드 묶음(ADR 0027)과 같은 락 순서: 재고 행(상품 id 순)을 먼저, 예약 행을 나중에. 순서가 엇갈리면 묶음과 주문 완료가 교착한다
+    @Test
+    void stocksAreLockedBeforeReservation_onEveryPath() {
+        reservations.lockTrace = stocks.lockTrace;
+        stocks.put(P1, 10);
+        stocks.put(P2, 10);
+        UUID confirmed = UUID.randomUUID(), released = UUID.randomUUID(), returned = UUID.randomUUID();
+        service.reserve(UUID.randomUUID(), command(confirmed, line(P2, 1), line(P1, 1)));
+        service.reserve(UUID.randomUUID(), command(released, line(P1, 1)));
+        service.reserve(UUID.randomUUID(), command(returned, line(P1, 1), line(P2, 1)));
+        stocks.lockTrace.clear();
+
+        service.confirm(UUID.randomUUID(), confirmed);
+        service.release(UUID.randomUUID(), released);
+        service.returnLines(UUID.randomUUID(), new ReturnStockLinesCommand(returned, UUID.randomUUID(), List.of(P2)));
+        service.returnStock(UUID.randomUUID(), returned);
+
+        assertThat(stocks.lockTrace).containsExactly("stocks", "reservation", "stocks", "reservation",
+                "stocks", "reservation", "stocks", "reservation");
+        assertThat(stocks.lockedInOrder).containsExactly(List.of(ProductId.of(P1), ProductId.of(P2)),
+                List.of(ProductId.of(P1)), List.of(ProductId.of(P2)), List.of(ProductId.of(P1), ProductId.of(P2)));
+    }
+
     @Test
     void confirmAndReleaseAreExclusive() {
         stocks.put(P1, 10);
@@ -661,10 +684,13 @@ class StockServiceTest {
 
         /** lockInOrder 로 잠근 상품 (부른 차례마다, 잠그는 순서대로) */
         final List<List<ProductId>> lockedInOrder = new ArrayList<>();
+        /** 잠근 차례 (재고·예약 락 순서 검사용, 예약 쪽과 같은 목록을 넣어 쓴다) */
+        List<String> lockTrace = new ArrayList<>();
 
         @Override
         public void lockInOrder(Collection<ProductId> productIds) {
             lockedInOrder.add(productIds.stream().sorted().filter(store::containsKey).toList());
+            lockTrace.add("stocks");
         }
 
         @Override
@@ -707,6 +733,7 @@ class StockServiceTest {
     static class InMemoryReservations implements StockReservationPort {
 
         final Map<UUID, StockReservation> store = new HashMap<>();
+        List<String> lockTrace = new ArrayList<>();
 
         // 저장소처럼 매번 새 객체를 돌려준다 (서비스가 update 없이 객체만 바꾸면 반영되지 않게)
         @Override
@@ -716,6 +743,7 @@ class StockServiceTest {
 
         @Override
         public Optional<StockReservation> findByOrderIdForUpdate(UUID orderId) {
+            lockTrace.add("reservation");
             return findByOrderId(orderId);
         }
 

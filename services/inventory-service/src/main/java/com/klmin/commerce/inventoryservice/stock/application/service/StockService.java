@@ -134,6 +134,7 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
             return;
         }
         Instant now = clock.instant();
+        lockStocksOf(orderId);
         Optional<StockReservation> found = reservationPort.findByOrderIdForUpdate(orderId);
         if (found.isEmpty()) {
             // 예약 전에 해제가 온 경우: 되돌릴 것은 없지만 기록을 남겨 늦게 온 ReserveStock 이 재고를 잡지 않게 한다
@@ -160,6 +161,7 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
             return;
         }
         Instant now = clock.instant();
+        lockStocksOf(orderId);
         Optional<StockReservation> found = reservationPort.findByOrderIdForUpdate(orderId);
         if (found.isEmpty()) {
             // 완료된 주문이면 예약 기록이 있어야 한다. 되돌릴 근거가 없으므로 재고는 건드리지 않고 응답만 한다
@@ -190,6 +192,7 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
             return;
         }
         Instant now = clock.instant();
+        lockStocksOf(orderId);
         Optional<StockReservation> found = reservationPort.findByOrderIdForUpdate(orderId);
         if (found.isEmpty()) {
             log.warn("예약 기록 없는 주문 완료 이벤트 (orderId={})", orderId);
@@ -216,6 +219,7 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
             return;
         }
         Instant now = clock.instant();
+        stockPort.lockInOrder(command.productIds().stream().map(ProductId::of).toList());
         StockReservation reservation = reservationPort.findByOrderIdForUpdate(command.orderId())
                 .orElseThrow(() -> new StockLinesReturnRejectedException("reservation not found: orderId="
                         + command.orderId() + ", cancellationId=" + command.cancellationId()));
@@ -251,6 +255,12 @@ class StockService implements ReserveStockUseCase, ReleaseStockUseCase, ReturnSt
         }
         log.info("이미 처리한 메시지 건너뜀: {} (messageId={}, orderId={})", type, messageId, orderId);
         return true;
+    }
+
+    // 예약 행보다 재고 행을 먼저(상품 id 순으로) 잠근다. 커맨드 묶음(ADR 0027)·주문 완료·한 건 처리가 모두 재고 → 예약 순이라
+    // 서로 교착하지 않는다. 묶음 안에서는 이미 잡은 락이라 다시 잠가도 기다리지 않는다
+    private void lockStocksOf(UUID orderId) {
+        stockPort.lockInOrder(reservationPort.productIdsOf(List.of(orderId)));
     }
 
     // 부분 취소로 돌려받은 줄은 부르는 쪽이 빼고 넘긴다 (StockReservation.activeLines, ADR 0024)
