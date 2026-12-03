@@ -1,5 +1,8 @@
 package com.klmin.commerce.searchservice;
 
+import com.klmin.commerce.contract.MessageHeaders;
+import com.klmin.commerce.contract.Topics;
+import com.klmin.commerce.contract.inventory.StockAvailabilityChanged;
 import com.klmin.commerce.searchservice.product.application.port.in.ProductSearchResult;
 import com.klmin.commerce.searchservice.product.application.port.in.SearchProductsQuery;
 import com.klmin.commerce.searchservice.product.application.port.in.SearchProductsUseCase;
@@ -80,5 +83,38 @@ class ProductCdcIndexingIntegrationTest {
 
         send(KEYBOARD, null, 1_002);
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(find("통합 시험 키보드")).isEmpty());
+    }
+
+    private static final UUID MUG = UUID.fromString("01900000-0000-7000-8000-000000000103");
+
+    private void sendStock(UUID id, boolean inStock, long version, String type) {
+        String value = "{\"productId\":\"" + id + "\",\"inStock\":" + inStock + ",\"version\":" + version
+                + ",\"occurredAt\":\"2026-12-03T00:00:00Z\"}";
+        ProducerRecord<String, String> record = new ProducerRecord<>(Topics.INVENTORY_EVENTS, id.toString(), value);
+        record.headers().add(new RecordHeader(MessageHeaders.ID,
+                UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8)));
+        if (type != null) {
+            record.headers().add(new RecordHeader(MessageHeaders.TYPE, type.getBytes(StandardCharsets.UTF_8)));
+        }
+        kafka.send(record).join();
+    }
+
+    // inventory.events → 같은 문서의 재고 필드 (ADR 0025). 상품보다 먼저 와도 되고, 늦게 온 옛 version 은 되돌리지 못한다.
+    // type 헤더가 없는 메시지는 DLT 로 가고 뒤 메시지를 막지 않는다
+    @Test
+    void stockEvents_marksInStock_ignoresOldVersion_andBadMessageDoesNotBlock() {
+        sendStock(MUG, true, 1, StockAvailabilityChanged.TYPE);
+        send(MUG, row(MUG, "통합 시험 머그", 9_000, true), 2_000);
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(find("통합 시험 머그")).singleElement().satisfies(i -> assertThat(i.inStock()).isTrue()));
+
+        sendStock(MUG, false, 3, null);   // type 없음 → DLT
+        sendStock(MUG, false, 2, StockAvailabilityChanged.TYPE);
+        sendStock(MUG, true, 1, StockAvailabilityChanged.TYPE);   // 늦게 온 옛 version
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            assertThat(find("통합 시험 머그")).singleElement().satisfies(i -> assertThat(i.inStock()).isFalse());
+            assertThat(search.search(new SearchProductsQuery("통합 시험 머그", null, null, false, null, 0, 20, null, true))
+                    .items()).isEmpty();
+        });
     }
 }

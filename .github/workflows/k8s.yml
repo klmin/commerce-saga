@@ -134,6 +134,12 @@ jobs:
           SKIP_OUTAGE: "true"
         run: bash scripts/smoke-search.sh
 
+      - name: 품절 검색 읽기 모델 (시나리오 22)
+        env:
+          KAFKA_EXEC: kubectl -n commerce exec -i commerce-dual-role-0 --
+          KAFKA_BOOTSTRAP: localhost:9092
+        run: bash scripts/smoke-stock-availability.sh
+
       # 화면 SPA(nginx)가 정적 파일을 내는지. 로그인은 edge 가 있는 argocd job 에서 본다
       - name: 화면 SPA
         run: |

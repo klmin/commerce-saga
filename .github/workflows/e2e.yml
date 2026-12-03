@@ -113,6 +113,10 @@ jobs:
       - name: 상품 검색 (시나리오 17)
         run: bash scripts/smoke-search.sh
 
+      # 재고 전환 → inventory.events → search-service: 입고·차감이 몇 초 안에 검색 inStock 에 반영, 옛 이벤트 무시 (ADR 0025)
+      - name: 품절 검색 읽기 모델 (시나리오 22)
+        run: bash scripts/smoke-stock-availability.sh
+
       # 가입 → auth.events(UserRegistered, outbox) → point-service 가 계정 생성(가입 축하 포인트) → 그 포인트로 주문
       - name: 가입 → 포인트 계정 (시나리오 13)
         run: bash scripts/smoke-signup-points.sh

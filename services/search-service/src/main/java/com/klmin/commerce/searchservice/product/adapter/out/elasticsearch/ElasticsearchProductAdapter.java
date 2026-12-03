@@ -4,6 +4,7 @@ import com.klmin.commerce.searchservice.product.application.ProductDocumentRejec
 import com.klmin.commerce.searchservice.product.application.SearchStoreUnavailableException;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductIndexPort;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductSearchPort;
+import com.klmin.commerce.searchservice.product.application.port.out.StockAvailabilityIndexPort;
 import com.klmin.commerce.searchservice.product.domain.SearchCriteria;
 import com.klmin.commerce.searchservice.product.domain.SearchPage;
 import com.klmin.commerce.searchservice.product.domain.SearchableProduct;
@@ -24,18 +25,25 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Elasticsearch 색인·검색 (ADR 0010). 공식 Java 클라이언트 대신 REST 를 직접 부른다: 쓰는 API 가 문서 쓰기·삭제·검색·
  * 색인 만들기뿐이고, OpenSearch 로 바꿀 때 클라이언트를 바꾸지 않아도 된다.
  * <ul>
- *   <li>문서 id = 상품 id(UUID 문자열), {@code version_type=external} 로 원본 LSN 을 버전으로 쓴다.
- *       저장된 버전 이하면 409 → 건너뜀
- *       (재전달·순서 뒤바뀜이 색인을 되돌리지 못한다)</li>
+ *   <li>문서 id = 상품 id(UUID 문자열). 원본이 둘이라(상품 CDC 의 LSN, 재고 이벤트의 version) 문서 하나의 외부 버전으로는
+ *       순서를 지킬 수 없다. 그래서 쓰기는 모두 스크립트 업데이트({@code _update} + painless + upsert)이고, 각자 자기 버전
+ *       필드({@code product_version}·{@code stock_version})만 비교한다. 저장된 버전 이하면 {@code noop} → 건너뜀
+ *       (재전달·순서 뒤바뀜이 색인을 되돌리지 못한다, ADR 0025)</li>
+ *   <li>이전에 외부 버전으로 쓴 문서는 ES {@code _version} 이 곧 LSN 이다. {@code product_version} 이 없고 상품 필드나
+ *       삭제 표시가 있는 문서(옛 문서)만 처음 쓸 때 {@code _version} 을 {@code product_version} 으로 옮겨 적는다</li>
+ *   <li>검색에는 상품 필드({@code name})가 있고 삭제 표시가 없는 문서만 나온다(재고 이벤트가 먼저 만든 재고 전용 문서는 빠짐).
+ *       재고 정보({@code in_stock})가 없으면 품절로 본다</li>
  *   <li>별칭 {@code products} 가 없으면 {@code products-v1} 을 만들고 별칭을 건다(처음 한 번, 여러 인스턴스가 겹쳐도 됨)</li>
  *   <li>연결 실패·5xx 는 예외 그대로(색인은 리스너가 제자리 재시도) 또는 {@link SearchStoreUnavailableException}(검색 503).
  *       문서 거절(400)은 {@link ProductDocumentRejectedException} → DLT</li>
@@ -43,7 +51,7 @@ import java.util.UUID;
  */
 @Component
 @EnableConfigurationProperties(ElasticsearchProperties.class)
-class ElasticsearchProductAdapter implements ProductIndexPort, ProductSearchPort {
+class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailabilityIndexPort, ProductSearchPort {
 
     private static final Logger log = LoggerFactory.getLogger(ElasticsearchProductAdapter.class);
 
@@ -72,24 +80,73 @@ class ElasticsearchProductAdapter implements ProductIndexPort, ProductSearchPort
                   "updatedAt": { "type": "date" },
                   "category": { "type": "keyword" },
                   "imageKey": { "type": "keyword", "index": false },
-                  "deleted": { "type": "boolean" }
+                  "deleted": { "type": "boolean" },
+                  "product_version": { "type": "long", "index": false },
+                  "in_stock": { "type": "boolean" },
+                  "stock_version": { "type": "long", "index": false }
                 }
               }
             }
             """;
 
     /**
-     * 후속 9-3 에 더한 필드 (ADR 0021). 필드 추가는 기존 색인에 바로 된다({@code PUT _mapping}, 같은 정의면 그대로 성공).
-     * 이 필드 전에 만든 색인도 시작할 때 한 번 더한다
+     * 나중에 더한 필드: 후속 9-3 (ADR 0021), 후속 13-2 (ADR 0025). 필드 추가는 기존 색인에 바로 된다
+     * ({@code PUT _mapping}, 같은 정의면 그대로 성공). 이 필드 전에 만든 색인도 시작할 때 한 번 더한다
      */
     private static final String ADDED_FIELDS = """
             {
               "properties": {
                 "category": { "type": "keyword" },
-                "imageKey": { "type": "keyword", "index": false }
+                "imageKey": { "type": "keyword", "index": false },
+                "product_version": { "type": "long", "index": false },
+                "in_stock": { "type": "boolean" },
+                "stock_version": { "type": "long", "index": false }
               }
             }
             """;
+
+    /** 상품 필드 (재고 필드와 버전 필드는 빼고). 삭제 표시 때 지운다 */
+    private static final List<String> PRODUCT_FIELDS =
+            List.of("name", "description", "price", "onSale", "updatedAt", "category", "imageKey");
+
+    /**
+     * 옛 문서(외부 버전으로 쓴 문서: product_version 이 없고 상품 필드나 삭제 표시가 있음)면 지금 _version(= 그 문서의 LSN)을
+     * product_version 으로 옮겨 적는다. 재고 전용 문서는 옮기지 않는다(그 _version 은 재고 쓰기로 오른 내부 값)
+     */
+    private static final String MIGRATE_LEGACY = """
+            if (s.product_version == null && (s.containsKey('name') || s.containsKey('deleted'))) {
+              s.product_version = ctx['_version'];
+            }
+            """;
+
+    /** 상품 CDC: product_version 보다 클 때만 상품 필드를 바꾼다. 재고 필드는 건드리지 않는다 */
+    private static final String PRODUCT_SCRIPT = "def s = ctx._source;\n" + MIGRATE_LEGACY + """
+            if (s.product_version != null && s.product_version >= params.version) { ctx.op = 'noop'; return; }
+            s.remove('deleted');
+            for (def e : params.doc.entrySet()) { s[e.getKey()] = e.getValue(); }
+            s.product_version = params.version;
+            """;
+
+    /** 상품 삭제(tombstone): 상품 필드를 지우고 삭제 표시. 재고 필드는 남긴다(뒤에 온 재고 이벤트도 삭제 표시를 지우지 않음) */
+    private static final String DELETE_SCRIPT = "def s = ctx._source;\n" + MIGRATE_LEGACY + """
+            if (s.product_version != null && s.product_version >= params.version) { ctx.op = 'noop'; return; }
+            for (def f : params.productFields) { s.remove(f); }
+            s.id = params.id;
+            s.deleted = true;
+            s.product_version = params.version;
+            """;
+
+    /** 재고 이벤트: stock_version 보다 클 때만 in_stock 을 바꾼다. 상품 필드는 건드리지 않는다. 문서가 없으면 재고 전용 문서를 만든다 */
+    private static final String STOCK_SCRIPT = "def s = ctx._source;\n" + """
+            if (s.stock_version != null && s.stock_version >= params.version) { ctx.op = 'noop'; return; }
+            """ + MIGRATE_LEGACY + """
+            s.id = params.id;
+            s.in_stock = params.inStock;
+            s.stock_version = params.version;
+            """;
+
+    /** 상품·재고 쓰기가 같은 문서에 겹칠 때 ES 가 다시 시도하는 횟수 (스크립트를 새 문서로 다시 돌린다) */
+    private static final int RETRY_ON_CONFLICT = 5;
 
     /** 버전 없는 tombstone 의 삭제 표시 버전. LSN 이 닿지 않는 큰 값(ES 외부 버전 상한 아래) */
     static final long DELETED_FOREVER_VERSION = 9_000_000_000_000_000_000L;
@@ -110,7 +167,6 @@ class ElasticsearchProductAdapter implements ProductIndexPort, ProductSearchPort
 
     @Override
     public boolean save(SearchableProduct product, long version) {
-        ensureIndex();
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("id", product.id().toString());
         doc.put("name", product.name());
@@ -120,37 +176,45 @@ class ElasticsearchProductAdapter implements ProductIndexPort, ProductSearchPort
         doc.put("updatedAt", product.updatedAt().toString());
         doc.put("category", product.category());
         doc.put("imageKey", product.imageKey());
-        Response response = call(HttpMethod.PUT,
-                "/" + alias + "/_doc/" + product.id() + "?version=" + version + "&version_type=external", doc);
-        if (response.status == 200 || response.status == 201) {
-            return true;
-        }
-        if (response.status == 409) {
-            return false;
-        }
-        throw unexpected("색인", response, product.id());
+        return update("색인", product.id(), PRODUCT_SCRIPT, Map.of("version", version, "doc", doc));
     }
 
     /**
      * 문서를 지우지 않고 삭제 표시 문서로 바꾼다(검색에서 제외). ES 가 지운 문서의 버전은 {@code index.gc_deletes} 동안만
      * 기억하므로, 진짜로 지우면 그 뒤에 재처리된 옛 행(DLT 재처리 등)이 새 문서로 들어와 지운 상품이 되살아난다.
-     * 표시 문서는 버전을 계속 들고 있어 옛 행을 409 로 막는다. 버전 없는 tombstone 은 가장 큰 버전으로 표시해 영구히 막는다
+     * 표시 문서는 product_version 을 계속 들고 있어 옛 행을 막는다. 버전 없는 tombstone 은 가장 큰 버전으로 표시해 영구히 막는다
      * (상품 id 는 다시 쓰이지 않는다)
      */
     @Override
     public boolean delete(UUID productId, Long version) {
-        ensureIndex();
         long markerVersion = version == null ? DELETED_FOREVER_VERSION : version;
-        Response response = call(HttpMethod.PUT,
-                "/" + alias + "/_doc/" + productId + "?version=" + markerVersion + "&version_type=external",
-                Map.of("id", productId.toString(), "deleted", true));
+        return update("삭제", productId, DELETE_SCRIPT, Map.of("version", markerVersion,
+                "id", productId.toString(), "productFields", PRODUCT_FIELDS));
+    }
+
+    @Override
+    public boolean saveAvailability(UUID productId, boolean inStock, long version) {
+        return update("재고 반영", productId, STOCK_SCRIPT, Map.of("version", version,
+                "id", productId.toString(), "inStock", inStock));
+    }
+
+    /**
+     * 스크립트 업데이트. 문서가 없으면 빈 문서에서 스크립트를 돌려 만든다(scripted_upsert).
+     *
+     * @return 바꿨으면 true, 버전이 같거나 옛 것이라 스크립트가 건너뛰었으면(noop) false
+     */
+    private boolean update(String what, UUID productId, String script, Map<String, Object> params) {
+        ensureIndex();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("scripted_upsert", true);
+        body.put("script", Map.of("lang", "painless", "source", script, "params", params));
+        body.put("upsert", Map.of());
+        Response response = call(HttpMethod.POST,
+                "/" + alias + "/_update/" + productId + "?retry_on_conflict=" + RETRY_ON_CONFLICT, body);
         if (response.status == 200 || response.status == 201) {
-            return true;
+            return !"noop".equals(json.readTree(response.body).path("result").asString());
         }
-        if (response.status == 409) {
-            return false;
-        }
-        throw unexpected("삭제", response, productId);
+        throw unexpected(what, response, productId);
     }
 
     @Override
@@ -163,15 +227,21 @@ class ElasticsearchProductAdapter implements ProductIndexPort, ProductSearchPort
             }
             JsonNode hits = json.readTree(response.body).path("hits");
             List<SearchableProduct> items = new ArrayList<>();
+            Set<UUID> inStock = new HashSet<>();
             for (JsonNode hit : hits.path("hits")) {
                 JsonNode s = hit.path("_source");
-                items.add(new SearchableProduct(UUID.fromString(s.path("id").asString()),
+                UUID id = UUID.fromString(s.path("id").asString());
+                items.add(new SearchableProduct(id,
                         s.path("name").asString(), s.path("description").asString(), s.path("price").longValue(),
                         s.path("onSale").booleanValue(),
                         Instant.parse(s.path("updatedAt").asString()), textOrNull(s, "category"),
                         textOrNull(s, "imageKey")));
+                // 재고 정보가 없으면 품절 (ADR 0025)
+                if (s.path("in_stock").asBoolean(false)) {
+                    inStock.add(id);
+                }
             }
-            return new SearchPage(items, hits.path("total").path("value").longValue());
+            return new SearchPage(items, hits.path("total").path("value").longValue(), inStock);
         } catch (RestClientException | IllegalStateException | JacksonException e) {
             throw new SearchStoreUnavailableException("검색 저장소 응답 없음", e);
         }
@@ -186,8 +256,13 @@ class ElasticsearchProductAdapter implements ProductIndexPort, ProductSearchPort
         List<Object> filter = new ArrayList<>();
         // 삭제 표시 문서(tombstone)는 늘 뺀다
         filter.add(Map.of("bool", Map.of("must_not", List.of(Map.of("term", Map.of("deleted", true))))));
+        // 재고 이벤트가 상품보다 먼저 만든 재고 전용 문서(상품 필드 없음)도 뺀다 (ADR 0025)
+        filter.add(Map.of("exists", Map.of("field", "name")));
         if (c.onSaleOnly()) {
             filter.add(Map.of("term", Map.of("onSale", true)));
+        }
+        if (c.inStockOnly()) {
+            filter.add(Map.of("term", Map.of("in_stock", true)));
         }
         if (c.category() != null) {
             filter.add(Map.of("term", Map.of("category", c.category())));
