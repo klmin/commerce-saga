@@ -57,8 +57,8 @@ else
   if has '^(\.github/workflows/release\.yml|scripts/release-plan\.sh)$'; then
     for i in $IMAGES; do build[$i]=1; done
   fi
-  # 백엔드 공통 입력: 공유 모듈·빌드 설정·Gradle·서비스 Dockerfile
-  if has '^(libs/|build-logic/|gradle/|settings\.gradle\.kts$|build\.gradle\.kts$|gradle\.properties$|gradlew$|deploy/docker/service\.Dockerfile$)'; then
+  # 백엔드 공통 입력: 공유 모듈·빌드 설정(루트 build.gradle.kts = OpenTelemetry agent 버전)·Gradle·서비스 Dockerfile·agent 설정(ADR 0029)
+  if has '^(libs/|build-logic/|gradle/|settings\.gradle\.kts$|build\.gradle\.kts$|gradle\.properties$|gradlew$|deploy/docker/service\.Dockerfile$|deploy/otel/)'; then
     for s in $BACKEND; do build[$s]=1; done
   fi
   for s in $BACKEND; do

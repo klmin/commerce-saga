@@ -3,7 +3,18 @@ package com.klmin.commerce.inventoryservice.stock.adapter.in.messaging;
 import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.inventoryservice.stock.application.port.in.ProcessCommandBatchUseCase;
 import io.micrometer.observation.ObservationRegistry;
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.Scope;
+import io.opentelemetry.context.propagation.TextMapGetter;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.Header;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -16,6 +27,7 @@ import org.springframework.kafka.support.micrometer.KafkaListenerObservationConv
 import org.springframework.kafka.support.micrometer.KafkaRecordReceiverContext;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,9 +42,9 @@ import java.util.UUID;
  * {@link BatchListenerFailedException} 으로 위치를 알려 지금 오류 처리(KafkaErrorHandlingConfig)가 맡는다: 앞 레코드는 커밋,
  * 일시 오류는 그 레코드부터 다시, 영구 오류는 그 레코드만 DLT. 다시 온 앞 레코드는 processed_message 로 걸러진다.
  * <p>
- * 배치 리스너에서 Spring Kafka 는 묶음 전체를 첫 레코드의 trace 로 감싼다. 그래서 컨테이너 observation 은 끄고
- * ({@link BatchObservationOffPostProcessor}), 커맨드마다 observation 을 직접 열어 그 레코드의 Kafka 헤더 traceparent 를
- * 잇는다(주문 하나 = trace 하나, ADR 0013)
+ * 배치 리스너에서 OpenTelemetry agent 는 묶음 전체를 span 하나(각 레코드 trace 로의 link)로 감싼다. 그 안에서 커맨드마다
+ * 그 레코드의 Kafka 헤더 traceparent 를 부모로 하는 처리 span 을 직접 열어 주문 하나 = trace 하나를 지킨다(ADR 0013, 0029).
+ * 컨테이너 observation(리스너 타이머)은 끄고({@link BatchObservationOffPostProcessor}) 커맨드마다 잰다
  */
 @Component
 class InventoryCommandBatchListener {
@@ -45,9 +57,34 @@ class InventoryCommandBatchListener {
     private final InventoryCommandListener handler;
     private final ProcessCommandBatchUseCase batchUseCase;
     private final ObservationRegistry observationRegistry;
-    /** 컨테이너 observation 과 같은 convention(libs/outbox MessageTracingConvention: span 에 orderId·메시지 타입). 없으면 기본 */
+    /** 리스너 타이머의 convention (등록한 것이 없으면 기본) */
     private final KafkaListenerObservationConvention convention;
     private final String groupId;
+    private final Tracer tracer = GlobalOpenTelemetry.getTracer("commerce-saga");
+
+    private static final AttributeKey<String> MESSAGING_SYSTEM = AttributeKey.stringKey("messaging.system");
+    private static final AttributeKey<String> DESTINATION = AttributeKey.stringKey("messaging.destination.name");
+    private static final AttributeKey<String> OPERATION = AttributeKey.stringKey("messaging.operation.type");
+    private static final AttributeKey<String> CONSUMER_GROUP = AttributeKey.stringKey("messaging.consumer.group.name");
+    /** agent 의 리스너 span 과 같은 이름: Tempo 에서 주문 id 로 trace 를 찾는다 */
+    private static final AttributeKey<String> MESSAGE_KEY = AttributeKey.stringKey("messaging.kafka.message.key");
+    /** agent 설정 capture-headers=type 과 같은 이름 */
+    private static final AttributeKey<java.util.List<String>> MESSAGE_TYPE =
+            AttributeKey.stringArrayKey("messaging.header.type");
+
+    private static final TextMapGetter<ConsumerRecord<String, String>> HEADERS = new TextMapGetter<>() {
+        @Override
+        public Iterable<String> keys(ConsumerRecord<String, String> record) {
+            return () -> java.util.Arrays.stream(record.headers().toArray()).map(Header::key).iterator();
+        }
+
+        @Override
+        public String get(ConsumerRecord<String, String> record, String key) {
+            Header header = record == null ? null : record.headers().lastHeader(key);
+            return header == null || header.value() == null ? null
+                    : new String(header.value(), StandardCharsets.UTF_8);
+        }
+    };
 
     @Autowired
     InventoryCommandBatchListener(InventoryCommandListener handler, ProcessCommandBatchUseCase batchUseCase,
@@ -99,10 +136,34 @@ class InventoryCommandBatchListener {
     }
 
     private void observed(ConsumerRecord<String, String> record) {
-        KafkaListenerObservation.LISTENER_OBSERVATION.observation(convention,
-                        KafkaListenerObservation.DefaultKafkaListenerObservationConvention.INSTANCE,
-                        () -> new KafkaRecordReceiverContext(record, LISTENER_ID, null, groupId, () -> null),
-                        observationRegistry)
-                .observe(() -> handler.onMessage(record));
+        Context parent = W3CTraceContextPropagator.getInstance().extract(Context.root(), record, HEADERS);
+        var span = tracer.spanBuilder(record.topic() + " process")
+                .setParent(parent)
+                .setSpanKind(SpanKind.CONSUMER)
+                .setAttribute(MESSAGING_SYSTEM, "kafka")
+                .setAttribute(DESTINATION, record.topic())
+                .setAttribute(OPERATION, "process")
+                .setAttribute(CONSUMER_GROUP, groupId);
+        if (record.key() != null) {
+            span.setAttribute(MESSAGE_KEY, record.key());
+        }
+        String type = HEADERS.get(record, "type");
+        if (type != null) {
+            span.setAttribute(MESSAGE_TYPE, java.util.List.of(type));
+        }
+        Span started = span.startSpan();
+        try (Scope ignored = parent.with(started).makeCurrent()) {
+            KafkaListenerObservation.LISTENER_OBSERVATION.observation(convention,
+                            KafkaListenerObservation.DefaultKafkaListenerObservationConvention.INSTANCE,
+                            () -> new KafkaRecordReceiverContext(record, LISTENER_ID, null, groupId, () -> null),
+                            observationRegistry)
+                    .observe(() -> handler.onMessage(record));
+        } catch (RuntimeException e) {
+            started.recordException(e);
+            started.setStatus(StatusCode.ERROR);
+            throw e;
+        } finally {
+            started.end();
+        }
     }
 }

@@ -64,11 +64,12 @@ jobs:
         run: |
           mkdir -p logs
           for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service gateway; do
-            nohup java -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
+            nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
           done
+          # 서비스 9개가 agent 를 붙여 한꺼번에 뜨면 2분을 넘긴다(ADR 0029) → 서비스마다 최대 5분
           for port in 8086 8087 8089 8090 8081 8082 8083 8084 8000; do
             url=http://localhost:$port/actuator/health
-            for i in $(seq 1 60); do
+            for i in $(seq 1 150); do
               curl -sf "$url" | grep -q UP && break
               sleep 2
             done
@@ -123,7 +124,7 @@ jobs:
 
       - name: 알림 서비스 기동 후 밀린 이벤트 처리 확인 (시나리오 8)
         run: |
-          nohup java -jar services/notification-service/build/libs/notification-service-*.jar > logs/notification-service.log 2>&1 &
+          nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/notification-service/build/libs/notification-service-*.jar > logs/notification-service.log 2>&1 &
           for i in $(seq 1 60); do
             curl -sf http://localhost:8085/actuator/health | grep -q UP && break
             sleep 2
@@ -148,10 +149,10 @@ jobs:
           bash scripts/rewind-offsets.sh payment-service payment.command
           bash scripts/rewind-offsets.sh order-service inventory.reply,point.reply,payment.reply
           for svc in $services; do
-            nohup java -jar services/$svc/build/libs/$svc-*.jar >> logs/$svc.log 2>&1 &
+            nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar >> logs/$svc.log 2>&1 &
           done
           for port in 8081 8082 8083 8084; do
-            for i in $(seq 1 60); do
+            for i in $(seq 1 150); do
               curl -sf http://localhost:$port/actuator/health | grep -q UP && break
               sleep 2
             done

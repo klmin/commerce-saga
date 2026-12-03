@@ -10,7 +10,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.micrometer.KafkaListenerObservationConvention;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.SchedulingConfigurer;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
@@ -51,24 +50,15 @@ public class OutboxAutoConfiguration {
         }
     }
 
-    /** Micrometer Tracing 이 있으면 outbox 에 넣는 시점의 traceparent 를 저장한다 */
+    /** OpenTelemetry API 가 있으면 outbox 에 넣는 시점의 traceparent 를 저장하고, relay 가 보낼 때 되살린다 (ADR 0029) */
     @Configuration(proxyBeanMethods = false)
-    @ConditionalOnClass(name = "io.micrometer.tracing.Tracer")
+    @ConditionalOnClass(name = "io.opentelemetry.api.trace.Span")
     static class TracingConfiguration {
 
         @Bean
         @ConditionalOnMissingBean
-        OutboxTraceContext outboxTraceContext(ObjectProvider<io.micrometer.tracing.Tracer> tracer,
-                                              ObjectProvider<io.micrometer.tracing.propagation.Propagator> propagator) {
-            // Tracer/Propagator 빈은 tracing 자동 설정이 만든다. 순서에 기대지 않게 쓸 때 꺼낸다
-            return new MicrometerOutboxTraceContext(tracer, propagator);
-        }
-
-        /** 리스너 span 에 orderId(메시지 키)·메시지 타입을 단다. Boot 가 리스너 컨테이너 팩토리에 넣는다 */
-        @Bean
-        @ConditionalOnMissingBean(KafkaListenerObservationConvention.class)
-        KafkaListenerObservationConvention messageTracingConvention() {
-            return new MessageTracingConvention();
+        OutboxTraceContext outboxTraceContext() {
+            return new OpenTelemetryOutboxTraceContext();
         }
     }
 
@@ -96,9 +86,11 @@ public class OutboxAutoConfiguration {
         @Bean
         @ConditionalOnMissingBean
         SchedulerOutboxRelay schedulerOutboxRelay(DataSource dataSource, KafkaTemplate<String, String> kafka,
-                                                  PlatformTransactionManager transactionManager) {
+                                                  PlatformTransactionManager transactionManager,
+                                                  ObjectProvider<OutboxTraceContext> traceContext) {
             return new SchedulerOutboxRelay(JdbcClient.create(dataSource), kafka,
-                    new TransactionTemplate(transactionManager), props);
+                    new TransactionTemplate(transactionManager), props,
+                    traceContext.getIfAvailable(() -> OutboxTraceContext.NONE));
         }
 
         @Override

@@ -2,7 +2,7 @@
 //   trace  : 서비스 ──OTLP push──▶ Alloy ──▶ Tempo
 //   로그   : 서비스 ──OTLP push──▶ Alloy ──▶ Loki
 //   메트릭 : Alloy ──scrape(pull)──▶ 서비스·kafka-exporter·관측성 스택 ──remote_write──▶ Prometheus (저장·경보)
-// 서비스는 수집기 주소(OTLP_TRACING_ENDPOINT·OTLP_LOGGING_ENDPOINT)만 알고, 저장소를 바꿔도 서비스 설정은 그대로다.
+// 서비스(안의 OpenTelemetry agent, ADR 0029)는 수집기 주소(OTEL_EXPORTER_OTLP_ENDPOINT)만 알고, 저장소를 바꿔도 서비스 설정은 그대로다.
 // compose 와 k8s 가 이 파일을 같이 쓴다(차트 files/observability 사본). 환경마다 다른 것은 환경 변수로 받고,
 // k8s 에만 있는 수집(노드의 컨테이너 메모리)은 차트가 같은 폴더에 kubernetes.alloy 로 더 넣는다
 
@@ -102,7 +102,8 @@ otelcol.receiver.otlp "default" {
 }
 
 // trace 샘플링은 여기서 한다(tail sampling). 서비스는 전부 보내고(샘플링 1.0), 끝난 trace 를 보고 남길지 정한다.
-// 오류(span ERROR·5xx)·느린 trace 는 비율과 상관없이 남기고, actuator(헬스 체크·메트릭 수집) trace 는 버린다.
+// 오류(span ERROR·5xx)·느린 trace 는 비율과 상관없이 남기고, actuator(헬스 체크·메트릭 수집) trace 와
+// 요청·메시지 없이 시작한 trace(주기 작업: outbox relay 폴링·타임아웃 스캔·멱등 기록 정리의 SQL)는 버린다.
 // 나머지는 TRACE_SAMPLING_PERCENT(%, 기본 100)만큼. trace id 로 정하므로 같은 trace 의 늦은 span 도 같은 결정을 받는다.
 // 로그는 샘플링하지 않는다. 버린 trace 의 로그도 Loki 에는 남는다(그 trace 를 열면 비어 있다)
 otelcol.processor.tail_sampling "default" {
@@ -118,6 +119,7 @@ otelcol.processor.tail_sampling "default" {
     sampled_cache_size = 10000,
   }
 
+  // agent 의 HTTP 서버 span 속성 url.path (ADR 0029)
   policy {
     name = "drop-actuator"
     type = "drop"
@@ -128,9 +130,32 @@ otelcol.processor.tail_sampling "default" {
         type = "string_attribute"
 
         string_attribute {
-          key                    = "uri"
+          key                    = "url.path"
           values                 = ["/actuator/.*"]
           enabled_regex_matching = true
+        }
+      }
+    }
+  }
+
+  // 시작점이 없는 trace: 뿌리 span 이 HTTP 요청(SERVER)도 받은 메시지(CONSUMER)도 아니다. agent 는 주기 작업(@Scheduled)과
+  // 그 안의 SQL 까지 span 으로 만든다. 저장한 문맥을 잇는 일(타임아웃 재전송·결제 보정·relay 전송)은 원래 trace 에 붙으므로
+  // 여기서 버리는 것은 폴링·정리 SQL 뿐이다. 그 주기 작업이 실패해도 trace 는 남지 않는다(로그·메트릭으로 본다)
+  policy {
+    name = "drop-no-entry-point"
+    type = "drop"
+
+    drop {
+      drop_sub_policy {
+        name = "root-not-request-or-message"
+        type = "ottl_condition"
+
+        ottl_condition {
+          error_mode = "ignore"
+          // 뿌리 span = 부모 id 가 0. 문자열로 보면 "" 가 아니라 "0000000000000000" 이라 SpanID 로 비교한다
+          span       = [
+            "span.parent_span_id == SpanID(0x0000000000000000) and span.kind != SPAN_KIND_SERVER and span.kind != SPAN_KIND_CONSUMER",
+          ]
         }
       }
     }
@@ -145,15 +170,16 @@ otelcol.processor.tail_sampling "default" {
     }
   }
 
-  // @ExceptionHandler 가 잡아 Problem Details 로 답한 5xx 는 span 이 ERROR 가 아니다. Spring 이 남기는 outcome 으로 잡는다.
+  // 5xx 는 agent 가 서버 span 을 ERROR 로 두지만, 상태 코드로도 잡는다 (http.response.status_code, ADR 0029).
   // 4xx(검증 실패·인증·남의 주문·재고 부족)는 서버가 정상으로 거절한 것이라 남기지 않는다. 건수는 Prometheus 메트릭으로 본다
   policy {
     name = "server_errors"
-    type = "string_attribute"
+    type = "numeric_attribute"
 
-    string_attribute {
-      key    = "outcome"
-      values = ["SERVER_ERROR"]
+    numeric_attribute {
+      key       = "http.response.status_code"
+      min_value = 500
+      max_value = 599
     }
   }
 

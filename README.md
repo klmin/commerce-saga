@@ -228,6 +228,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0026 재입고 알림: notification 이 신청을 갖고, inventory.events 의 "살 수 있음"으로 신청자에게 한 번 알린다](docs/adr/0026-restock-notification.md)
 - [0027 인기 상품 재고 처리량: 재고 커맨드를 묶어 한 번에 커밋한다 (실패하면 한 건씩)](docs/adr/0027-inventory-command-batch-commit.md)
 - [0028 쿠폰: 새 참여 서비스 coupon-service 와 주문 Saga 의 쿠폰 사용 단계 (정액, 선착순 받기, 전체 취소만 복원)](docs/adr/0028-coupon-saga-step.md)
+- [0029 trace·로그는 OpenTelemetry Java agent 가 만든다 (메트릭은 Micrometer → Prometheus 그대로)](docs/adr/0029-opentelemetry-java-agent.md)
 
 ## 구성
 

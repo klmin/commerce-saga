@@ -31,8 +31,8 @@ x-env: &env
   # 토큰 iss = 브라우저가 가는 SAS 공개 주소. 서비스·Gateway 는 문자열로 검증하고 공개키는 내부 주소에서 받는다
   AUTH_ISSUER: ${PUBLIC_AUTH_URL:-http://auth.localhost}
   AUTH_INTERNAL_URL: http://auth-service:8086
-  OTLP_TRACING_ENDPOINT: http://alloy:4318/v1/traces
-  OTLP_LOGGING_ENDPOINT: http://alloy:4318/v1/logs
+  # trace·로그는 이미지 안의 OpenTelemetry agent 가 Alloy 로 보낸다 (ADR 0029, deploy/otel/agent.properties)
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
 
 x-build: &build
   context: ..

@@ -195,8 +195,8 @@ services:
       postgres-init:
         condition: service_completed_successfully
 
-  # 수집기 (ADR 0013). 서비스가 trace·로그를 여기로 보내고 (OTLP_TRACING_ENDPOINT·OTLP_LOGGING_ENDPOINT,
-  # 기본 http://localhost:4328/v1/traces·/v1/logs) → trace 는 tempo, 로그는 loki.
+  # 수집기 (ADR 0013). 서비스 안의 OpenTelemetry agent 가 trace·로그를 여기로 보내고 (OTEL_EXPORTER_OTLP_ENDPOINT, ADR 0029
+  # 기본 http://localhost:4328, deploy/otel/agent.properties) → trace 는 tempo, 로그는 loki.
   # 메트릭도 여기서 긁는다: 호스트에서 뜬 서비스 /actuator/prometheus, kafka-exporter, 관측성 스택 → prometheus 로 remote_write
   # 호스트 포트는 다른 관측성 스택과 겹치지 않게 표준(4318·12345)에서 비켜 둔다
   alloy:

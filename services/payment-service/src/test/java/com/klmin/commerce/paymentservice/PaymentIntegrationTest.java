@@ -128,7 +128,25 @@ class PaymentIntegrationTest {
         if (traceparent != null) {
             record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
         }
-        kafkaTemplate.send(record).join();
+        sendWithin(traceparent, () -> kafkaTemplate.send(record).join());
+    }
+
+    /**
+     * 그 trace 를 현재 문맥으로 두고 보낸다. 테스트에도 OpenTelemetry agent 가 붙어 있어(ADR 0029) 보낼 때의 현재 문맥으로
+     * 헤더 traceparent 를 다시 쓴다. outbox relay 가 저장한 문맥을 현재로 두고 보내는 것과 같다
+     */
+    private static void sendWithin(String traceparent, Runnable send) {
+        if (traceparent == null) {
+            send.run();
+            return;
+        }
+        String[] p = traceparent.split("-");
+        var parent = io.opentelemetry.api.trace.SpanContext.createFromRemoteParent(p[1], p[2],
+                io.opentelemetry.api.trace.TraceFlags.getSampled(), io.opentelemetry.api.trace.TraceState.getDefault());
+        try (var ignored = io.opentelemetry.context.Context.root()
+                .with(io.opentelemetry.api.trace.Span.wrap(parent)).makeCurrent()) {
+            send.run();
+        }
     }
 
     private List<ConsumerRecord<String, String>> awaitReplies(UUID orderId, int count) {
