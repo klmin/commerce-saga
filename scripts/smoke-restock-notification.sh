@@ -10,8 +10,9 @@
 #   23a. 품절 상품에 신청하면 201, 다시 신청하면 200(멱등), 내 신청 목록에 있다
 #   23b. 관리자가 입고하면 몇 초 안에 신청자에게 재입고 알림이 하나 생기고, 신청은 끝난다(목록에서 빠짐)
 #   23c. 살 수 있는 동안에는 신청을 받지 않는다(409 ALREADY_IN_STOCK)
-#   23d. 늦게 온 옛 이벤트(version 1, inStock=true)를 넣어도 알림이 다시 생기지 않는다
-#   23e. 다시 품절되면 새로 신청할 수 있고, 취소하면 목록에서 빠진다
+#   23d. 다시 품절되면 새로 신청할 수 있고, 그 신청이 있는 상태에서 늦게 온 옛 이벤트(version 1, inStock=true)를 넣어도
+#        알림이 생기지 않고 신청도 그대로다
+#   23e. 신청을 취소하면 목록에서 빠진다
 # 끝나면 모니터암 재고를 0 으로, 신청을 취소 상태로 돌려놓는다
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
@@ -90,7 +91,11 @@ code=$(subscribe)
 [ "$code" = 409 ] || fail "입고된 상품 신청 → $code (기대 409)"
 ok "입고된 상품 신청 409 (ALREADY_IN_STOCK)"
 
-echo "== 23d. 늦게 온 옛 이벤트는 알림을 다시 만들지 않음"
+echo "== 23d. 다시 품절되면 새로 신청할 수 있고, 늦게 온 옛 '살 수 있음' 이벤트는 그 신청에 알리지 않음"
+adjust "$ARM" -3
+resubscribe() { [ "$(subscribe)" = 201 ]; }
+wait_until "다시 품절된 뒤 새 신청이 201 이 아님 (품절 이벤트 반영 확인)" resubscribe
+# ACTIVE 신청이 있는 상태에서 옛 이벤트를 넣는다. version 비교가 빠지면 여기서 알림이 생기고 신청이 끝난다
 old_event="{\"productId\":\"$ARM\",\"inStock\":true,\"version\":1,\"occurredAt\":\"2020-01-01T00:00:00Z\"}"
 # shellcheck disable=SC2086
 printf 'type:StockAvailabilityChanged,id:%s\t%s\t%s\n' "$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen)" \
@@ -98,16 +103,14 @@ printf 'type:StockAvailabilityChanged,id:%s\t%s\t%s\n' "$(cat /proc/sys/kernel/r
   --bootstrap-server "$KAFKA_BOOTSTRAP" --topic inventory.events \
   --reader-property parse.key=true --reader-property parse.headers=true > /dev/null
 sleep 3
-[ "$(restock_notices)" = $(( before + 1 )) ] || fail "옛 이벤트로 알림이 다시 생김"
-ok "알림 $(( before + 1 ))건 그대로"
+[ "$(restock_notices)" = $(( before + 1 )) ] || fail "옛 이벤트로 알림이 생김"
+subscribed || fail "옛 이벤트로 새 신청이 끝남 (ACTIVE 여야 함)"
+ok "다시 신청 201, 옛 이벤트 뒤에도 알림 $(( before + 1 ))건 그대로·신청 남아 있음"
 
-echo "== 23e. 다시 품절되면 새로 신청할 수 있고, 취소하면 빠짐"
-adjust "$ARM" -3
-resubscribe() { [ "$(subscribe)" = 201 ]; }
-wait_until "다시 품절된 뒤 새 신청이 201 이 아님 (품절 이벤트 반영 확인)" resubscribe
+echo "== 23e. 신청을 취소하면 빠짐"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$SUBS/$ARM" -H "$(auth "$USER1")")
 [ "$code" = 204 ] || fail "신청 취소 → $code (기대 204)"
 subscribed && fail "취소한 신청이 목록에 남아 있음"
-ok "다시 신청 201, 취소 204, 목록에서 빠짐"
+ok "취소 204, 목록에서 빠짐"
 
 echo "시나리오 23 통과"
