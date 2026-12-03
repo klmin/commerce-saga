@@ -170,6 +170,33 @@ class RestockIntegrationTest {
         assertThat(restock.mySubscriptions(user)).hasSize(1);
     }
 
+    // 상한 바로 아래에서 서로 다른 상품에 동시에 신청해도 상한을 넘지 않는다 (사용자 단위 락으로 개수 검사·추가를 줄 세움)
+    @Test
+    void concurrentSubscribesAtLimit_neverExceedLimit() throws Exception {
+        UUID user = UUID.randomUUID();
+        int limit = com.klmin.commerce.notificationservice.restock.domain.RestockSubscription.MAX_ACTIVE_PER_USER;
+        for (int i = 0; i < limit - 1; i++) {
+            restock.subscribe(user, UUID.randomUUID());
+        }
+        CountDownLatch start = new CountDownLatch(1);
+        CompletableFuture<?>[] tasks = new CompletableFuture<?>[4];
+        for (int i = 0; i < tasks.length; i++) {
+            UUID product = UUID.randomUUID();
+            tasks[i] = CompletableFuture.runAsync(() -> {
+                awaitLatch(start);
+                try {
+                    restock.subscribe(user, product);
+                } catch (RestockSubscriptionRejectedException tooMany) {
+                    // 상한
+                }
+            });
+        }
+        start.countDown();
+        CompletableFuture.allOf(tasks).get(30, TimeUnit.SECONDS);
+
+        assertThat(restock.mySubscriptions(user)).hasSize(limit);
+    }
+
     private void sendStock(UUID product, boolean inStock, long version) {
         String value = json.writeValueAsString(new StockAvailabilityChanged(product, inStock, version, Instant.now()));
         ProducerRecord<String, String> record = new ProducerRecord<>(Topics.INVENTORY_EVENTS, product.toString(), value);

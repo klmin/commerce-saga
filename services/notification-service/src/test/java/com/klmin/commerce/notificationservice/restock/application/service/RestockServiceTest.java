@@ -129,6 +129,10 @@ class RestockServiceTest {
         }
 
         @Override
+        public void lockUser(UUID userId) {
+        }
+
+        @Override
         public Optional<RestockSubscription> findActive(UUID userId, UUID productId) {
             return subscriptions.values().stream()
                     .filter(s -> s.isActive() && s.userId().equals(userId) && s.productId().equals(productId))

@@ -59,6 +59,15 @@ class RestockPersistenceAdapter implements ProductAvailabilityPort, RestockSubsc
                 .update();
     }
 
+    // 트랜잭션 advisory 락: 커밋·롤백 때 풀린다. 키는 사용자 id 의 64비트 요약(드물게 다른 사용자와 겹치면 잠깐 같이 줄 설 뿐)
+    @Override
+    public void lockUser(UUID userId) {
+        jdbc.sql("select pg_advisory_xact_lock(?)")
+                .param(userId.getMostSignificantBits() ^ userId.getLeastSignificantBits())
+                .query((rs, n) -> 0)
+                .single();
+    }
+
     @Override
     public Optional<RestockSubscription> findActive(UUID userId, UUID productId) {
         return jdbc.sql("""

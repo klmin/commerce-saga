@@ -48,6 +48,8 @@ class RestockService implements RestockSubscriptionUseCase, ApplyStockAvailabili
     @Transactional
     public SubscribeResult subscribe(UUID userId, UUID productId) {
         Instant now = clock.instant();
+        // 사용자 락(개수 상한) → 상품 락(알림 처리와 줄 서기) 순서. 알림 처리는 상품 락만 잡는다
+        subscriptionPort.lockUser(userId);
         ProductAvailability availability = availabilityPort.lockOrCreate(productId, now);
         Optional<RestockSubscription> existing = subscriptionPort.findActive(userId, productId);
         if (existing.isPresent()) {
