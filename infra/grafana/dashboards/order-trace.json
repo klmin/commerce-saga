@@ -1,0 +1,168 @@
+{
+  "uid": "commerce-order-trace",
+  "title": "주문 하나 따라가기",
+  "description": "주문 id 로 trace·로그를 모아 본다 (후속 17)",
+  "tags": [
+    "commerce-saga",
+    "trace"
+  ],
+  "editable": true,
+  "schemaVersion": 39,
+  "refresh": "",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "graphTooltip": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "orderId",
+        "label": "주문 id",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "commerce-saga"
+      ],
+      "asDropdown": true,
+      "title": "대시보드",
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "type": "text",
+      "title": "",
+      "options": {
+        "mode": "markdown",
+        "content": "주문 id(UUID)를 위 칸에 넣는다. 화면의 주문 상세 주소나 `GET /orders` 응답의 `orderId`.\n\n- **trace**: 리스너 span 의 메시지 키(`messaging.kafka.message.key`)·재전송/보정 span 의 `order.id` 로 찾는다. 행을 누르면 서비스를 지나간 순서가 보인다\n- **로그**: 본문에 주문 id 가 있는 모든 서비스의 로그. trace_id 가 있으면 Tempo 로 바로 간다\n- Saga 단계 기록은 `GET /orders/{id}/saga` (관리자 화면 주문 상세)"
+      },
+      "id": 1,
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "table",
+      "title": "이 주문의 trace",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ span.messaging.kafka.message.key = \"$orderId\" || span.order.id = \"$orderId\" }",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 2,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      }
+    },
+    {
+      "type": "table",
+      "title": "이 주문의 오류 span",
+      "description": "주문 처리 span 자신이나 그 아래에서 오류로 끝난 span (예외·5xx). >> 는 아래 span 만 돌려주므로 처리 span 자신의 오류를 따로 더한다",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ (span.messaging.kafka.message.key = \"$orderId\" || span.order.id = \"$orderId\") && status = error } || ({ span.messaging.kafka.message.key = \"$orderId\" || span.order.id = \"$orderId\" } >> { status = error })",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      }
+    },
+    {
+      "type": "logs",
+      "title": "이 주문의 로그 (모든 서비스)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "expr": "{service_name=~\".+\"} |= \"$orderId\"",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none"
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 14,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      }
+    }
+  ]
+}

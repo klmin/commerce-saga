@@ -433,6 +433,13 @@ metadata:
 data:
   commerce-saga.json: |-
 {{ .Files.Get (printf "%s/commerce-saga.json" $files) | indent 4 }}
+  # 자세히 보는 대시보드 (infra/grafana/tools/gen-dashboards.mjs 로 만든다)
+  service-detail.json: |-
+{{ .Files.Get (printf "%s/service-detail.json" $files) | indent 4 }}
+  kafka-saga.json: |-
+{{ .Files.Get (printf "%s/kafka-saga.json" $files) | indent 4 }}
+  order-trace.json: |-
+{{ .Files.Get (printf "%s/order-trace.json" $files) | indent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
