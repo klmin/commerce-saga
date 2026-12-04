@@ -149,4 +149,57 @@ class StockTest {
         assertThatThrownBy(() -> Quantity.of(0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ProductId.of(null)).isInstanceOf(NullPointerException.class);
     }
+
+    // "살 수 있음 ↔ 품절" 전환 (ADR 0025)
+    @Test
+    void reserveToZero_isSoldOutTransition_withNextVersion() {
+        Stock stock = Stock.restore(P1, 2, 0, 4, T0);
+
+        stock.reserve(Quantity.of(2), T0);
+
+        assertThat(stock.availabilityChange()).contains(new AvailabilityChange(P1, false, 5));
+        assertThat(stock.availabilityVersion()).isEqualTo(5);
+    }
+
+    @Test
+    void releaseFromZero_isInStockTransition() {
+        Stock stock = Stock.restore(P1, 0, 3, 1, T0);
+
+        stock.release(Quantity.of(1), T0);
+
+        assertThat(stock.availabilityChange()).contains(new AvailabilityChange(P1, true, 2));
+    }
+
+    @Test
+    void changeWithinSameSide_isNotATransition() {
+        Stock stock = Stock.restore(P1, 5, 0, 3, T0);
+
+        stock.reserve(Quantity.of(4), T0);
+        stock.confirm(Quantity.of(4), T0);
+
+        assertThat(stock.availabilityChange()).isEmpty();
+        assertThat(stock.availabilityVersion()).isEqualTo(3);
+    }
+
+    // 한 번 불러온 뒤 0 이 됐다가 다시 올라가면 불러올 때와 같은 쪽이라 전환이 아니다
+    @Test
+    void downAndBackUp_isNotATransition() {
+        Stock stock = Stock.restore(P1, 2, 0, 1, T0);
+
+        stock.adjust(-2, T0);
+        stock.adjust(3, T0);
+
+        assertThat(stock.availabilityChange()).isEmpty();
+        assertThat(stock.availabilityVersion()).isEqualTo(1);
+    }
+
+    @Test
+    void none_isZeroStock() {
+        Stock stock = Stock.none(P1, T0);
+
+        assertThat(stock.available()).isZero();
+        assertThat(stock.reserved()).isZero();
+        assertThat(stock.inStock()).isFalse();
+        assertThat(stock.availabilityChange()).isEmpty();
+    }
 }

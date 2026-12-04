@@ -47,6 +47,8 @@ scripts/smoke-basic-flow.sh
 | 2 | 상품 2(재고 있음) + 상품 5(품절)를 한 주문으로 | `REJECTED`, `rejectReason = insufficient stock: productId=01900000-0000-7000-8000-000000000005`. 상품 2 재고도 그대로 (전부 아니면 전무) |
 | 3 | 사용자 2가 사용자 1의 주문 조회 | `404` (존재 여부도 숨김) |
 
+> 후속 13-2b(2026-12-03, [ADR 0025](../adr/0025-stock-availability-read-model.md))부터 2번은 주문 전 재고 확인에서 **409**(`insufficientStock`)로 바로 거절되고 주문을 만들지 않는다. 재고 예약 실패 → 취소(Saga)는 `smoke-saga.sh` 2b(마지막 1개를 둘이 동시에 주문)에서 본다. 아래 실제 결과는 그 전 기록이다.
+
 ## 실제 결과
 
 CI `e2e` 실행 로그 ([2026-11-22 실행](https://github.com/klmin/commerce-saga/actions/runs/45023168936), GitHub Actions ubuntu-latest, 스케줄러 relay 주기 200ms):

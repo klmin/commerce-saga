@@ -26,13 +26,17 @@ flowchart TB
     gw --> order
     gw --> product
     gw --> search
-    order -. "주문 때 가격 조회 (유일한 동기 호출)" .-> product
+    order -. "주문 때 가격 조회 (동기)" .-> product
+    order -. "주문 전 재고 확인 (동기, 실패 시 건너뜀)" .-> inventory
 
     kafka{{Kafka\n커맨드 · 응답 · 이벤트 · CDC}}
     order <-->|"outbox → *.command / *.reply"| kafka
     product -. "products 테이블 CDC" .-> kafka
     kafka -. "product.cdc.products" .-> search
+    kafka -. "inventory.events" .-> search
+    kafka -. "inventory.events (재입고 알림)" .-> notification
     auth -- "auth.events" --> kafka
+    inventory -- "inventory.events (품절 전환)" --> kafka
 
     subgraph async [메시지로만 움직이는 서비스]
         inventory[inventory-service\n재고 예약 · 반환]
@@ -59,12 +63,13 @@ flowchart TB
 | gateway | 8000 | BFF: 화면 로그인(세션에 토큰), `/api/<자원>/**` → 서비스(토큰 릴레이), JWT 1차 검증·역할·사용자별 rate limit | Redis(세션·rate limit) | 브라우저 HTTP | - |
 | auth-service | 8086 | Spring Authorization Server(OIDC): 로그인·가입·SSO 세션·JWT(RS256) 발급·JWKS·로그인 기기 | `auth_db`, Redis(SSO 세션) | 브라우저 폼, Gateway 토큰 요청 | `auth.events` |
 | order-service | 8081 | 주문 애그리거트, 주문 Saga 오케스트레이터(상태를 DB 에 저장), 장바구니, 주문 취소 | `order_db` | HTTP, `*.reply` | `inventory/point/payment.command`, `order.events` |
-| inventory-service | 8082 | 재고 예약·해제·반환, 판매 확정, 관리자 입고·차감 | `inventory_db` | `inventory.command`, `order.events` | `inventory.reply` |
+| inventory-service | 8082 | 재고 예약·해제·반환, 판매 확정, 관리자 입고·차감 | `inventory_db` | `inventory.command`, `order.events` | `inventory.reply`, `inventory.events`(살 수 있음 ↔ 품절 전환, ADR 0025) |
 | point-service | 8083 | 포인트 계정·차감·환불 | `point_db` | `point.command`, `auth.events` | `point.reply` |
 | payment-service | 8084 | 가짜 PG 결제·취소, 서킷 브레이커, 결과 모름 보정, 장애 주입 | `payment_db` | `payment.command` | `payment.reply` |
-| notification-service | 8085 | 주문 결과 알림 (순수 소비자) | `notification_db` | `order.events` | - |
+| notification-service | 8085 | 주문 결과 알림, 재입고 알림 신청·알림 (ADR 0026) | `notification_db` | `order.events`, `inventory.events` | - |
 | product-service | 8087 | 상품·가격·카테고리·대표 이미지, 관리 이력, 공개 조회 API | `product_db`, RustFS(이미지) | HTTP | (테이블 CDC 만) |
-| search-service | 8089 | 상품 검색 읽기 모델 | Elasticsearch | `product.cdc.products` | - |
+| search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events` | - |
+| coupon-service | 8090 | 정액 쿠폰 생성(관리자)·선착순 받기, 주문의 쿠폰 사용·복원 (ADR 0028) | `coupon_db` | HTTP, `coupon.command` | `coupon.reply` |
 
 - Postgres 는 로컬에서 하나지만 서비스마다 DB 와 계정이 따로다. 다른 서비스 DB 에 접근하지 않는다
 - 서비스끼리 모듈을 공유하지 않는다. 공유는 `libs/messaging-contract`(메시지 스키마)와 `libs/outbox`(인프라)뿐
@@ -76,16 +81,18 @@ flowchart TB
 |---|---|---|---|
 | 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock`·`ReturnStockLines` / `point.command`: `UsePoint`·`RefundPoint`·`RefundPointPartially` / `payment.command`: `Pay`·`CancelPayment`·`RefundPaymentPartially` |
 | 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`·`StockLinesReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`·`PointPartiallyRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled`·`PaymentPartiallyRefunded` |
-| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` |
+| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` / `inventory.events`: `StockAvailabilityChanged` |
 | 테이블 CDC (읽기 모델 복제) | `<소유 서비스>.cdc.<테이블>` | 0~N | `product.cdc.products` (Debezium, 비즈니스 코드가 내지 않음) |
 | 처리 불가 | `<토픽>.DLT` | 운영 도구 | `scripts/dlt.sh` 로 조회·재처리 |
 
-- 메시지 키 = `orderId` (주문 단위 순서). `auth.events` 는 `userId`, `product.cdc.products` 는 상품 id ([ADR 0005](adr/0005-message-key-and-topic-rules.md))
+- 메시지 키 = `orderId` (주문 단위 순서). `auth.events` 는 `userId`, `product.cdc.products`·`inventory.events` 는 상품 id ([ADR 0005](adr/0005-message-key-and-topic-rules.md))
 - 헤더: `id`(= 보낸 쪽 outbox id, 멱등 키), `type`(메시지 종류), `traceparent`(trace 문맥)
 - 스키마는 필드 추가만. 삭제·이름·타입·의미 변경은 새 타입으로
-- 동기 HTTP 는 두 경우뿐
+- 동기 HTTP 는 이 경우뿐
   - 브라우저 → Gateway → 서비스 (조회와 사용자 요청 접수)
-  - 주문 생성 때 order → product 가격 조회 ([ADR 0016](adr/0016-order-price-sync-query.md)). 화면 가격과 다르면 409, product 가 멈추면 새 주문만 503. Saga 리스너 안에서는 동기 조회를 하지 않는다
+  - 주문 생성 때 order → product 가격 조회 ([ADR 0016](adr/0016-order-price-sync-query.md)). 화면 가격과 다르면 409, product 가 멈추면 새 주문만 503
+  - 주문 생성 때 order → inventory 재고 확인 ([ADR 0025](adr/0025-stock-availability-read-model.md)). 모자라면 409, 확인할 수 없으면(타임아웃·오류·서킷 열림) 건너뛰고 주문을 받는다. 재고를 지키는 것은 Saga 재고 예약이다
+  - 두 호출 모두 HTTP Interface + 서킷 브레이커(ADR 0016 보완). Saga 리스너 안에서는 동기 조회를 하지 않는다
 - 외부 시스템(PG, RustFS)은 그 서비스의 `adapter.out` 에서 트랜잭션 밖으로 부른다. 돈을 바꾸는 호출이 타임아웃이면 실패가 아니라 "결과 모름"으로 두고 조회로 확정한다 ([ADR 0007](adr/0007-saga-timeout.md))
 
 ## 4. 주문 Saga
@@ -105,6 +112,7 @@ sequenceDiagram
     B->>G: POST /api/orders (세션 쿠키, Idempotency-Key)
     G->>O: POST /orders (Bearer JWT)
     O->>P: 가격 조회 (동기)
+    O->>I: 재고 확인 (동기, 모자라면 409, 실패 시 건너뜀)
     O->>O: 주문 + Saga(RESERVING_STOCK) + outbox(ReserveStock) 한 트랜잭션
     O-->>B: 201 주문 (PENDING, 화면은 1초마다 상태 조회)
     O--)K: relay: ReserveStock
@@ -232,7 +240,8 @@ flowchart LR
 ## 9. 관측성
 
 - **trace**: outbox 행에 넣는 순간의 `traceparent` 를 relay 가 Kafka 헤더로 옮기고, 리스너가 그 문맥을 이어서 주문 한 건이 서비스를 몇 개 지나도 trace 하나다. 문맥 없이 도는 주기 작업(단계 타임아웃 재전송, 결제 보정)은 Saga·결제 행에 저장한 마지막 trace 문맥을 이어 처리해 같은 trace 에 남는다 ([ADR 0022](adr/0022-saga-trace-continuity.md))
-- **수집**: 서비스 → OTLP → Grafana Alloy → Tempo(trace)·Loki(로그)·Prometheus(메트릭) → Grafana
+- **만드는 것**: 메트릭은 Micrometer(`/actuator/prometheus`), trace·로그는 서비스에 붙인 OpenTelemetry Java agent(Spring MVC·WebFlux·Kafka·JDBC·Redis·HTTP 클라이언트 span). 앱은 `opentelemetry-api` 만 쓰고 relay 는 저장한 문맥을 현재로 두고 보낸다 ([ADR 0029](adr/0029-opentelemetry-java-agent.md))
+- **수집**: agent → OTLP → Grafana Alloy → Tempo(trace)·Loki(로그), Alloy 가 긁은 메트릭 → Prometheus → Grafana. 요청·메시지 없이 시작한 trace(주기 작업의 SQL)는 Alloy 가 버린다
 - **경보**: 결제 결과 모름·환불 대기, 멈춘 Saga·보상, consumer lag, DLT 유입, replication slot 적체, 수집기 중단 → Alertmanager → Discord
 - 자세한 것은 [ADR 0013](adr/0013-observability.md)
 

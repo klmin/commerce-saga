@@ -26,8 +26,8 @@ spring:
     problemdetails:
       enabled: true
   kafka:
-    # 받은 메시지의 traceparent 헤더를 이어받아 처리 span 을 만든다 (ADR 0013).
-    # 보내는 쪽(KafkaTemplate) observation 은 끈 채로 둔다. 켜면 outbox 에 저장한 traceparent 를 relay 문맥으로 덮어쓴다
+    # 리스너 처리 시간 메트릭(spring_kafka_listener_seconds). trace 는 agent 가 헤더 traceparent 를 이어 만든다 (ADR 0013, 0029).
+    # 보낼 때는 relay 가 outbox 에 저장한 문맥을 현재로 두고 보낸다(libs/outbox OutboxTraceContext)
     listener:
       observation-enabled: true
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
@@ -54,6 +54,21 @@ idempotency:
     batch-size: 1000
     max-batches-per-run: 100
 
+# 재고 "살 수 있음" 처음 알림 (ADR 0025). 한 번도 알리지 않았는데 가용이 있는 행(V10 이전 행·시드)을 version 1 로 알린다.
+# 알릴 행이 없으면 빈 UPDATE 한 번이다. Debezium slot 이 아직 없으면 롤백하고 다음 주기에 다시 한다
+stock:
+  availability:
+    announce:
+      enabled: ${STOCK_AVAILABILITY_ANNOUNCE_ENABLED:true}
+      interval: ${STOCK_AVAILABILITY_ANNOUNCE_INTERVAL:10s}
+      batch-size: 500
+
+# 재고 커맨드 묶음 커밋 (ADR 0027). 한 번 poll 로 받는 inventory.command 최대 수 = 한 트랜잭션에서 처리하는 커맨드 수.
+# 묶음 안에서 예외가 나면 그 묶음은 되돌리고 한 건씩 다시 처리한다. 값은 시나리오 18 재측정으로 정한다(15-2)
+inventory:
+  command:
+    batch-size: ${INVENTORY_COMMAND_BATCH_SIZE:100}
+
 management:
   endpoints:
     web:
@@ -68,25 +83,4 @@ management:
         http.server.requests: 5ms
       maximum-expected-value:
         http.server.requests: 30s
-  # 분산 트레이싱·로그 (ADR 0013). OTLP 로 Alloy 에 보내면 trace 는 Tempo, 로그는 Loki 로 간다 (infra/docker-compose.yml, Grafana http://localhost:3030)
-  tracing:
-    sampling:
-      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4328/v1/traces}
-    logging:
-      export:
-        otlp:
-          endpoint: ${OTLP_LOGGING_ENDPOINT:http://localhost:4328/v1/logs}
-  # 로그를 OTLP 로 보낼지 (k8s 처럼 수집기가 없는 곳에서는 끈다)
-  logging:
-    export:
-      enabled: ${OTLP_LOGGING_EXPORT_ENABLED:true}
-  # 메트릭은 OTLP 로 밀지 않는다 (starter 가 가져오는 OTLP 메트릭 레지스트리 끄기)
-  otlp:
-    metrics:
-      export:
-        enabled: false
+  # trace·로그는 OpenTelemetry Java agent 가 OTLP 로 Alloy 에 보낸다 (ADR 0029). 설정은 deploy/otel/agent.properties·OTEL_* 환경변수

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { notificationTypeLabel, paymentStatusLabel, pointEntryView, signedPoints } from "./labels";
+import {
+  notificationLink,
+  notificationTypeLabel,
+  paymentStatusLabel,
+  pointEntryView,
+  signedPoints,
+} from "./labels";
 
 describe("pointEntryView", () => {
   it("가입 축하 지급은 +금액", () => {
@@ -40,6 +46,13 @@ describe("labels", () => {
   it("알림 종류", () => {
     expect(notificationTypeLabel("OrderCancelled")).toEqual({ label: "주문 취소", tone: "danger" });
     expect(notificationTypeLabel("Other").label).toBe("Other");
+    expect(notificationTypeLabel("RestockAvailable")).toEqual({ label: "재입고", tone: "success" });
+  });
+
+  it("알림 링크: 주문 알림은 주문, 재입고 알림은 상품 (ADR 0026)", () => {
+    expect(notificationLink({ orderId: "o1" })).toBe("/orders/o1");
+    expect(notificationLink({ productId: "p1" })).toBe("/products/p1");
+    expect(notificationLink({})).toBeUndefined();
   });
 
   it("부호 붙인 포인트", () => {

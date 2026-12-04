@@ -136,20 +136,20 @@ spec:
               valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
             - name: POD_NAMESPACE
               valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
-            # OTel 표준 resource 속성. Spring Boot 가 읽어 trace·로그에 함께 붙인다. service.name 은 spring.application.name 그대로
+            # OTel 표준 resource 속성. 이미지 안의 OpenTelemetry agent 가 읽어 trace·로그에 함께 붙인다 (ADR 0029).
+            # service.name 은 agent 가 jar 안의 spring.application.name 을 읽는다
             # $(VAR) 는 k8s 가 위에서 정한 환경변수로 바꾼다
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: {{ printf "service.namespace=commerce-saga,service.version=%s,deployment.environment.name=%s,service.instance.id=$(POD_NAME),k8s.pod.name=$(POD_NAME),k8s.node.name=$(NODE_NAME),k8s.namespace.name=$(POD_NAMESPACE)" (include "commerce.imageTag" (dict "name" $name "root" $root)) $root.Values.observability.environment | quote }}
-            - name: TRACING_SAMPLING_PROBABILITY
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_traceidratio
+            - name: OTEL_TRACES_SAMPLER_ARG
               value: {{ $root.Values.observability.tracingSampling | quote }}
-            - name: OTLP_TRACING_ENDPOINT
-              value: http://alloy:4318/v1/traces
-            - name: OTLP_LOGGING_ENDPOINT
-              value: http://alloy:4318/v1/logs
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://alloy:4318
             {{- else }}
-            - name: TRACING_SAMPLING_PROBABILITY
-              value: "0"
-            - name: OTLP_LOGGING_EXPORT_ENABLED
+            # 수집기가 없으면 agent 를 끈다 (보내면 실패 로그만 쌓인다)
+            - name: OTEL_JAVAAGENT_ENABLED
               value: "false"
             {{- end }}
             {{- if $svc.outbox }}
@@ -228,10 +228,12 @@ spec:
             - name: {{ $k }}
               value: {{ $v | quote }}
             {{- end }}
+          # 최대 5분. OpenTelemetry agent 계측으로 기동이 느려져(ADR 0029) CPU 가 좁은 노드에서 한꺼번에 뜨면 3분을 넘긴다.
+          # 넘기면 재시작돼 기동이 처음부터 다시 시작된다
           startupProbe:
             httpGet: { path: /actuator/health/liveness, port: http }
             periodSeconds: 3
-            failureThreshold: 60
+            failureThreshold: 100
           livenessProbe:
             httpGet: { path: /actuator/health/liveness, port: http }
             periodSeconds: 10

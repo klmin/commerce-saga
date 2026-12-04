@@ -85,10 +85,15 @@ kafka:
   topics:
     - inventory.command
     - inventory.reply
+    # 재고 "살 수 있음 ↔ 품절" 전환 (검색 품절 표시, ADR 0025). 키가 상품 id
+    - inventory.events
     - point.command
     - point.reply
     - payment.command
     - payment.reply
+    # 쿠폰 사용·복원 (ADR 0028)
+    - coupon.command
+    - coupon.reply
     - order.events
     - auth.events
     # products 테이블 CDC (검색용, ADR 0010). 키가 상품 id
@@ -138,6 +143,8 @@ services:
     env:
       # 주문 때 상품 가격 확인 (ADR 0016). Gateway 를 거치지 않고 클러스터 안에서
       PRODUCT_SERVICE_URL: http://product-service:8087
+      # 주문 전 재고 확인 (ADR 0025). 확인할 수 없으면 건너뛰고 Saga 에 맡긴다
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
   inventory-service:
     port: 8082
     db: inventory
@@ -149,6 +156,11 @@ services:
   payment-service:
     port: 8084
     db: payment
+    outbox: true
+  # 쿠폰 (ADR 0028). 쿠폰 사용 응답 outbox
+  coupon-service:
+    port: 8090
+    db: coupon
     outbox: true
   notification-service:
     port: 8085

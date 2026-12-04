@@ -60,6 +60,9 @@ metadata:
 spec:
   class: io.debezium.connector.postgresql.PostgresConnector
   tasksMax: 1
+  # 서비스 Flyway 가 테이블을 만들기 전에 시작해 실패하면(서비스 기동이 느릴 때) Strimzi 가 간격을 늘려 가며 다시 시작한다
+  autoRestart:
+    enabled: true
   config:
     plugin.name: pgoutput
     database.hostname: postgres
@@ -120,6 +123,9 @@ metadata:
 spec:
   class: io.debezium.connector.postgresql.PostgresConnector
   tasksMax: 1
+  # 서비스 Flyway 가 테이블을 만들기 전에 시작해 실패하면(서비스 기동이 느릴 때) Strimzi 가 간격을 늘려 가며 다시 시작한다
+  autoRestart:
+    enabled: true
   config:
     plugin.name: pgoutput
     database.hostname: postgres

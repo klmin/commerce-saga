@@ -9,6 +9,7 @@ import { placeOrder } from "@/api/orders";
 import { ApiError } from "@commerce/bff/api";
 import { MAX_QUANTITY, orderTotal, toOrderInput } from "@/lib/orders/order-input";
 import { type Product, type ProductId, won } from "@/lib/products";
+import { stockShortageMessage } from "@/lib/stock";
 import { uuid } from "@commerce/bff/uuid";
 
 type Props = {
@@ -58,7 +59,7 @@ export function OrderForm({
   const [currentPrices, setCurrentPrices] = useState<Record<ProductId, number>>({});
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
-  const [quantities, setQuantities] = useState<Record<ProductId, string>>(() =>
+  const [entered, setQuantities] = useState<Record<ProductId, string>>(() =>
     Object.fromEntries(
       products.map((p) => [
         p.id,
@@ -69,6 +70,11 @@ export function OrderForm({
             : "",
       ]),
     ),
+  );
+  // 품절 상품은 수량을 비우고 입력을 막는다 (ADR 0025). 재고는 폼을 연 뒤에 도착할 수 있으므로(장바구니) 처음 값이 아니라
+  // 그릴 때마다 지금 재고로 걸러 합계·주문 요청에서 뺀다. 재고를 모르면(확인 불가) 막지 않는다: 서버가 다시 확인한다
+  const quantities: Record<ProductId, string> = Object.fromEntries(
+    products.map((p) => [p.id, stocks[p.id] === 0 ? "" : (entered[p.id] ?? "")]),
   );
   const [point, setPoint] = useState("");
 
@@ -106,7 +112,10 @@ export function OrderForm({
       await queryClient.invalidateQueries();
       navigate(`/orders/${order.orderId}`);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && e.problem?.insufficientStock?.length) {
+        // 주문 전 재고 확인에서 모자람 (ADR 0025). 주문은 만들어지지 않았고 키도 남지 않아 수량을 고쳐 다시 보내면 된다
+        setError(stockShortageMessage(e.problem.insufficientStock, shown));
+      } else if (e instanceof ApiError && e.status === 409) {
         // 화면 가격과 지금 가격이 다르다. 주문은 만들어지지 않았고 키도 남지 않아 같은 키로 다시 보내면 된다
         setCurrentPrices((prev) => ({ ...prev, ...pricesOf(e) }));
         setError(
@@ -170,6 +179,7 @@ export function OrderForm({
                 className="w-20 text-right"
                 maxLength={String(MAX_QUANTITY).length}
                 value={quantities[p.id] ?? ""}
+                disabled={soldOut}
                 onChange={(e) => setQuantities((q) => ({ ...q, [p.id]: e.target.value }))}
               />
             </li>

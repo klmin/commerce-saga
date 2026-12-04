@@ -2,7 +2,7 @@ plugins {
     id("commerce.service-conventions")
 }
 
-// order.events 를 구독하는 순수 소비자 (코레오그래피). 로직이 거의 없어 헥사고날 대신 단순 구조로 둔다.
+// order.events·inventory.events 를 구독하는 소비자 (코레오그래피). 주문 알림은 로직이 거의 없어 단순 구조, 재입고 알림(ADR 0026)은 restock 패키지만 헥사고날.
 // 발행하는 메시지가 없어 outbox 도 쓰지 않는다
 dependencies {
     implementation(project(":libs:messaging-contract"))

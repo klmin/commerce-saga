@@ -29,8 +29,17 @@ export async function myPayments(before?: string): Promise<Payment[]> {
 const notification = z.object({
   // 알림 id: UUIDv7 문자열 (ADR 0018)
   id: z.string(),
-  orderId: z.string(),
-  // OrderCompleted·OrderCancelled (order.events)
+  // 주문 알림의 주문. 재입고 알림(ADR 0026)은 없음
+  orderId: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  // 재입고 알림의 상품 (화면이 이름·상세 링크를 붙인다). 주문 알림은 없음
+  productId: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  // OrderCompleted·OrderCancelled·OrderPartiallyCancelled (order.events), RestockAvailable (inventory.events, ADR 0026)
   type: z.string(),
   message: z.string(),
   createdAt: z.string(),

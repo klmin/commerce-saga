@@ -15,9 +15,15 @@ import java.util.regex.Pattern;
  * @param page       0부터
  * @param size       1~{@value #MAX_SIZE}. 앞에서부터 {@value #MAX_WINDOW}건까지만 넘겨 볼 수 있다
  * @param category   카테고리 코드 (없으면 전체, ADR 0021). 없는 코드면 결과가 비어 있다
+ * @param inStockOnly 살 수 있는 상품만 (ADR 0025). 재고 정보가 없는 상품은 품절로 본다
  */
 public record SearchCriteria(String keyword, Long minPrice, Long maxPrice, boolean onSaleOnly, SearchSort sort,
-                             int page, int size, String category) {
+                             int page, int size, String category, boolean inStockOnly) {
+
+    public SearchCriteria(String keyword, Long minPrice, Long maxPrice, boolean onSaleOnly, SearchSort sort,
+                          int page, int size, String category) {
+        this(keyword, minPrice, maxPrice, onSaleOnly, sort, page, size, category, false);
+    }
 
     public static final int MAX_KEYWORD_LENGTH = 100;
     public static final int MAX_SIZE = 100;

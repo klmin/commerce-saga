@@ -14,26 +14,30 @@ import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
 import { type Product, won } from "@/lib/products";
 import { parseSearch, type SearchCriteria, SORTS } from "@/lib/search";
-import { stockLabel, stockState } from "@/lib/stock";
+import { stockLabel, stockState, stockStateOf } from "@/lib/stock";
 
 type Listing = { products: Product[]; total?: number; notice?: string };
 
 /**
- * 검색 조건이 있으면 search-service(ADR 0010), 없으면 product-service 목록. 검색 저장소가 멈추면(503) 전체 목록으로
- * 대신 보여 준다: 검색은 보조 기능이라 상품을 볼 수 있어야 한다
+ * 목록은 조건이 없어도 search-service 로 읽는다(ADR 0010·0025): 결과에 품절 여부(inStock)가 함께 와서 상품마다 재고를
+ * 묻지 않는다. 검색 저장소가 멈추면(503) product-service 전체 목록 + 상품별 재고로 대신 보여 준다: 상품을 볼 수 있어야 한다
  */
 async function loadListing(criteria: SearchCriteria | null): Promise<Listing> {
-  if (!criteria) {
-    return { products: await listProducts() };
-  }
   try {
     const result = await searchProducts(criteria);
+    if (!criteria) {
+      // 조건 없는 전체 목록이 비었으면 색인이 아직 채워지지 않은 것(처음 띄운 직후 CDC 적재 중)이라 product 목록으로 보인다
+      // "검색 결과 N개" 도 보이지 않는다
+      return result.items.length > 0
+        ? { products: result.items }
+        : { products: await listProducts() };
+    }
     return { products: result.items, total: result.total };
   } catch (e) {
     if (e instanceof ApiError && e.status === 503) {
       return {
         products: await listProducts(),
-        notice: "검색을 잠시 사용할 수 없어 전체 상품을 보여 드립니다.",
+        notice: criteria ? "검색을 잠시 사용할 수 없어 전체 상품을 보여 드립니다." : undefined,
       };
     }
     if (e instanceof ApiError && e.status === 400) {
@@ -78,7 +82,7 @@ function ProductSearchForm({ criteria }: { criteria: SearchCriteria | null }) {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
         const next = new URLSearchParams();
-        for (const name of ["q", "category", "minPrice", "maxPrice", "sort"]) {
+        for (const name of ["q", "category", "minPrice", "maxPrice", "sort", "inStockOnly"]) {
           const value = String(data.get(name) ?? "").trim();
           if (value) {
             next.set(name, value);
@@ -124,6 +128,17 @@ function ProductSearchForm({ criteria }: { criteria: SearchCriteria | null }) {
           ))}
         </select>
       </div>
+      <div className="flex h-9 items-center gap-2">
+        <input
+          id="search-in-stock"
+          type="checkbox"
+          name="inStockOnly"
+          value="true"
+          defaultChecked={criteria?.inStockOnly ?? false}
+          className="size-4"
+        />
+        <Label htmlFor="search-in-stock">품절 제외</Label>
+      </div>
       <Button type="submit">적용</Button>
       {criteria && (
         <Button variant="ghost" asChild>
@@ -137,15 +152,21 @@ function ProductSearchForm({ criteria }: { criteria: SearchCriteria | null }) {
 function ProductList({ products }: { products: Product[] }) {
   const { add, adding } = useAddToCart();
   const categories = useCategories();
+  // 검색 결과면 inStock 이 함께 온다. product 목록(검색 503 대체)일 때만 상품별 재고를 읽는다
+  const fromSearch = products.every((p) => p.inStock !== undefined);
   const stocks = useQuery({
     queryKey: ["stocks", products.map((p) => p.id)],
     queryFn: () => stocksByProduct(products),
+    enabled: !fromSearch,
   });
 
   return (
     <ul aria-label="상품 목록" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
       {products.map((p) => {
-        const state = stockState(stocks.data?.[p.id], stocks.isPending);
+        const state =
+          p.inStock !== undefined
+            ? stockStateOf(p.inStock)
+            : stockState(stocks.data?.[p.id], stocks.isPending);
         const detail = `/products/${encodeURIComponent(p.id)}`;
         const category = categories.data?.find((c) => c.code === p.categoryCode)?.name;
         return (
@@ -191,14 +212,16 @@ function ProductList({ products }: { products: Product[] }) {
                 >
                   담기
                 </Button>
-                <Button
-                  size="sm"
-                  variant={state.kind === "soldOut" ? "outline" : "default"}
-                  className="flex-1"
-                  asChild
-                >
-                  <Link to={`/orders/new?productId=${encodeURIComponent(p.id)}`}>주문</Link>
-                </Button>
+                {state.kind === "soldOut" ? (
+                  // 품절이면 주문하지 않는다 (ADR 0025). 서버도 주문 전에 확인해 409
+                  <Button size="sm" variant="outline" className="flex-1" disabled>
+                    품절
+                  </Button>
+                ) : (
+                  <Button size="sm" className="flex-1" asChild>
+                    <Link to={`/orders/new?productId=${encodeURIComponent(p.id)}`}>주문</Link>
+                  </Button>
+                )}
               </div>
             </div>
           </li>
@@ -269,9 +292,8 @@ export function HomePage() {
       {/* 고른 카테고리·검색어가 바뀌는 목록 제목 (화면 읽기 프로그램이 제목으로 찾게) */}
       <Section title={<h2>{title}</h2>}>
         <p className="text-sm text-muted-foreground">
-          가격은 주문할 때 다시 확인합니다. 그사이 가격이 바뀌면 바뀐 가격을 보여 드리고 확인을
-          받습니다. 품절 상품도 주문할 수 있습니다. 재고 예약 단계에서 실패하고 주문이 취소되는
-          과정을 주문 상세에서 볼 수 있습니다.
+          가격과 재고는 주문할 때 다시 확인합니다. 그사이 가격이 바뀌면 바뀐 가격을 보여 드리고
+          확인을 받고, 재고가 모자라면 주문을 받지 않습니다.
         </p>
         <ProductSection />
       </Section>

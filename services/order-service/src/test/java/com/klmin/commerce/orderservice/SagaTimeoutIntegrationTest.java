@@ -19,8 +19,9 @@ import com.klmin.commerce.orderservice.order.domain.OrderStatus;
 import com.klmin.commerce.orderservice.order.domain.SagaEventType;
 import com.klmin.commerce.orderservice.order.domain.SagaHistoryEntry;
 import com.klmin.commerce.orderservice.order.domain.SagaState;
-import io.micrometer.tracing.Span;
-import io.micrometer.tracing.Tracer;
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.context.Scope;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -77,9 +78,6 @@ class SagaTimeoutIntegrationTest {
 
     @Autowired
     JsonMapper json;
-
-    @Autowired
-    Tracer tracer;
 
     private Consumer<String, String> consumer;
     private final List<ConsumerRecord<String, String>> received = new ArrayList<>();
@@ -141,9 +139,11 @@ class SagaTimeoutIntegrationTest {
     // ADR 0022: 재전송은 문맥 없는 주기 작업에서 나가지만, Saga 행에 저장한 문맥을 이어 주문 요청과 같은 trace 에 남는다
     @Test
     void resentCommand_staysInTheOrderRequestTrace() {
-        Span request = tracer.nextSpan().name("test order request").start();
+        // 테스트도 OpenTelemetry agent 를 붙여 돈다 (commerce.boot-app-conventions). 요청 span 을 하나 열고 주문한다
+        Span request = GlobalOpenTelemetry.getTracer("test").spanBuilder("test order request").startSpan();
+        assertThat(request.getSpanContext().isValid()).as("agent 가 붙어 있다").isTrue();
         Order order;
-        try (Tracer.SpanInScope ignored = tracer.withSpan(request)) {
+        try (Scope ignored = request.makeCurrent()) {
             order = place(uid(23));
         } finally {
             request.end();
@@ -153,11 +153,10 @@ class SagaTimeoutIntegrationTest {
 
         List<String> traceparents = records(order, ReserveStock.TYPE).stream()
                 .map(r -> header(r, "traceparent")).toList();
-        String traceId = request.context().traceId();
+        String traceId = request.getSpanContext().getTraceId();
+        // 처음 커맨드도 재전송도 같은 trace. relay 가 넣은 시점의 문맥으로 보내므로 헤더는 그 trace 의 보내는 span 이다
         assertThat(traceparents).allSatisfy(tp -> assertThat(tp).startsWith("00-" + traceId + "-"));
-        // 처음 커맨드는 요청 span 에서, 재전송은 그 trace 를 이은 타임아웃 span 에서 넣었다
-        assertThat(traceparents.get(0)).contains("-" + request.context().spanId() + "-");
-        assertThat(traceparents.get(1)).doesNotContain("-" + request.context().spanId() + "-");
+        assertThat(traceparents.get(0)).as("커맨드마다 다른 span").isNotEqualTo(traceparents.get(1));
     }
 
     private void awaitCount(Order order, String type, int expected) {

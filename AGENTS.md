@@ -6,7 +6,7 @@ AI 코딩 도구(Claude, Codex 등)가 이 저장소에서 작업·리뷰할 때
 
 커머스 주문(주문·재고·포인트·결제)을 MSA로 나누고, 서비스 간 정합성을 **Saga + Transactional Outbox + Kafka (+ Debezium)** 로 맞추는 포트폴리오 프로젝트. 배경과 설계 결정은 [docs/commerce-msa-portfolio-brief.md](docs/commerce-msa-portfolio-brief.md), 지금 구조 전체는 [docs/architecture.md](docs/architecture.md), 결정 기록은 `docs/adr/`.
 
-- Java 25, Spring Boot 4.2, Gradle Kotlin DSL 멀티모듈 모노레포. 인증은 Spring Security (OAuth2 Resource Server, JWT RS256) + Redis (후속 2)
+- Java 25, Spring Boot 4.2, Gradle Kotlin DSL 멀티모듈 모노레포. 관측성: 메트릭 Micrometer → Prometheus, trace·로그 OpenTelemetry Java agent → OTLP (ADR 0029). 인증은 Spring Security (OAuth2 Resource Server, JWT RS256) + Redis (후속 2)
 - PostgreSQL(서비스별 DB), Flyway, Kafka(KRaft), Spring for Apache Kafka, Debezium(Kafka Connect, 3단계)
 - 테스트: JUnit 5, ArchUnit, Testcontainers(Postgres, Kafka)
 - 프론트엔드: 화면 SPA 는 Vite + React 19 / TypeScript / Tailwind 4 / shadcn/ui / React Router / TanStack Query, Vitest·Playwright (`frontend/` pnpm workspace: `apps/*`, `packages/ui`, 명령은 frontend/README.md, ADR 0017).. 이미지는 `frontend/Dockerfile`(nginx, `--build-arg APP=web|admin`)
@@ -34,12 +34,13 @@ docs/scenarios/            시나리오별 재현 방법·결과
 | 서비스 | 역할 |
 |---|---|
 | order-service | 주문 애그리거트 + 주문 Saga 오케스트레이터 (Saga 상태를 DB에 저장) |
-| inventory-service | 재고 예약 / 해제, 관리자 입고·차감(ADR 0019) |
+| inventory-service | 재고 예약 / 해제, 관리자 입고·차감(ADR 0019), "살 수 있음 ↔ 품절" 전환을 `inventory.events` 로(ADR 0025) |
 | point-service | 포인트 차감 / 환불 |
 | payment-service | 가짜 PG (지연·실패·타임아웃 주입) |
-| notification-service | `order.events` 순수 소비자 (코레오그래피) |
+| notification-service | `order.events`·`inventory.events` 소비자 (코레오그래피). 주문 알림, 재입고 알림 신청·알림(ADR 0026, `restock` 패키지만 헥사고날) |
 | product-service | 상품·가격의 주인, 가격 변경 이력. 공개 조회 API(order 가 주문 때 동기 조회, ADR 0016). 메시지를 발행하지 않음(products 테이블은 Debezium 이 검색용으로 복제, ADR 0010) |
 | search-service | 상품 검색. `product.cdc.products`(테이블 CDC)를 소비해 Elasticsearch 에 색인(외부 버전 = 원본 LSN), 공개 검색 API. ES 가 자기 저장소(DB 없음) (ADR 0010) |
+| coupon-service | 정액 쿠폰. 관리자 생성·선착순 받기(수량 조건부 UPDATE), 주문 Saga 의 쿠폰 사용·복원 커맨드 처리 (ADR 0028) |
 | auth-service | 회원가입, Spring Authorization Server(OIDC): 로그인·SSO 세션(Redis)·토큰(JWT RS256) 발급·JWKS·로그인 기기(SSO 세션 단위). 메시지는 `auth.events` 만 (ADR 0017, 0008) |
 | gateway | Spring Cloud Gateway(WebFlux) = BFF: 화면 로그인(`oauth2Login`, 세션에 토큰), `/api/<자원>/**` → 서비스(토큰 릴레이), JWT 1차 검증·역할·사용자별 rate limit (ADR 0017, 0008) |
 
@@ -65,7 +66,7 @@ docker compose -f infra/docker-compose.yml up -d
   - 응답: `<응답 서비스>.reply` — 오케스트레이터만 구독
   - 이벤트(과거형 사실, 수신자 0~N): `<발행 서비스>.events` — 발행 서비스 소유
   - 테이블 CDC(읽기 모델 복제용, 비즈니스 코드가 발행하지 않음): `<소유 서비스>.cdc.<테이블>` — 테이블 소유 서비스의 계약, 열은 추가만 (ADR 0010)
-- Kafka 메시지 키는 `orderId` (주문 단위 순서 보장). 주문과 상관없는 `auth.events` 는 `userId`, `product.cdc.products` 는 상품 id
+- Kafka 메시지 키는 `orderId` (주문 단위 순서 보장). 주문과 상관없는 `auth.events` 는 `userId`, `product.cdc.products`·`inventory.events` 는 상품 id
 - 메시지에 JWT·비밀값을 싣지 않는다. 식별자(`userId`, `orderId`)만
 
 ## Saga / Outbox / 멱등성
@@ -76,7 +77,7 @@ docker compose -f infra/docker-compose.yml up -d
   - 오케스트레이터: Saga 상태 변경 + 커맨드 outbox 저장 = 한 트랜잭션
   - 참여 서비스: 로컬 변경 + 응답 outbox 저장 = 한 트랜잭션
   - outbox 스키마는 Debezium Outbox Event Router 호환(`aggregatetype` = 토픽, `aggregateid` = 키, `type`, `payload`, `traceparent`). "넣고 지운다"
-  - trace 문맥은 outbox `traceparent` → Kafka 헤더 `traceparent` → 리스너 observation 으로 잇는다. KafkaTemplate observation 은 켜지 않는다(relay 문맥으로 덮어씀) (ADR 0013)
+  - trace 문맥은 outbox `traceparent` → Kafka 헤더 `traceparent` → 리스너 span 으로 잇는다. span 은 OpenTelemetry Java agent 가 만들고 앱은 `opentelemetry-api` 만 쓴다. relay 는 저장한 문맥을 현재로 두고 보낸다(agent 가 보낼 때의 문맥으로 헤더를 다시 쓴다). KafkaTemplate observation 은 켜지 않는다 (ADR 0013, 0029)
 - 전달은 at-least-once. **컨슈머는 멱등이어야 한다** (ADR 0006)
   - 같은 메시지의 재전달: 유스케이스가 `(messageId, 커맨드)`를 받아 트랜잭션 첫 줄에서 `ProcessedMessagePort.markProcessed`(`processed_message` INSERT). 이미 있으면 상태도 응답도 바꾸지 않고 skip. `messageId`는 Kafka 헤더 `id`(= 보낸 쪽 outbox `id`), 없으면 DLT
   - 내용이 같은 다른 메시지(재요청): 주문별 기록(`order_id` 유니크)으로 걸러 상태는 그대로, 처음 결과를 다시 응답

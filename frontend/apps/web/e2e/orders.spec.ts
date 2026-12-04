@@ -53,15 +53,20 @@ test("완료된 주문을 취소하면 결제·포인트가 환불되고 재고�
   await expect(page.getByText("1,000P")).toBeVisible();
 });
 
-test("품절 상품은 재고 예약에서 실패하고 되돌릴 것 없이 취소된다", async ({ page }) => {
+// 품절 상품은 주문 폼에서 수량을 넣을 수 없다 (ADR 0025). 화면을 거치지 않은 품절 주문은 서버가 주문 전에 409 로 거절하고
+// (smoke-saga 2, 주문 서비스 테스트), 확인과 예약 사이 경쟁으로 예약이 실패하는 Saga 보상은 smoke-saga 2b 가 본다
+test("품절 상품은 주문 폼에서 수량을 넣을 수 없고 주문되지 않는다", async ({ page }) => {
   await signUpFresh(page);
   await page.goto(`/orders/new?productId=${SEED_PRODUCT.monitorArm}`);
-  await page.getByRole("button", { name: "주문하기" }).click();
 
-  await expect(page.getByTestId("saga-state")).toHaveText("취소", { timeout: 20_000 });
-  await expect(page.getByText("취소 사유: insufficient stock")).toBeVisible();
-  await expect(page.getByText("STOCK_RESERVATION_FAILED")).toBeVisible();
-  await expect(page.getByText("STOCK_RELEASED")).toHaveCount(0);
+  const quantity = page.getByLabel("단종 모니터암");
+  await expect(quantity).toBeDisabled();
+  await expect(quantity).toHaveValue("");
+  await expect(page.getByText("(품절)")).toBeVisible();
+
+  await page.getByRole("button", { name: "주문하기" }).click();
+  await expect(page.getByRole("alert")).toContainText("주문할 상품의 수량을 입력해 주세요.");
+  await expect(page).toHaveURL(/\/orders\/new/);
 });
 
 test("포인트가 모자라면 포인트 단계에서 실패하고 재고를 되돌린다 (보상)", async ({ page }) => {

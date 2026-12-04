@@ -44,7 +44,7 @@ log "이미지 받기"
 
 # --- 3. 앱 롤링 ---
 # 백엔드 → Gateway → 화면 순 (Gateway·화면이 새 API 를 부르기 전에 서비스가 먼저 바뀌게)
-APP_SERVICES="auth-service product-service search-service order-service inventory-service point-service payment-service notification-service gateway web admin auth"
+APP_SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway web admin auth"
 
 # 컨테이너 상태: healthcheck 가 있으면 healthy/starting/unhealthy, 없으면(화면 nginx) running 등
 state() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }

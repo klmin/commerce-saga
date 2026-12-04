@@ -2,6 +2,8 @@ package com.klmin.commerce.orderservice.order.application.service;
 
 import com.klmin.commerce.orderservice.order.application.IdempotencyKeyReusedException;
 import com.klmin.commerce.orderservice.order.application.OrderPriceChangedException;
+import com.klmin.commerce.orderservice.order.application.OutOfStockException;
+import com.klmin.commerce.orderservice.order.application.port.out.StockCheckPort;
 import com.klmin.commerce.orderservice.order.application.ProductCatalogUnavailableException;
 import com.klmin.commerce.orderservice.order.application.ProductNotOrderableException;
 import com.klmin.commerce.orderservice.common.error.DomainValidationException;
@@ -34,11 +36,12 @@ class PlaceOrderServiceTest {
     private final InMemoryIdempotencyKeys keys = new InMemoryIdempotencyKeys();
     private final FakeCatalog catalog = new FakeCatalog();
     private final InMemoryCart cart = new InMemoryCart();
+    private final FakeStock stock = new FakeStock();
     private final PlaceOrderService service = new PlaceOrderService(
             new OrderService(orders, orders, sagas, sent, sent, new InMemoryProcessedMessages(), keys, cart,
                     new InMemorySagaOutcomes(), OrderServiceTest.CANCEL,
                     Clock.fixed(Instant.parse("2026-11-25T00:00:00Z"), ZoneOffset.UTC)),
-            catalog);
+            catalog, stock);
 
     @BeforeEach
     void prices() {
@@ -161,6 +164,84 @@ class PlaceOrderServiceTest {
         assertThat(again.order().id()).isEqualTo(first.order().id());
         assertThatThrownBy(() -> service.placeOrder(command("k3", 2_000L)))
                 .isInstanceOf(IdempotencyKeyReusedException.class);
+    }
+
+    // ---- 주문 전 재고 확인 (ADR 0025) ----
+
+    // 가용이 주문 수량보다 적은 상품이 있으면 409, 주문·키를 남기지 않는다. 응답에 모자란 상품과 지금 가용 수량
+    @Test
+    void insufficientStock_409_withShortages_andNoOrderOrKey() {
+        stock.available = Map.of(pid(10), 1L, pid(11), 5L);
+
+        assertThatThrownBy(() -> service.placeOrder(command("k4", 1_000L)))
+                .isInstanceOfSatisfying(OutOfStockException.class, e -> assertThat(e.insufficientStock())
+                        .containsExactly(new OutOfStockException.Shortage(pid(10), 2, 1)));
+        assertThat(orders.store).isEmpty();
+        assertThat(keys.store).isEmpty();
+        assertThat(sent.log).isEmpty();
+        // 재고가 들어오면 같은 키로 다시 보낼 수 있다
+        stock.available = Map.of(pid(10), 2L, pid(11), 5L);
+        assertThat(service.placeOrder(command("k4", 1_000L)).created()).isTrue();
+    }
+
+    // 확인할 수 없으면(타임아웃·오류·회로 열림 → empty) 주문을 받아 Saga 재고 예약에 맡긴다 (fail-open)
+    @Test
+    void stockCheckUnavailable_placesOrder_andLeavesItToSaga() {
+        stock.available = null;
+
+        assertThat(service.placeOrder(command(null, 1_000L)).created()).isTrue();
+        assertThat(sent.log).hasSize(1);
+    }
+
+    // 가격이 다르면 재고를 묻기 전에 409 (가격 확인이 먼저)
+    @Test
+    void priceChanged_isCheckedBeforeStock() {
+        stock.available = Map.of();
+
+        assertThatThrownBy(() -> service.placeOrder(command(null, 900L)))
+                .isInstanceOf(OrderPriceChangedException.class);
+        assertThat(stock.calls).isZero();
+    }
+
+    // 같은 키 요청 둘이 겹침: 뒤 요청의 재고 확인 사이에 앞 요청이 커밋되고 재고를 가져갔다.
+    // 뒤 요청은 409 가 아니라 앞 요청이 만든 주문을 돌려받는다 (주문은 하나)
+    @Test
+    void sameKeyCommittedDuringStockCheck_returnsThatOrder_not409() {
+        stock.available = Map.of(pid(10), 2L, pid(11), 1L);
+        PlaceOrderResult[] first = new PlaceOrderResult[1];
+        stock.onNextCall = () -> {
+            first[0] = service.placeOrder(command("k5", 1_000L));   // 앞 요청 (그 시점엔 재고 있음)
+            stock.available = Map.of(pid(10), 0L, pid(11), 0L);     // Saga 가 예약해 가용 0
+        };
+
+        PlaceOrderResult again = service.placeOrder(command("k5", 1_000L));
+
+        assertThat(again.created()).isFalse();
+        assertThat(again.order().id()).isEqualTo(first[0].order().id());
+        assertThat(orders.store).hasSize(1);
+    }
+
+    static final class FakeStock implements StockCheckPort {
+
+        Map<UUID, Long> available = Map.of();
+        int calls;
+        Runnable onNextCall;
+
+        @Override
+        public java.util.Optional<Map<UUID, Long>> availableQuantities(Collection<UUID> productIds) {
+            calls++;
+            if (onNextCall != null) {
+                Runnable hook = onNextCall;
+                onNextCall = null;
+                hook.run();
+            }
+            if (available == null) {
+                return java.util.Optional.empty();
+            }
+            Map<UUID, Long> result = new HashMap<>();
+            productIds.forEach(id -> result.put(id, available.getOrDefault(id, 1_000L)));
+            return java.util.Optional.of(result);
+        }
     }
 
     static final class FakeCatalog implements ProductCatalogPort {

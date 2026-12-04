@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { getProduct, stocksByProduct } from "@/api/products";
 import { ProductImage } from "@/components/product-image";
+import { RestockButton } from "@/components/restock-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
 import { categoryUrl } from "@/lib/search";
@@ -96,16 +97,19 @@ function Detail({ product }: { product: Product }) {
             </div>
             {state.kind === "soldOut" && (
               <p className="text-sm text-muted-foreground">
-                품절이어도 주문할 수 있습니다. 재고 예약 단계에서 실패하고 주문이 취소되는 과정을
-                주문 상세에서 볼 수 있습니다.
+                품절된 상품은 주문할 수 없습니다. 입고되면 다시 주문할 수 있습니다.
               </p>
             )}
+            {/* 품절이면 재입고 알림을 신청할 수 있다 (ADR 0026) */}
+            {state.kind === "soldOut" && <RestockButton productId={product.id} />}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" variant="outline" disabled={adding !== undefined}>
                 장바구니 담기
               </Button>
               <Button
                 type="button"
+                // 품절이면 주문하지 않는다 (ADR 0025). 재고는 이 화면을 열 때 inventory 에서 바로 읽은 값
+                disabled={state.kind === "soldOut"}
                 onClick={() =>
                   withQuantity((n) =>
                     navigate(

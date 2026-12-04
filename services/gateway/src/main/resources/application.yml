@@ -77,6 +77,12 @@ spring:
               predicates:
                 - Path=/api/points/**
               filters: *user-api
+            # 쿠폰 받기·내 쿠폰 (ADR 0028)
+            - id: coupons
+              uri: ${COUPON_SERVICE_URL:http://localhost:8090}
+              predicates:
+                - Path=/api/coupons,/api/coupons/**
+              filters: *user-api
             - id: payments
               uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
               predicates:
@@ -104,6 +110,12 @@ spring:
               uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
               predicates:
                 - Path=/api/admin/stocks/**
+              filters: *user-api
+            # 관리자 쿠폰: /api/admin/coupons/** → coupon-service /admin/coupons/** (ADMIN 역할, ADR 0028)
+            - id: admin-coupons
+              uri: ${COUPON_SERVICE_URL:http://localhost:8090}
+              predicates:
+                - Path=/api/admin/coupons,/api/admin/coupons/**
               filters: *user-api
 
 # 이 주소에서 온 연결만 X-Forwarded-For 를 믿는다 (rate limit 의 IP, ADR 0011). 화면의 BFF(Next 서버) 주소·대역.
@@ -150,24 +162,4 @@ management:
         http.server.requests: 5ms
       maximum-expected-value:
         http.server.requests: 30s
-  # 분산 트레이싱·로그 (ADR 0013). OTLP 로 Alloy 에 보내면 trace 는 Tempo, 로그는 Loki 로 간다
-  tracing:
-    sampling:
-      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4328/v1/traces}
-    logging:
-      export:
-        otlp:
-          endpoint: ${OTLP_LOGGING_ENDPOINT:http://localhost:4328/v1/logs}
-  # 로그를 OTLP 로 보낼지 (k8s 처럼 수집기가 없는 곳에서는 끈다)
-  logging:
-    export:
-      enabled: ${OTLP_LOGGING_EXPORT_ENABLED:true}
-  otlp:
-    metrics:
-      export:
-        enabled: false
+  # trace·로그는 OpenTelemetry Java agent 가 OTLP 로 Alloy 에 보낸다 (ADR 0029). 설정은 deploy/otel/agent.properties·OTEL_* 환경변수

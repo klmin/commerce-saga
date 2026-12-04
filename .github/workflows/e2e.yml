@@ -48,7 +48,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: bootJar
-        run: ./gradlew :services:order-service:bootJar :services:inventory-service:bootJar :services:point-service:bootJar :services:payment-service:bootJar :services:notification-service:bootJar :services:auth-service:bootJar :services:product-service:bootJar :services:search-service:bootJar :services:gateway:bootJar
+        run: ./gradlew :services:order-service:bootJar :services:inventory-service:bootJar :services:point-service:bootJar :services:payment-service:bootJar :services:notification-service:bootJar :services:auth-service:bootJar :services:product-service:bootJar :services:search-service:bootJar :services:coupon-service:bootJar :services:gateway:bootJar
 
       # README 의 기동 명령 그대로. postgres-init(서비스 DB·계정), kafka-init(토픽)까지 끝나야 성공한다
       - name: 인프라 기동
@@ -63,12 +63,13 @@ jobs:
       - name: 서비스 기동
         run: |
           mkdir -p logs
-          for svc in auth-service product-service search-service inventory-service point-service payment-service order-service gateway; do
-            nohup java -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
+          for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service gateway; do
+            nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
           done
-          for port in 8086 8087 8089 8081 8082 8083 8084 8000; do
+          # 서비스 9개가 agent 를 붙여 한꺼번에 뜨면 2분을 넘긴다(ADR 0029) → 서비스마다 최대 5분
+          for port in 8086 8087 8089 8090 8081 8082 8083 8084 8000; do
             url=http://localhost:$port/actuator/health
-            for i in $(seq 1 60); do
+            for i in $(seq 1 150); do
               curl -sf "$url" | grep -q UP && break
               sleep 2
             done
@@ -113,18 +114,26 @@ jobs:
       - name: 상품 검색 (시나리오 17)
         run: bash scripts/smoke-search.sh
 
+      # 재고 전환 → inventory.events → search-service: 입고·차감이 몇 초 안에 검색 inStock 에 반영, 옛 이벤트 무시 (ADR 0025)
+      - name: 품절 검색 읽기 모델 (시나리오 22)
+        run: bash scripts/smoke-stock-availability.sh
+
       # 가입 → auth.events(UserRegistered, outbox) → point-service 가 계정 생성(가입 축하 포인트) → 그 포인트로 주문
       - name: 가입 → 포인트 계정 (시나리오 13)
         run: bash scripts/smoke-signup-points.sh
 
       - name: 알림 서비스 기동 후 밀린 이벤트 처리 확인 (시나리오 8)
         run: |
-          nohup java -jar services/notification-service/build/libs/notification-service-*.jar > logs/notification-service.log 2>&1 &
+          nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/notification-service/build/libs/notification-service-*.jar > logs/notification-service.log 2>&1 &
           for i in $(seq 1 60); do
             curl -sf http://localhost:8085/actuator/health | grep -q UP && break
             sleep 2
           done
           bash scripts/smoke-notification-catchup.sh
+
+      # 품절 상품 재입고 알림 신청 → 관리자 입고 → inventory.events → notification 이 한 번 알림 (ADR 0026). 알림 서비스가 뜬 뒤라 여기서
+      - name: 재입고 알림 (시나리오 23)
+        run: bash scripts/smoke-restock-notification.sh
 
       # 서비스를 내리고 각 컨슈머 그룹 오프셋을 처음으로 되감은 뒤 다시 띄워, 이미 처리한 메시지를 전부 다시 받게 한다
       - name: 오프셋 되감기 후 중복 반영 없음 확인 (시나리오 3)
@@ -140,10 +149,10 @@ jobs:
           bash scripts/rewind-offsets.sh payment-service payment.command
           bash scripts/rewind-offsets.sh order-service inventory.reply,point.reply,payment.reply
           for svc in $services; do
-            nohup java -jar services/$svc/build/libs/$svc-*.jar >> logs/$svc.log 2>&1 &
+            nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar >> logs/$svc.log 2>&1 &
           done
           for port in 8081 8082 8083 8084; do
-            for i in $(seq 1 60); do
+            for i in $(seq 1 150); do
               curl -sf http://localhost:$port/actuator/health | grep -q UP && break
               sleep 2
             done
@@ -190,7 +199,7 @@ jobs:
         run: |
           bash scripts/register-connectors.sh status
           bash scripts/register-connectors.sh status | grep -v "RUNNING RUNNING" && { echo "커넥터가 RUNNING 이 아님"; exit 1; }
-          for s in order inventory point payment auth; do
+          for s in order inventory point payment auth coupon; do
             n=$(docker compose -f infra/docker-compose.yml exec -T -e PGPASSWORD=postgres postgres psql -U postgres -d ${s}_db -tAc "select count(*) from outbox")
             echo "${s}_db outbox rows=$n"
             [ "$n" = "0" ] || { echo "${s}_db outbox 에 행이 남음"; exit 1; }
@@ -200,7 +209,7 @@ jobs:
       - name: Logs
         if: always()
         run: |
-          for svc in inventory-service point-service payment-service order-service notification-service auth-service product-service search-service gateway; do
+          for svc in inventory-service point-service payment-service order-service notification-service auth-service product-service search-service coupon-service gateway; do
             echo "===== $svc"
             tail -n 150 logs/$svc.log || true
           done

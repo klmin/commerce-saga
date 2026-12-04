@@ -189,6 +189,9 @@ function StockCard({ adminId, productId }: { adminId: string; productId: Product
   }
 
   const current = stock.data;
+  // 재고 행이 없는 상품도 가용 0 으로 온다 (ADR 0025). 조정 이력까지 없으면 아직 입고하지 않은 새 상품
+  const neverStocked =
+    current.available === 0 && current.reserved === 0 && history.data.items.length === 0;
   return (
     <Card>
       <CardHeader>
@@ -196,7 +199,7 @@ function StockCard({ adminId, productId }: { adminId: string; productId: Product
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <p className="text-sm" aria-label="현재 재고">
-          {current === null ? (
+          {neverStocked ? (
             <>
               <strong>입고 전</strong>
               <span className="text-muted-foreground">

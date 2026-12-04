@@ -119,11 +119,12 @@ services:
         # <토픽>.DLT: 재시도해도 처리할 수 없는 원본 메시지 보관 (리스너 에러 핸들러가 옮긴다)
         # auth.events: 키가 userId(UUID 문자열) (가입 → 포인트 계정, 후속 2 A-3-2)
         # product.cdc.products: products 테이블 CDC(검색용, ADR 0010). 키가 상품 id
-        for t in inventory.command inventory.reply point.command point.reply payment.command payment.reply order.events auth.events product.cdc.products inventory.command.DLT inventory.reply.DLT point.command.DLT point.reply.DLT payment.command.DLT payment.reply.DLT order.events.DLT auth.events.DLT product.cdc.products.DLT; do
+        # inventory.events: 재고 "살 수 있음 ↔ 품절" 전환(검색 품절 표시, ADR 0025). 키가 상품 id
+        for t in inventory.command inventory.reply inventory.events point.command point.reply payment.command payment.reply coupon.command coupon.reply order.events auth.events product.cdc.products inventory.command.DLT inventory.reply.DLT inventory.events.DLT point.command.DLT point.reply.DLT payment.command.DLT payment.reply.DLT coupon.command.DLT coupon.reply.DLT order.events.DLT auth.events.DLT product.cdc.products.DLT; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$t" --partitions 3 --replication-factor 1
         done
         # Debezium 커넥터 heartbeat (heartbeat.interval.ms). 트래픽이 없는 DB 의 slot 위치를 앞으로 옮긴다 (시나리오 5)
-        for c in order-outbox inventory-outbox point-outbox payment-outbox auth-outbox product-cdc; do
+        for c in order-outbox inventory-outbox point-outbox payment-outbox auth-outbox product-cdc coupon-outbox; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "__debezium-heartbeat.$$c" --partitions 1 --replication-factor 1
         done
     restart: "no"
@@ -165,6 +166,7 @@ services:
       PAYMENT_DB_PASSWORD: payment_svc
       AUTH_DB_PASSWORD: auth_svc
       PRODUCT_DB_PASSWORD: product_svc
+      COUPON_DB_PASSWORD: coupon_svc
     ports:
       # 8083 은 point-service 가 쓰므로 호스트에는 8088 로 연다
       - "${CONNECT_PORT:-8088}:8083"
@@ -193,8 +195,8 @@ services:
       postgres-init:
         condition: service_completed_successfully
 
-  # 수집기 (ADR 0013). 서비스가 trace·로그를 여기로 보내고 (OTLP_TRACING_ENDPOINT·OTLP_LOGGING_ENDPOINT,
-  # 기본 http://localhost:4328/v1/traces·/v1/logs) → trace 는 tempo, 로그는 loki.
+  # 수집기 (ADR 0013). 서비스 안의 OpenTelemetry agent 가 trace·로그를 여기로 보내고 (OTEL_EXPORTER_OTLP_ENDPOINT, ADR 0029
+  # 기본 http://localhost:4328, deploy/otel/agent.properties) → trace 는 tempo, 로그는 loki.
   # 메트릭도 여기서 긁는다: 호스트에서 뜬 서비스 /actuator/prometheus, kafka-exporter, 관측성 스택 → prometheus 로 remote_write
   # 호스트 포트는 다른 관측성 스택과 겹치지 않게 표준(4318·12345)에서 비켜 둔다
   alloy:
@@ -205,7 +207,7 @@ services:
     environment:
       # tail sampling: 오류·느린 trace 를 뺀 나머지 중 남길 비율(%). actuator trace 는 늘 버린다
       TRACE_SAMPLING_PERCENT: ${TRACE_SAMPLING_PERCENT:-100}
-      # 메트릭을 긁을 서비스 9개. 서비스는 호스트에서 뜨므로 host.docker.internal (리눅스 CI 는 아래 extra_hosts 의 host-gateway)
+      # 메트릭을 긁을 서비스 10개. 서비스는 호스트에서 뜨므로 host.docker.internal (리눅스 CI 는 아래 extra_hosts 의 host-gateway)
       METRICS_SERVICE_TARGETS: >-
         [{"__address__":"host.docker.internal:8081","service":"order-service"},
         {"__address__":"host.docker.internal:8082","service":"inventory-service"},
@@ -215,6 +217,7 @@ services:
         {"__address__":"host.docker.internal:8086","service":"auth-service"},
         {"__address__":"host.docker.internal:8087","service":"product-service"},
         {"__address__":"host.docker.internal:8089","service":"search-service"},
+        {"__address__":"host.docker.internal:8090","service":"coupon-service"},
         {"__address__":"host.docker.internal:8000","service":"gateway"}]
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -31,8 +31,8 @@ x-env: &env
   # 토큰 iss = 브라우저가 가는 SAS 공개 주소. 서비스·Gateway 는 문자열로 검증하고 공개키는 내부 주소에서 받는다
   AUTH_ISSUER: ${PUBLIC_AUTH_URL:-http://auth.localhost}
   AUTH_INTERNAL_URL: http://auth-service:8086
-  OTLP_TRACING_ENDPOINT: http://alloy:4318/v1/traces
-  OTLP_LOGGING_ENDPOINT: http://alloy:4318/v1/logs
+  # trace·로그는 이미지 안의 OpenTelemetry agent 가 Alloy 로 보낸다 (ADR 0029, deploy/otel/agent.properties)
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
 
 x-build: &build
   context: ..
@@ -123,6 +123,7 @@ services:
         {"__address__":"auth-service:8086","service":"auth-service"},
         {"__address__":"product-service:8087","service":"product-service"},
         {"__address__":"search-service:8089","service":"search-service"},
+        {"__address__":"coupon-service:8090","service":"coupon-service"},
         {"__address__":"gateway:8000","service":"gateway"}]
 
   product-service:
@@ -156,6 +157,7 @@ services:
       SERVER_PORT: 8081
       ORDER_DB_URL: jdbc:postgresql://postgres:5432/order_db
       PRODUCT_SERVICE_URL: http://product-service:8087
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
 
   inventory-service:
     <<: *service
@@ -183,6 +185,16 @@ services:
       <<: *env
       SERVER_PORT: 8084
       PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/payment_db
+
+  # 쿠폰 (후속 16, ADR 0028)
+  coupon-service:
+    <<: *service
+    build: { <<: *build, args: { JAR: services/coupon-service/build/libs/coupon-service-0.0.1-SNAPSHOT.jar } }
+    image: commerce-saga/coupon-service:local
+    environment:
+      <<: *env
+      SERVER_PORT: 8090
+      COUPON_DB_URL: jdbc:postgresql://postgres:5432/coupon_db
 
   notification-service:
     <<: *service
@@ -216,6 +228,7 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification-service:8085
       PRODUCT_SERVICE_URL: http://product-service:8087
       SEARCH_SERVICE_URL: http://search-service:8089
+      COUPON_SERVICE_URL: http://coupon-service:8090
       # 전달 헤더(X-Forwarded-*)를 믿을 앞단 = Caddy. compose 네트워크 대역 (docker 기본 사설 대역)
       GATEWAY_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1
       # BFF 로그인: 화면별 클라이언트·돌아올 곳 (설계 문서 7-3·7-4)

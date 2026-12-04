@@ -9,6 +9,10 @@ export type ProblemDetail = {
   errors?: { field: string; message: string }[];
   /** 주문 가격이 바뀌었을 때(409) 요청한 상품의 지금 가격 (ADR 0016). productId 는 UUID 문자열 (ADR 0018) */
   currentPrices?: { productId: string; price: number }[];
+  /** 주문 전 재고 확인에서 모자랄 때(409) 모자란 상품과 확인한 순간의 가용 수량 (ADR 0025) */
+  insufficientStock?: { productId: string; requested: number; available: number }[];
+  /** 거절 이유 코드 (예: 재입고 알림 신청의 ALREADY_IN_STOCK·TOO_MANY, ADR 0026) */
+  reason?: string;
 };
 
 export class ApiError extends Error {

@@ -1,0 +1,72 @@
+server:
+  port: ${SERVER_PORT:8090}
+
+spring:
+  application:
+    name: coupon-service
+  # access token 검증 (ADR 0008). 공개키는 auth-service JWKS, 서명·만료·issuer 를 보고 roles 클레임을 ROLE_* 권한으로
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_INTERNAL_URL:http://localhost:8086}/oauth2/jwks
+          issuer-uri: ${AUTH_ISSUER:http://localhost:5175}
+          authorities-claim-name: roles
+          authority-prefix: ROLE_
+  # 계정·비밀번호 기본값은 infra/docker-compose.yml 의 로컬 개발용 값
+  datasource:
+    url: ${COUPON_DB_URL:jdbc:postgresql://localhost:5432/coupon_db}
+    username: ${COUPON_DB_USERNAME:coupon_svc}
+    password: ${COUPON_DB_PASSWORD:coupon_svc}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
+  kafka:
+    # 리스너 처리 시간 메트릭(spring_kafka_listener_seconds). trace 는 agent 가 헤더 traceparent 를 이어 만든다 (ADR 0013, 0029).
+    # 보낼 때는 relay 가 outbox 에 저장한 문맥을 현재로 두고 보낸다(libs/outbox OutboxTraceContext)
+    listener:
+      observation-enabled: true
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+    consumer:
+      group-id: ${spring.application.name}
+      auto-offset-reset: earliest
+
+# outbox relay (libs/outbox). 기본은 스케줄러 relay.
+# Debezium 으로 발행할 때는 OUTBOX_RELAY_ENABLED=false 로 띄우고 커넥터를 등록한다 (scripts/register-connectors.sh)
+outbox:
+  relay:
+    enabled: ${OUTBOX_RELAY_ENABLED:true}
+    fixed-delay: 200ms
+    batch-size: 100
+
+# 멱등 기록 정리 (PROGRESS 4-4절 ②, ADR 0006). processed_message 보존은 Kafka 토픽 보존(7일) + DLT 재처리 기간보다 길게
+idempotency:
+  cleanup:
+    enabled: ${IDEMPOTENCY_CLEANUP_ENABLED:true}
+    interval: ${IDEMPOTENCY_CLEANUP_INTERVAL:1h}
+    processed-message-retention: ${PROCESSED_MESSAGE_RETENTION:30d}
+    batch-size: 1000
+    max-batches-per-run: 100
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # HTTP 지연 p95 를 대시보드에서 histogram_quantile 로 본다 (http_server_requests_seconds_bucket)
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      minimum-expected-value:
+        http.server.requests: 5ms
+      maximum-expected-value:
+        http.server.requests: 30s
+  # trace·로그는 OpenTelemetry Java agent 가 OTLP 로 Alloy 에 보낸다 (ADR 0029). 설정은 deploy/otel/agent.properties·OTEL_* 환경변수
+

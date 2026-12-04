@@ -78,7 +78,12 @@ start_point() {
     eval "$POINT_START_CMD"
   else
     mkdir -p "$LOG_DIR"
-    nohup "$JAVA" -jar "$POINT_JAR" >> "$LOG_DIR/point-service.log" 2>&1 &
+    # OpenTelemetry agent 를 받아 두었으면 붙인다 (bootJar 가 build/otel 에 둔다, ADR 0029)
+    local agent=()
+    if [ -f build/otel/opentelemetry-javaagent.jar ]; then
+      agent=(-javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties)
+    fi
+    nohup "$JAVA" "${agent[@]}" -jar "$POINT_JAR" >> "$LOG_DIR/point-service.log" 2>&1 &
   fi
   wait_until "point-service UP" 120 point_up
 }

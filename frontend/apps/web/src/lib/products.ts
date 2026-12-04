@@ -24,6 +24,11 @@ export type Product = {
   categoryCode?: string;
   /** 대표 이미지 읽기 경로(서비스 기준 /products/{id}/images/{파일}). 없으면 없음 */
   imagePath?: string;
+  /**
+   * 살 수 있는가 (검색 결과에서만 온다, ADR 0025). 몇 초 늦을 수 있어 주문 직전에는 inventory 에서 다시 본다.
+   * product-service 에서 읽은 상품은 없음(그때는 상품별 재고를 따로 읽는다)
+   */
+  inStock?: boolean;
 };
 
 /** 상품 id → 이름. 이름을 못 읽었으면 "상품 #id 끝 8자" (UUID 전체는 길고, UUIDv7 앞부분은 시각이라 겹친다) */

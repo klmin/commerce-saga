@@ -55,6 +55,21 @@ class SearchControllerTest {
                 "digital"));
     }
 
+    // 품절 제외 조건과 결과의 inStock (ADR 0025). 기본은 품절도 보여 준다(inStockOnly=false)
+    @Test
+    void inStockOnly_isPassed_andInStockIsReturned() throws Exception {
+        given(searchProductsUseCase.search(any())).willReturn(new ProductSearchResult(
+                List.of(new ProductSearchResult.Item(ID, "무선 키보드", "", 39_000, true, null, null, true)), 1, 0, 20));
+
+        mvc.perform(get("/search/products").param("inStockOnly", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].inStock").value(true));
+        verify(searchProductsUseCase).search(new SearchProductsQuery(null, null, null, true, null, 0, 20, null, true));
+
+        mvc.perform(get("/search/products")).andExpect(status().isOk());
+        verify(searchProductsUseCase).search(new SearchProductsQuery(null, null, null, true, null, 0, 20, null, false));
+    }
+
     @Test
     void invalidCriteria_is400() throws Exception {
         given(searchProductsUseCase.search(any())).willThrow(new DomainValidationException("size 는 1~100 이어야 합니다"));
