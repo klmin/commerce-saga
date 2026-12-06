@@ -253,7 +253,7 @@ services:
   # 메트릭 저장·경보 (ADR 0013). 직접 긁지 않고 alloy 가 보내는(remote_write) 메트릭을 받아 경보 규칙(prometheus/rules)을 평가한다
   # 호스트 포트는 다른 Prometheus 와 겹치지 않게 9091
   prometheus:
-    image: prom/prometheus:v3.15.1
+    image: prom/prometheus:v3.16.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=2d
