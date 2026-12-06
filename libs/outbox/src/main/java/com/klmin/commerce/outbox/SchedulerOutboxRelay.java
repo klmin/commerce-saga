@@ -27,17 +27,31 @@ import java.util.concurrent.TimeoutException;
  * 전송이 하나라도 실패하면 롤백되어 행이 남고 다음 주기에 다시 보낸다.
  * ack 를 받은 뒤 삭제 전에 죽으면 같은 메시지가 다시 나간다(at-least-once). 컨슈머가 멱등으로 처리한다.
  * <p>
- * 한계: 순서는 created_at(트랜잭션 시작 시각) 기준이라 커밋 순서와 다를 수 있고, 인스턴스가 여럿이면
- * 같은 키의 메시지가 서로 다른 인스턴스에서 나가 순서가 바뀔 수 있다. Debezium relay 로 바꾸면 해소된다 (ADR 0004).
+ * 순서 (ADR 0004, 2026-12-06 보강):
+ * <ul>
+ *   <li>인스턴스가 여럿이어도 보내는 쪽은 한 번에 하나다. 배치 트랜잭션 첫 줄에서 advisory lock 을 시도하고,
+ *       못 잡으면 그 주기를 건너뛴다. 그렇지 않으면 A 가 앞 메시지를 보내는 동안 B 가 같은 키의 뒤 메시지를
+ *       {@code SKIP LOCKED} 로 가져가 먼저 보낼 수 있다. 트랜잭션 잠금이라 인스턴스가 죽어도 연결이 끊기며 풀린다</li>
+ *   <li>{@code created_at} 은 {@link OutboxWriter} 가 INSERT 하는 시각(clock_timestamp)이다. 같은 애그리거트를
+ *       바꾸는 트랜잭션은 그 행 락으로 하나씩 쓰므로, 같은 키 안에서는 이 순서가 커밋 순서와 같다.
+ *       같은 시각이면 id(UUIDv7, 만든 순서)로 정한다</li>
+ * </ul>
+ * 남는 한계: 락을 공유하지 않는 서로 다른 트랜잭션 사이(키가 다르면 순서 약속도 없다)와 처리량(보내는 인스턴스 하나).
+ * 커밋 순서를 그대로 따르는 것은 Debezium relay 다.
  */
 public class SchedulerOutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(SchedulerOutboxRelay.class);
 
+    /** 서비스마다 DB 가 따로라 같은 서비스의 인스턴스끼리만 경쟁한다. 값은 "outbox" 의 ASCII */
+    static final long RELAY_LOCK_KEY = 0x6f7574626f78L;
+
+    private static final String TRY_LOCK = "select pg_try_advisory_xact_lock(:key)";
+
     private static final String SELECT = """
             select id, aggregatetype, aggregateid, type, payload::text as payload, traceparent
             from outbox
-            order by created_at
+            order by created_at, id
             limit :limit
             for update skip locked
             """;
@@ -71,6 +85,11 @@ public class SchedulerOutboxRelay {
     }
 
     private int relayBatch() {
+        Boolean leader = jdbc.sql(TRY_LOCK).param("key", RELAY_LOCK_KEY).query(Boolean.class).single();
+        if (!Boolean.TRUE.equals(leader)) {
+            return 0; // 다른 인스턴스가 보내는 중. 다음 주기에 다시 본다
+        }
+        // SKIP LOCKED 는 남겨 둔다: 잠금을 모르는 옛 버전과 섞여 도는 배포 중에도 같은 행을 두 번 보내지 않는다
         List<OutboxRow> rows = jdbc.sql(SELECT)
                 .param("limit", props.batchSize())
                 .query(OutboxRow.class)
