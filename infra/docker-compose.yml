@@ -131,7 +131,7 @@ services:
 
   # 상품 검색 저장소 (후속 4-2b, ADR 0010). search-service 만 쓴다(다른 서비스는 접근하지 않음). 단일 노드, 로컬은 보안 끔
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.3
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
