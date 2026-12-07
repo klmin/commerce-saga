@@ -1,6 +1,6 @@
 # ADR 0029. trace·로그는 OpenTelemetry Java agent 가 만든다 (메트릭은 Micrometer → Prometheus 그대로)
 
-- 상태: 제안
+- 상태: 채택 (2026-12-07, PR #189·#190, 시나리오 11 CI 두 모드·k8s)
 - 날짜: 2026-12-03
 
 ## 배경

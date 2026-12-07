@@ -86,6 +86,12 @@ debezium 모드도 11a(주문 …32aa13b0, span 9개 구성이 위와 같음, �
 - traceparent가 없는 메시지(이 변경 전에 쌓인 이벤트, ~~단계 타임아웃 재전송~~ → ADR 0022 로 이어짐)는 받는 쪽에서 새 trace로 시작한다. 알림 서비스가 밀린 예전 이벤트를 처리할 때 그런 trace가 수십 개 생겼다. 이때도 orderId 검색으로는 찾힌다
 - Debezium 모드에서 `traceparent`가 null인 행(타임아웃 재전송)도 커넥터 오류 없이 발행됐다
 
+## OpenTelemetry Java agent 전환 뒤 (2026-12-03, 후속 17, ADR 0029)
+
+- span 은 agent 가 만든다. 시나리오 스크립트는 HTTP 서버 span 이름만 `http post /orders` → `POST /orders` 로 바꿨고, 기대 결과(정상 주문 = 한 trace 에 다섯 서비스, 결제 실패 = 보상까지 한 trace, 주문 id 로 같은 trace, 같은 trace 의 로그가 Loki 에)는 그대로다
+- PR #189 CI: `e2e / saga (scheduler)`·`e2e / saga (debezium)` 두 모드와 `k8s / kind` 에서 `scripts/smoke-tracing.sh` 통과. 스케줄러 모드가 통과한 것이 relay 가 저장한 문맥을 현재로 두고 보내는지(agent 가 헤더를 다시 써도 끊기지 않는지)의 확인이다
+- trace 안에 SQL·Redis span 이 보이고, 주기 작업(relay 폴링·타임아웃 스캔·정리)만으로 생긴 trace 는 Alloy 의 `drop-no-entry-point` 정책이 버린다. 위의 "주기 작업은 trace 를 만들지 않았다"는 이제 "만들지만 수집기에서 버린다"이다
+
 ## 11c 로그 (2026-11-24, 로컬 Debezium 모드)
 
 ```
