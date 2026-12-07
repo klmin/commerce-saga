@@ -49,7 +49,7 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
     @Override
     public void insert(OrderSaga saga) {
         repository.save(new OrderSagaJpaEntity(saga.orderId(), saga.userId().value(), saga.pointAmount().value(),
-                saga.paidAmount().value(), saga.state(), saga.pointUsed(), saga.failureReason(), saga.stepResends(),
+                saga.paidAmount().value(), saga.couponDiscount().value(), saga.state(), saga.pointUsed(), saga.failureReason(), saga.stepResends(),
                 saga.createdAt(), saga.updatedAt(), traceContext.currentTraceparent(), toEmbeddables(saga.history())));
     }
 
@@ -58,7 +58,7 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
     public void update(OrderSaga saga) {
         OrderSagaJpaEntity entity = repository.findById(saga.orderId())
                 .orElseThrow(() -> new IllegalStateException("saga not found: " + saga.orderId()));
-        entity.change(saga.state(), saga.pointUsed(), saga.failureReason(), saga.stepResends(),
+        entity.change(saga.state(), saga.pointUsed(), saga.couponUsed(), saga.failureReason(), saga.stepResends(),
                 saga.cancelRequested(), saga.afterCompletion(), saga.updatedAt(), traceContext.currentTraceparent(),
                 toEmbeddables(saga.history()));
         OrderSaga.PartialCancel current = saga.currentCancel();
@@ -78,8 +78,8 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
 
     private static OrderSaga toDomain(OrderSagaJpaEntity e) {
         return OrderSaga.restore(e.getOrderId(), UserId.of(e.getUserId()), Points.of(e.getPointAmount()),
-                Money.of(e.getPaidAmount()),
-                e.getState(), e.isPointUsed(), e.getFailureReason(), e.getStepResends(), e.isCancelRequested(),
+                Money.of(e.getPaidAmount()), Money.of(e.getCouponDiscount()),
+                e.getState(), e.isPointUsed(), e.isCouponUsed(), e.getFailureReason(), e.getStepResends(), e.isCancelRequested(),
                 e.isAfterCompletion(),
                 e.getCurrentCancellationId() == null ? null : new OrderSaga.PartialCancel(e.getCurrentCancellationId(),
                         Money.of(e.getCurrentRefundAmount()), Points.of(e.getCurrentRefundPoint()),

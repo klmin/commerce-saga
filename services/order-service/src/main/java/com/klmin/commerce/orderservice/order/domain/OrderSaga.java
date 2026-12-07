@@ -37,10 +37,12 @@ public final class OrderSaga {
     private final UserId userId;
     private final Points pointAmount;
     private final Money paidAmount;
+    private final Money couponDiscount;
     private final Instant createdAt;
     private final List<SagaHistoryEntry> history;
     private SagaState state;
     private boolean pointUsed;
+    private boolean couponUsed;
     private String failureReason;
     private int stepResends;
     private boolean cancelRequested;
@@ -48,8 +50,9 @@ public final class OrderSaga {
     private PartialCancel currentCancel;
     private Instant updatedAt;
 
-    private OrderSaga(UUID orderId, UserId userId, Points pointAmount, Money paidAmount, SagaState state,
-                      boolean pointUsed, String failureReason, int stepResends, boolean cancelRequested,
+    private OrderSaga(UUID orderId, UserId userId, Points pointAmount, Money paidAmount, Money couponDiscount,
+                      SagaState state, boolean pointUsed, boolean couponUsed, String failureReason, int stepResends,
+                      boolean cancelRequested,
                       boolean afterCompletion, PartialCancel currentCancel, List<SagaHistoryEntry> history,
                       Instant createdAt, Instant updatedAt) {
         if (afterCompletion && !cancelRequested) {
@@ -68,6 +71,8 @@ public final class OrderSaga {
         this.userId = Objects.requireNonNull(userId, "userId");
         this.pointAmount = Objects.requireNonNull(pointAmount, "pointAmount");
         this.paidAmount = Objects.requireNonNull(paidAmount, "paidAmount");
+        this.couponDiscount = Objects.requireNonNull(couponDiscount, "couponDiscount");
+        this.couponUsed = couponUsed;
         this.state = Objects.requireNonNull(state, "state");
         this.pointUsed = pointUsed;
         this.failureReason = failureReason;
@@ -80,21 +85,34 @@ public final class OrderSaga {
     /** Saga 시작. 첫 단계는 재고 예약이다 ({@link SagaAction.ReserveStock}) */
     public static OrderSaga start(Order order, Instant now) {
         return new OrderSaga(order.id(), order.userId(), order.pointAmount(), order.paidAmount(),
-                SagaState.RESERVING_STOCK, false, null, 0, false, false, null,
+                order.couponDiscount(), SagaState.RESERVING_STOCK, false, false, null, 0, false, false, null,
                 List.of(new SagaHistoryEntry(STARTED, SagaState.RESERVING_STOCK, null, now)), now, now);
     }
 
     /**
-     * 저장소 복원 (ADR 0024 이후 전체 값).
+     * 저장소 복원 (ADR 0028 이후 전체 값).
      *
-     * @param currentCancel 지금 처리 중인 취소 건 (부분 취소 단계가 아니면 null)
+     * @param couponDiscount 쿠폰 할인액 (쿠폰이 없으면 0. 양수면 쿠폰 사용 단계를 지난다)
+     * @param couponUsed     쿠폰 사용 응답을 받았다 (보상·완료 후 전체 취소 때 돌려준다)
+     * @param currentCancel  지금 처리 중인 취소 건 (부분 취소 단계가 아니면 null)
      */
+    public static OrderSaga restore(UUID orderId, UserId userId, Points pointAmount, Money paidAmount,
+                                    Money couponDiscount, SagaState state, boolean pointUsed, boolean couponUsed,
+                                    String failureReason, int stepResends, boolean cancelRequested,
+                                    boolean afterCompletion, PartialCancel currentCancel,
+                                    List<SagaHistoryEntry> history, Instant createdAt, Instant updatedAt) {
+        return new OrderSaga(orderId, userId, pointAmount, paidAmount, couponDiscount, state, pointUsed, couponUsed,
+                failureReason, stepResends, cancelRequested, afterCompletion, currentCancel, history, createdAt,
+                updatedAt);
+    }
+
+    /** 쿠폰 없는 Saga (ADR 0024 이후, 쿠폰 도입 전 테스트) */
     public static OrderSaga restore(UUID orderId, UserId userId, Points pointAmount, Money paidAmount, SagaState state,
                                     boolean pointUsed, String failureReason, int stepResends, boolean cancelRequested,
                                     boolean afterCompletion, PartialCancel currentCancel,
                                     List<SagaHistoryEntry> history, Instant createdAt, Instant updatedAt) {
-        return new OrderSaga(orderId, userId, pointAmount, paidAmount, state, pointUsed, failureReason, stepResends,
-                cancelRequested, afterCompletion, currentCancel, history, createdAt, updatedAt);
+        return restore(orderId, userId, pointAmount, paidAmount, Money.ZERO, state, pointUsed, false, failureReason,
+                stepResends, cancelRequested, afterCompletion, currentCancel, history, createdAt, updatedAt);
     }
 
     /** 부분 취소 중이 아닌 Saga (부분 취소 도입 전 테스트·데이터) */
@@ -178,7 +196,7 @@ public final class OrderSaga {
      * 부분 취소 단계에서는 지금 처리 중인 취소 건의 응답만 받는다. 다르거나 없으면 늦게 온 앞 취소의 응답이라 무시한다
      */
     public SagaAction handle(SagaEventType event, String reason, UUID cancellationId, Instant now) {
-        if (state.isPartialCancel() && !currentCancel.cancellationId().equals(cancellationId)) {
+        if (state.expectsCancellationId() && !currentCancel.cancellationId().equals(cancellationId)) {
             return ignore();
         }
         String historyReason = state.isPartialCancel() ? cancellationReason() : truncate(reason);
@@ -190,6 +208,15 @@ public final class OrderSaga {
                     failureReason = truncate(reason);
                     yield cancel();
                 }
+                default -> ignore();
+            };
+            case USING_COUPON -> switch (event) {
+                case COUPON_USED -> {
+                    couponUsed = true;
+                    yield cancelRequested ? compensate(USER_CANCEL_REASON) : afterCouponUsed();
+                }
+                // 쓰지 않았으므로 돌려줄 쿠폰이 없다 (포인트도 아직 쓰지 않음): 재고만 푼다
+                case COUPON_USE_FAILED -> compensate(reason);
                 default -> ignore();
             };
             case USING_POINT -> switch (event) {
@@ -214,13 +241,16 @@ public final class OrderSaga {
             };
             // 처음 실패 사유(결제 타임아웃)는 그대로 두고 나머지를 역순으로 되돌린다
             case CANCELLING_PAYMENT -> event == SagaEventType.PAYMENT_CANCELLED ? compensateAfterPayment() : ignore();
-            case REFUNDING_POINT -> event == SagaEventType.POINT_REFUNDED ? restoreStock() : ignore();
+            case REFUNDING_POINT -> event == SagaEventType.POINT_REFUNDED ? restoreCouponThenStock() : ignore();
+            case RESTORING_COUPON -> event == SagaEventType.COUPON_RESTORED ? restoreStock() : ignore();
             case RELEASING_STOCK -> event == SagaEventType.STOCK_RELEASED ? cancel() : ignore();
             case RETURNING_STOCK -> event == SagaEventType.STOCK_RETURNED ? cancel() : ignore();
             case PARTIAL_REFUNDING_PAYMENT ->
                     event == SagaEventType.PAYMENT_PARTIALLY_REFUNDED ? afterPartialPaymentRefund() : ignore();
             case PARTIAL_REFUNDING_POINT ->
-                    event == SagaEventType.POINT_PARTIALLY_REFUNDED ? returnStockLines() : ignore();
+                    event == SagaEventType.POINT_PARTIALLY_REFUNDED ? afterPartialPointRefund() : ignore();
+            case PARTIAL_RESTORING_COUPON ->
+                    event == SagaEventType.COUPON_RESTORED ? returnStockLines() : ignore();
             case PARTIAL_RETURNING_STOCK ->
                     event == SagaEventType.STOCK_LINES_RETURNED ? finishPartialCancel() : ignore();
             case COMPLETED, CANCELLED -> ignore();
@@ -235,7 +265,7 @@ public final class OrderSaga {
     /**
      * 현재 단계에서 {@code stepTimeout} 넘게 아무 응답이 없을 때 할 일. 아직 시간이 안 됐거나 끝난 Saga 면 {@link SagaAction.Ignore}.
      * <ul>
-     *   <li>재고 예약·포인트 차감: {@code maxResends} 번까지 같은 커맨드를 다시 보낸다. 그래도 응답이 없으면
+     *   <li>재고 예약·쿠폰 사용·포인트 차감: {@code maxResends} 번까지 같은 커맨드를 다시 보낸다. 그래도 응답이 없으면
      *       앞 단계가 반영됐는지 알 수 없으므로 <b>반영됐다고 보고</b> 역순 보상한다 (보상 커맨드는 앞 단계가 없었어도 안전)</li>
      *   <li>결제: 결과가 애매하므로(승인됐을 수 있음) 바로 보상하지 않고 {@code maxPaymentResends} 번까지 다시 묻는다.
      *       결제 서비스는 같은 주문의 Pay 에 기록된 결과를 다시 응답하고, PG 타임아웃이면 PG 조회로 확정한 뒤 응답한다.
@@ -265,6 +295,8 @@ public final class OrderSaga {
             failureReason = truncate(reason);
             action = switch (timedOut) {
                 case RESERVING_STOCK -> moveTo(SagaState.RELEASING_STOCK, new SagaAction.ReleaseStock());
+                // 쿠폰 사용 여부를 모른다. 복원은 사용 기록이 없어도 안전하고, 뒤늦은 UseCoupon 도 막는다 (ADR 0028)
+                case USING_COUPON -> moveTo(SagaState.RESTORING_COUPON, new SagaAction.RestoreCoupon());
                 // 포인트 차감 여부를 모른다. 환불은 차감 기록이 없어도 안전하다
                 case USING_POINT -> moveTo(SagaState.REFUNDING_POINT, new SagaAction.RefundPoint());
                 // 승인 여부를 모른다. 결제 서비스가 취소를 기록하고, 승인됐거나 늦게 승인되면 환불한다
@@ -281,10 +313,12 @@ public final class OrderSaga {
     private SagaAction currentCommand() {
         return switch (state) {
             case RESERVING_STOCK -> new SagaAction.ReserveStock();
+            case USING_COUPON -> new SagaAction.UseCoupon();
             case USING_POINT -> new SagaAction.UsePoint(pointAmount);
             case PAYING -> new SagaAction.Pay(paidAmount);
             case CANCELLING_PAYMENT -> new SagaAction.CancelPayment(paidAmount);
             case REFUNDING_POINT -> new SagaAction.RefundPoint();
+            case RESTORING_COUPON, PARTIAL_RESTORING_COUPON -> new SagaAction.RestoreCoupon();
             case RELEASING_STOCK -> new SagaAction.ReleaseStock();
             case RETURNING_STOCK -> new SagaAction.ReturnStock();
             case PARTIAL_REFUNDING_PAYMENT ->
@@ -296,11 +330,19 @@ public final class OrderSaga {
         };
     }
 
-    // 부분 취소: 결제 부분 환불 뒤 (또는 현금 환불이 0) -> 포인트 부분 환불(0 이면 건너뜀) -> 재고
+    // 부분 취소: 결제 부분 환불 뒤 (또는 현금 환불이 0) -> 포인트 부분 환불(0 이면 건너뜀) -> 쿠폰 -> 재고
     private SagaAction afterPartialPaymentRefund() {
         if (currentCancel.refundPoint().isPositive()) {
             return moveTo(SagaState.PARTIAL_REFUNDING_POINT,
                     new SagaAction.RefundPointPartially(currentCancel.cancellationId(), currentCancel.refundPoint()));
+        }
+        return afterPartialPointRefund();
+    }
+
+    // 마지막 줄까지 취소하는 취소 건이고 쿠폰을 썼으면 쿠폰을 돌려준다 (ADR 0028). 부분 취소는 쿠폰을 그대로 둔다
+    private SagaAction afterPartialPointRefund() {
+        if (currentCancel.cancelsRest() && couponUsed) {
+            return moveTo(SagaState.PARTIAL_RESTORING_COUPON, new SagaAction.RestoreCoupon());
         }
         return returnStockLines();
     }
@@ -328,6 +370,13 @@ public final class OrderSaga {
     }
 
     private SagaAction afterStockReserved() {
+        if (couponDiscount.isPositive()) {
+            return moveTo(SagaState.USING_COUPON, new SagaAction.UseCoupon());
+        }
+        return afterCouponUsed();
+    }
+
+    private SagaAction afterCouponUsed() {
         if (pointAmount.isPositive()) {
             return moveTo(SagaState.USING_POINT, new SagaAction.UsePoint(pointAmount));
         }
@@ -345,19 +394,24 @@ public final class OrderSaga {
         return moveTo(SagaState.COMPLETED, new SagaAction.Complete());
     }
 
-    // 정방향의 역순으로 되돌린다: 포인트 환불(차감했을 때만) -> 재고 해제
+    // 정방향의 역순으로 되돌린다: 포인트 환불(차감했을 때만) -> 쿠폰 복원(썼을 때만) -> 재고 해제
     private SagaAction compensate(String reason) {
         failureReason = truncate(reason);
-        if (pointUsed) {
-            return moveTo(SagaState.REFUNDING_POINT, new SagaAction.RefundPoint());
-        }
-        return moveTo(SagaState.RELEASING_STOCK, new SagaAction.ReleaseStock());
+        return compensateAfterPayment();
     }
 
-    // 결제 취소가 접수된 뒤: 포인트 환불(차감했을 때만) -> 재고. 실패 사유는 결제 타임아웃·사용자 취소 그대로
+    // 결제 취소가 접수된 뒤: 포인트 환불(차감했을 때만) -> 쿠폰 -> 재고. 실패 사유는 결제 타임아웃·사용자 취소 그대로
     private SagaAction compensateAfterPayment() {
         if (pointUsed) {
             return moveTo(SagaState.REFUNDING_POINT, new SagaAction.RefundPoint());
+        }
+        return restoreCouponThenStock();
+    }
+
+    // 포인트 다음: 쿠폰 복원(썼을 때만) -> 재고 (ADR 0028)
+    private SagaAction restoreCouponThenStock() {
+        if (couponUsed) {
+            return moveTo(SagaState.RESTORING_COUPON, new SagaAction.RestoreCoupon());
         }
         return restoreStock();
     }
@@ -417,6 +471,16 @@ public final class OrderSaga {
 
     public boolean pointUsed() {
         return pointUsed;
+    }
+
+    /** 쿠폰 할인액 (쿠폰이 없으면 0, ADR 0028) */
+    public Money couponDiscount() {
+        return couponDiscount;
+    }
+
+    /** 쿠폰 사용 응답을 받았다 (ADR 0028) */
+    public boolean couponUsed() {
+        return couponUsed;
     }
 
     public String failureReason() {

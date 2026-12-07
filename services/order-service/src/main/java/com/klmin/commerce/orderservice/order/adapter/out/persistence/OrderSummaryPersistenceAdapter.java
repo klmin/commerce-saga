@@ -24,7 +24,8 @@ import java.util.UUID;
 class OrderSummaryPersistenceAdapter implements LoadOrderSummariesPort {
 
     private static final String ORDERS = """
-            select id, status, total_amount, point_amount, cancel_reason, created_at, updated_at, cancel_requested_at
+            select id, status, total_amount, point_amount, coupon_discount, cancel_reason, created_at, updated_at,
+                   cancel_requested_at
             from orders
             where user_id = :userId and (cast(:before as uuid) is null or id < :before)
             order by id desc
@@ -32,7 +33,7 @@ class OrderSummaryPersistenceAdapter implements LoadOrderSummariesPort {
             """;
 
     private static final String LINES = """
-            select order_id, product_id, quantity, unit_price, cancellation_id
+            select order_id, product_id, quantity, unit_price, cancellation_id, discount_share
             from order_lines
             where order_id = any(:orderIds)
             order by order_id, line_no
@@ -61,22 +62,25 @@ class OrderSummaryPersistenceAdapter implements LoadOrderSummariesPort {
                 .query(rs -> {
                     lines.computeIfAbsent(rs.getObject("order_id", UUID.class), k -> new ArrayList<>())
                             .add(new OrderSummaryResult.Line(rs.getObject("product_id", UUID.class), rs.getInt("quantity"),
-                                    rs.getLong("unit_price"), rs.getObject("cancellation_id", UUID.class)));
+                                    rs.getLong("unit_price"), rs.getObject("cancellation_id", UUID.class),
+                                    rs.getLong("discount_share")));
                 });
         return rows.stream()
                 .map(r -> new OrderSummaryResult(r.id(), r.status(), r.totalAmount(), r.pointAmount(), r.cancelReason(),
-                        lines.getOrDefault(r.id(), List.of()), r.createdAt(), r.updatedAt(), r.cancelRequestedAt()))
+                        lines.getOrDefault(r.id(), List.of()), r.createdAt(), r.updatedAt(), r.cancelRequestedAt(),
+                        r.couponDiscount()))
                 .toList();
     }
 
     private static Row row(ResultSet rs, int n) throws SQLException {
         return new Row(rs.getObject("id", UUID.class), rs.getString("status"), rs.getLong("total_amount"),
-                rs.getLong("point_amount"), rs.getString("cancel_reason"),
+                rs.getLong("point_amount"), rs.getLong("coupon_discount"), rs.getString("cancel_reason"),
                 rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
                 Optional.ofNullable(rs.getTimestamp("cancel_requested_at")).map(Timestamp::toInstant).orElse(null));
     }
 
-    private record Row(UUID id, String status, long totalAmount, long pointAmount, String cancelReason,
+    private record Row(UUID id, String status, long totalAmount, long pointAmount, long couponDiscount,
+                       String cancelReason,
                        Instant createdAt, Instant updatedAt, Instant cancelRequestedAt) {
     }
 }

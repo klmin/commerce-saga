@@ -72,7 +72,7 @@ docker compose -f infra/docker-compose.yml up -d
 ## Saga / Outbox / 멱등성
 
 - 메인 주문 Saga는 order-service가 오케스트레이션한다. 후속 처리(알림·정산·통계)는 `order.events` 코레오그래피
-- 보상 순서는 정방향의 역순: 결제 실패 → `RefundPoint` → `ReleaseStock` → 주문 취소
+- 보상 순서는 정방향의 역순: 결제 실패 → `RefundPoint` → `RestoreCoupon`(쿠폰을 썼을 때, ADR 0028) → `ReleaseStock` → 주문 취소
 - **모든 메시지 발행은 outbox를 거친다.** `kafkaTemplate.send()`를 비즈니스 코드에서 직접 부르지 않는다
   - 오케스트레이터: Saga 상태 변경 + 커맨드 outbox 저장 = 한 트랜잭션
   - 참여 서비스: 로컬 변경 + 응답 outbox 저장 = 한 트랜잭션

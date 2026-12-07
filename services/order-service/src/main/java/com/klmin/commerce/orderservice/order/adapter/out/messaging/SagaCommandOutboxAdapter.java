@@ -1,6 +1,8 @@
 package com.klmin.commerce.orderservice.order.adapter.out.messaging;
 
 import com.klmin.commerce.contract.Topics;
+import com.klmin.commerce.contract.coupon.RestoreCoupon;
+import com.klmin.commerce.contract.coupon.UseCoupon;
 import com.klmin.commerce.contract.inventory.ReleaseStock;
 import com.klmin.commerce.contract.inventory.ReserveStock;
 import com.klmin.commerce.contract.inventory.ReturnStock;
@@ -62,6 +64,21 @@ class SagaCommandOutboxAdapter implements SagaCommandPort {
     @Override
     public void refundPoint(UUID orderId) {
         outboxWriter.append(Topics.POINT_COMMAND, orderId.toString(), RefundPoint.TYPE, new RefundPoint(orderId));
+    }
+
+    @Override
+    public void useCoupon(Order order) {
+        if (order.userCouponId() == null) {
+            throw new IllegalStateException("order has no coupon: " + order.id());
+        }
+        outboxWriter.append(Topics.COUPON_COMMAND, order.id().toString(), UseCoupon.TYPE,
+                new UseCoupon(order.id(), order.userId().value(), order.userCouponId(),
+                        order.couponDiscount().value(), order.totalAmount().value()));
+    }
+
+    @Override
+    public void restoreCoupon(UUID orderId) {
+        outboxWriter.append(Topics.COUPON_COMMAND, orderId.toString(), RestoreCoupon.TYPE, new RestoreCoupon(orderId));
     }
 
     @Override

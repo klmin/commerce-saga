@@ -160,6 +160,38 @@ class OrderControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
+    // 쿠폰 (ADR 0028): 쿠폰 id·할인액을 커맨드로 넘기고, 응답에 할인액·줄 할인 몫
+    @Test
+    void placeOrder_withCoupon_passesCoupon_andRespondsWithDiscount() throws Exception {
+        UUID coupon = UUID.fromString("01900000-0000-7000-8009-000000000001");
+        Order order = Order.place(UUID.randomUUID(), UserId.of(uid(7)), List.of(OrderLine.of(pid(10), 2, 1_000L)),
+                Points.ZERO, coupon, com.klmin.commerce.orderservice.order.domain.Money.of(300L),
+                Instant.parse("2026-11-22T00:00:00Z"));
+        given(placeOrderUseCase.placeOrder(new PlaceOrderCommand(uid(7),
+                List.of(new PlaceOrderCommand.Line(pid(10), 2, 1_000L)), 0L, null, false, coupon, 300L)))
+                .willReturn(new PlaceOrderResult(order, true));
+
+        mvc.perform(post("/orders").with(jwt().jwt(j -> j.subject(uid(7).toString())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"lines":[{"productId":"01900000-0000-7000-8000-000000000010","quantity":2,"unitPrice":1000}],
+                                 "userCouponId":"01900000-0000-7000-8009-000000000001","couponDiscount":300}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.couponDiscount").value(300))
+                .andExpect(jsonPath("$.userCouponId").value(coupon.toString()))
+                .andExpect(jsonPath("$.paidAmount").value(1700))
+                .andExpect(jsonPath("$.lines[0].discountShare").value(300));
+
+        mvc.perform(post("/orders").with(jwt().jwt(j -> j.subject(uid(7).toString())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"lines":[{"productId":"01900000-0000-7000-8000-000000000010","quantity":2,"unitPrice":1000}],
+                                 "userCouponId":"01900000-0000-7000-8009-000000000001","couponDiscount":0}
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
     @Test
     void placeOrder_withoutToken_returns401() throws Exception {
         mvc.perform(post("/orders").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))

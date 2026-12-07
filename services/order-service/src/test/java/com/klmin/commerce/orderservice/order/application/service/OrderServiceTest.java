@@ -215,6 +215,83 @@ class OrderServiceTest {
                 .containsExactly(SagaState.CANCELLED);
     }
 
+    private static final UUID COUPON = UUID.fromString("01900000-0000-7000-8009-000000000001");
+
+    /** 합계 2,500, 쿠폰 할인 1,000 (몫 800 / 200), 포인트 500 → 결제 1,000 */
+    private Order placeWithCoupon() {
+        return service.placeOrder(new PlaceOrderCommand(uid(1), List.of(
+                new PlaceOrderCommand.Line(pid(10), 2, 1_000L),
+                new PlaceOrderCommand.Line(pid(11), 1, 500L)), 500L, null, false, COUPON, 1_000L)).order();
+    }
+
+    // ADR 0028: 재고 다음 쿠폰, 그다음 포인트·결제. 완료 이벤트에 할인액
+    @Test
+    void coupon_isUsedAfterStock_beforePoint() {
+        Order order = placeWithCoupon();
+        assertThat(orders.store.get(order.id()).lines()).extracting(l -> l.discountShare().value())
+                .containsExactly(800L, 200L);
+
+        reply(order, STOCK_RESERVED);
+        reply(order, SagaEventType.COUPON_USED);
+        reply(order, POINT_USED);
+        reply(order, PAYMENT_APPROVED);
+
+        assertThat(sent.log).containsExactly(
+                "reserveStock:" + order.id(),
+                "useCoupon:" + order.id() + ":" + COUPON + ":1000:2500",
+                "usePoint:" + order.id() + ":" + uid(1) + ":500",
+                "pay:" + order.id() + ":" + uid(1) + ":1000",
+                "completed:" + order.id());
+        assertThat(sagas.store.get(order.id()).couponUsed()).isTrue();
+    }
+
+    @Test
+    void couponUseFailed_releasesStock_andCancelsWithReason() {
+        Order order = placeWithCoupon();
+        reply(order, STOCK_RESERVED);
+
+        service.handle(UUID.randomUUID(), new SagaReplyCommand(order.id(), SagaEventType.COUPON_USE_FAILED,
+                "DISCOUNT_MISMATCH"));
+        reply(order, STOCK_RELEASED);
+
+        assertThat(sent.log).endsWith("releaseStock:" + order.id(), "cancelled:" + order.id());
+        assertThat(sent.log).noneMatch(l -> l.startsWith("restoreCoupon"));
+        assertThat(orders.store.get(order.id()).cancelReason()).isEqualTo("DISCOUNT_MISMATCH");
+    }
+
+    @Test
+    void paymentFailed_afterCoupon_refundsPointThenRestoresCouponThenReleasesStock() {
+        Order order = placeWithCoupon();
+        reply(order, STOCK_RESERVED);
+        reply(order, SagaEventType.COUPON_USED);
+        reply(order, POINT_USED);
+
+        reply(order, PAYMENT_FAILED);
+        reply(order, POINT_REFUNDED);
+        reply(order, SagaEventType.COUPON_RESTORED);
+        reply(order, STOCK_RELEASED);
+
+        assertThat(sent.log).endsWith(
+                "refundPoint:" + order.id(),
+                "restoreCoupon:" + order.id(),
+                "releaseStock:" + order.id(),
+                "cancelled:" + order.id());
+    }
+
+    @Test
+    void sameIdempotencyKey_differentCoupon_isRejected() {
+        PlaceOrderCommand.Line line = new PlaceOrderCommand.Line(pid(10), 2, 1_000L);
+        service.placeOrder(new PlaceOrderCommand(uid(1), List.of(line), 0L, "k-c", false, COUPON, 1_000L));
+
+        assertThatThrownBy(() -> service.placeOrder(
+                new PlaceOrderCommand(uid(1), List.of(line), 0L, "k-c", false, COUPON, 900L)))
+                .isInstanceOf(IdempotencyKeyReusedException.class);
+        assertThatThrownBy(() -> service.placeOrder(new PlaceOrderCommand(uid(1), List.of(line), 0L, "k-c")))
+                .isInstanceOf(IdempotencyKeyReusedException.class);
+        assertThat(service.placeOrder(
+                new PlaceOrderCommand(uid(1), List.of(line), 0L, "k-c", false, COUPON, 1_000L)).created()).isFalse();
+    }
+
     @Test
     void stockReservationFailed_cancelsImmediately() {
         Order order = place(uid(1), 0L);
@@ -299,8 +376,9 @@ class OrderServiceTest {
         }
 
         private static Order copy(Order o) {
-            return Order.restore(o.id(), o.userId(), o.lines(), o.pointAmount(), o.status(), o.cancelReason(),
-                    o.cancelRequestedAt(), o.completedAt(), o.cancellations(), o.createdAt(), o.updatedAt());
+            return Order.restore(o.id(), o.userId(), o.lines(), o.pointAmount(), o.userCouponId(), o.couponDiscount(),
+                    o.status(), o.cancelReason(), o.cancelRequestedAt(), o.completedAt(), o.cancellations(),
+                    o.createdAt(), o.updatedAt());
         }
     }
 
@@ -343,9 +421,9 @@ class OrderServiceTest {
         }
 
         private static OrderSaga copy(OrderSaga s) {
-            return OrderSaga.restore(s.orderId(), s.userId(), s.pointAmount(), s.paidAmount(), s.state(),
-                    s.pointUsed(), s.failureReason(), s.stepResends(), s.cancelRequested(), s.afterCompletion(),
-                    s.currentCancel(), s.history(), s.createdAt(), s.updatedAt());
+            return OrderSaga.restore(s.orderId(), s.userId(), s.pointAmount(), s.paidAmount(), s.couponDiscount(),
+                    s.state(), s.pointUsed(), s.couponUsed(), s.failureReason(), s.stepResends(), s.cancelRequested(),
+                    s.afterCompletion(), s.currentCancel(), s.history(), s.createdAt(), s.updatedAt());
         }
     }
 
@@ -376,6 +454,17 @@ class OrderServiceTest {
         @Override
         public void refundPoint(UUID orderId) {
             log.add("refundPoint:" + orderId);
+        }
+
+        @Override
+        public void useCoupon(Order order) {
+            log.add("useCoupon:" + order.id() + ":" + order.userCouponId() + ":" + order.couponDiscount().value()
+                    + ":" + order.totalAmount().value());
+        }
+
+        @Override
+        public void restoreCoupon(UUID orderId) {
+            log.add("restoreCoupon:" + orderId);
         }
 
         @Override

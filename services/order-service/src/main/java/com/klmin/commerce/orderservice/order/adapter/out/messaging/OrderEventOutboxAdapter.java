@@ -25,7 +25,7 @@ class OrderEventOutboxAdapter implements OrderEventPort {
     public void orderCompleted(Order order) {
         outboxWriter.append(Topics.ORDER_EVENTS, order.id().toString(), OrderCompleted.TYPE,
                 new OrderCompleted(order.id(), order.userId().value(), order.totalAmount().value(),
-                        order.pointAmount().value(), order.paidAmount().value()));
+                        order.pointAmount().value(), order.paidAmount().value(), order.couponDiscount().value()));
     }
 
     @Override
