@@ -157,7 +157,7 @@ tmp=$(mktemp -d)
 i=0
 for u in "$USER1" "$USER2" "$USER3" "$USER4" "$ADMIN"; do
   i=$((i + 1))
-  ( claim "$u" "$limited" | sed 's/.* //' > "$tmp/$i" ) &
+  ( out=$(claim "$u" "$limited"); echo "${out##* }" > "$tmp/$i" ) &
 done
 wait
 codes=$(cat "$tmp"/* | sort | tr '\n' ' '); rm -rf "$tmp"
