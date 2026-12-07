@@ -14,10 +14,19 @@ public record OrderSummaryResult(
         List<Line> lines,
         Instant createdAt,
         Instant updatedAt,
-        Instant cancelRequestedAt) {
+        Instant cancelRequestedAt,
+        // 쿠폰 할인액 (ADR 0028, 없으면 0)
+        long couponDiscount) {
 
     public OrderSummaryResult {
         lines = List.copyOf(lines);
+    }
+
+    /** 쿠폰 없는 주문 */
+    public OrderSummaryResult(UUID orderId, String status, long totalAmount, long pointAmount, String cancelReason,
+                              List<Line> lines, Instant createdAt, Instant updatedAt, Instant cancelRequestedAt) {
+        this(orderId, status, totalAmount, pointAmount, cancelReason, lines, createdAt, updatedAt, cancelRequestedAt,
+                0L);
     }
 
     /** 취소 요청이 없는 주문 */
@@ -27,14 +36,21 @@ public record OrderSummaryResult(
     }
 
     public long paidAmount() {
-        return totalAmount - pointAmount;
+        return totalAmount - couponDiscount - pointAmount;
     }
 
-    /** @param cancellationId 부분 취소로 이 줄을 취소한 취소 건 (ADR 0024, 없으면 null) */
-    public record Line(UUID productId, int quantity, long unitPrice, UUID cancellationId) {
+    /**
+     * @param cancellationId 부분 취소로 이 줄을 취소한 취소 건 (ADR 0024, 없으면 null)
+     * @param discountShare  쿠폰 할인 중 이 줄의 몫 (ADR 0028)
+     */
+    public record Line(UUID productId, int quantity, long unitPrice, UUID cancellationId, long discountShare) {
+
+        public Line(UUID productId, int quantity, long unitPrice, UUID cancellationId) {
+            this(productId, quantity, unitPrice, cancellationId, 0L);
+        }
 
         public Line(UUID productId, int quantity, long unitPrice) {
-            this(productId, quantity, unitPrice, null);
+            this(productId, quantity, unitPrice, null, 0L);
         }
     }
 }

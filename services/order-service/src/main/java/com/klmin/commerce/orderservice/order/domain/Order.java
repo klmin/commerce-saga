@@ -2,6 +2,7 @@ package com.klmin.commerce.orderservice.order.domain;
 
 import com.klmin.commerce.orderservice.common.error.DomainValidationException;
 
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -16,7 +17,7 @@ import java.util.UUID;
 /**
  * 주문 애그리거트 루트. Order + OrderLine + 취소 건(OrderCancellation) 이 한 일관성 경계다.
  * <p>
- * 결제 금액 = 합계 - 사용 포인트. 상태 전이는 PENDING 에서 결과(COMPLETED, CANCELLED)로 가고,
+ * 결제 금액 = 합계 - 쿠폰 할인 - 사용 포인트 (ADR 0028). 상태 전이는 PENDING 에서 결과(COMPLETED, CANCELLED)로 가고,
  * 완료된 주문은 사용자 취소로만 CANCELLED 가 된다 (ADR 0020, 0024). CANCELLED 는 되돌아가지 않는다.
  * <p>
  * 완료된 주문은 줄 단위로 나눠 취소할 수 있다 (ADR 0024). 취소 요청마다 취소 건을 만들고, 한 번에 진행 중인 취소 건은 하나다.
@@ -31,6 +32,8 @@ public final class Order {
     private List<OrderLine> lines;
     private final Money totalAmount;
     private final Points pointAmount;
+    private final UUID userCouponId;
+    private final Money couponDiscount;
     private final Instant createdAt;
     private final List<OrderCancellation> cancellations;
     private OrderStatus status;
@@ -39,20 +42,31 @@ public final class Order {
     private Instant completedAt;
     private Instant updatedAt;
 
-    private Order(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, OrderStatus status,
-                  String cancelReason, Instant cancelRequestedAt, Instant completedAt,
-                  List<OrderCancellation> cancellations, Instant createdAt, Instant updatedAt) {
+    private Order(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, UUID userCouponId,
+                  Money couponDiscount, OrderStatus status, String cancelReason, Instant cancelRequestedAt,
+                  Instant completedAt, List<OrderCancellation> cancellations, Instant createdAt, Instant updatedAt) {
         this.cancelRequestedAt = cancelRequestedAt;
         this.id = Objects.requireNonNull(id, "id");
         this.userId = Objects.requireNonNull(userId, "userId");
         this.lines = validateLines(lines);
         this.totalAmount = this.lines.stream().map(OrderLine::amount).reduce(Money.ZERO, Money::plus);
         Objects.requireNonNull(pointAmount, "pointAmount");
-        if (pointAmount.toMoney().isGreaterThan(totalAmount)) {
-            throw new DomainValidationException(
-                    "pointAmount must be between 0 and totalAmount(" + totalAmount.value() + ")");
+        Objects.requireNonNull(couponDiscount, "couponDiscount");
+        if ((userCouponId == null) == couponDiscount.isPositive()) {
+            throw new DomainValidationException("userCouponId and couponDiscount(> 0) must be given together");
+        }
+        if (pointAmount.toMoney().plus(couponDiscount).isGreaterThan(totalAmount)) {
+            throw new DomainValidationException("pointAmount + couponDiscount must be between 0 and totalAmount("
+                    + totalAmount.value() + ")");
+        }
+        Money shares = this.lines.stream().map(OrderLine::discountShare).reduce(Money.ZERO, Money::plus);
+        if (!shares.equals(couponDiscount)) {
+            throw new IllegalArgumentException("sum of discount shares(" + shares.value()
+                    + ") must equal couponDiscount(" + couponDiscount.value() + "): " + id);
         }
         this.pointAmount = pointAmount;
+        this.userCouponId = userCouponId;
+        this.couponDiscount = couponDiscount;
         this.status = Objects.requireNonNull(status, "status");
         this.cancelReason = cancelReason;
         this.completedAt = completedAt;
@@ -62,20 +76,86 @@ public final class Order {
     }
 
     public static Order place(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, Instant now) {
-        return new Order(id, userId, lines, pointAmount, OrderStatus.PENDING, null, null, null, List.of(), now, now);
+        return place(id, userId, lines, pointAmount, null, Money.ZERO, now);
     }
 
     /**
-     * 저장소 복원 (ADR 0024 이후 전체 값).
+     * 쿠폰을 쓰는 주문 (ADR 0028). 할인을 줄 금액 비율로 나눠 줄마다 몫을 정한다({@link #allocateDiscount}).
+     * 쿠폰이 맞는지(주인·할인액·최소 주문금액·만료)는 Saga 의 쿠폰 사용 단계에서 coupon-service 가 확인한다.
+     *
+     * @param userCouponId   쓸 쿠폰 (없으면 null, 그때 couponDiscount 는 0)
+     * @param couponDiscount 화면이 계산한 할인액
+     */
+    public static Order place(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, UUID userCouponId,
+                              Money couponDiscount, Instant now) {
+        return new Order(id, userId, allocateDiscount(validateLines(lines), couponDiscount), pointAmount,
+                userCouponId, couponDiscount, OrderStatus.PENDING, null, null, null, List.of(), now, now);
+    }
+
+    /**
+     * 저장소 복원 (ADR 0028 이후 전체 값). 줄의 할인 몫 합은 couponDiscount 와 같아야 한다.
      *
      * @param completedAt   완료 시각 (완료되지 않았으면 null)
      * @param cancellations 취소 건 (요청 순)
      */
+    public static Order restore(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, UUID userCouponId,
+                                Money couponDiscount, OrderStatus status, String cancelReason,
+                                Instant cancelRequestedAt, Instant completedAt, List<OrderCancellation> cancellations,
+                                Instant createdAt, Instant updatedAt) {
+        return new Order(id, userId, lines, pointAmount, userCouponId, couponDiscount, status, cancelReason,
+                cancelRequestedAt, completedAt, cancellations, createdAt, updatedAt);
+    }
+
+    /** 쿠폰 없는 주문 (ADR 0024 이후, 쿠폰 도입 전 테스트) */
     public static Order restore(UUID id, UserId userId, List<OrderLine> lines, Points pointAmount, OrderStatus status,
                                 String cancelReason, Instant cancelRequestedAt, Instant completedAt,
                                 List<OrderCancellation> cancellations, Instant createdAt, Instant updatedAt) {
-        return new Order(id, userId, lines, pointAmount, status, cancelReason, cancelRequestedAt, completedAt,
-                cancellations, createdAt, updatedAt);
+        return restore(id, userId, lines, pointAmount, null, Money.ZERO, status, cancelReason, cancelRequestedAt,
+                completedAt, cancellations, createdAt, updatedAt);
+    }
+
+    /**
+     * 할인을 줄 금액 비율로 나눈다 (ADR 0028, 최대 나머지 방식). 줄마다 floor(할인 x 줄 금액 / 총액) 으로 내림하고,
+     * 남는 원(줄 수보다 적다)은 버린 나머지가 큰 줄부터(같으면 앞 줄) 한 줄에 1원씩 더한다.
+     * 합은 정확히 할인액이고 줄마다 0 이상 줄 금액 이하다 (할인이 총액보다 크면 400).
+     */
+    static List<OrderLine> allocateDiscount(List<OrderLine> lines, Money discount) {
+        Objects.requireNonNull(discount, "discount");
+        if (!discount.isPositive()) {
+            return lines;
+        }
+        Money total = lines.stream().map(OrderLine::amount).reduce(Money.ZERO, Money::plus);
+        if (discount.isGreaterThan(total)) {
+            throw new DomainValidationException(
+                    "couponDiscount must be between 0 and totalAmount(" + total.value() + ")");
+        }
+        BigInteger d = BigInteger.valueOf(discount.value());
+        BigInteger t = BigInteger.valueOf(total.value());
+        long[] shares = new long[lines.size()];
+        BigInteger[] remainders = new BigInteger[lines.size()];
+        long allocated = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            BigInteger[] qr = d.multiply(BigInteger.valueOf(lines.get(i).amount().value())).divideAndRemainder(t);
+            shares[i] = qr[0].longValueExact();
+            remainders[i] = qr[1];
+            allocated += shares[i];
+        }
+        // 버린 나머지의 합이라 줄 수보다 작다
+        int left = Math.toIntExact(discount.value() - allocated);
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            order.add(i);
+        }
+        // 나머지가 큰 줄부터, 같으면 앞 줄부터 (정렬은 안정적이다)
+        order.sort((a, b) -> remainders[b].compareTo(remainders[a]));
+        for (int k = 0; k < left; k++) {
+            shares[order.get(k)]++;
+        }
+        List<OrderLine> result = new ArrayList<>(lines.size());
+        for (int i = 0; i < lines.size(); i++) {
+            result.add(lines.get(i).withDiscountShare(Money.of(shares[i])));
+        }
+        return List.copyOf(result);
     }
 
     /** 부분 취소가 없는 주문 (부분 취소 도입 전 테스트) */
@@ -176,7 +256,8 @@ public final class Order {
         if (targets.stream().anyMatch(OrderLine::isCancelled)) {
             throw new CancellationConflictException(CancellationConflictException.Code.ALREADY_CANCELLED);
         }
-        Money amount = targets.stream().map(OrderLine::amount).reduce(Money.ZERO, Money::plus);
+        // 쿠폰 할인은 줄마다 나눈 몫만큼 덜 돌려준다 (ADR 0028). 모든 줄을 취소하면 합 = 결제 금액 + 사용 포인트
+        Money amount = targets.stream().map(OrderLine::refundableAmount).reduce(Money.ZERO, Money::plus);
         Money cashRefunded = cancellations.stream().map(OrderCancellation::refundAmount).reduce(Money.ZERO, Money::plus);
         Money cashLeft = paidAmount().minus(cashRefunded);
         Money cash = amount.isGreaterThan(cashLeft) ? cashLeft : amount;
@@ -249,9 +330,19 @@ public final class Order {
         return this.userId.equals(userId);
     }
 
-    /** 결제할 금액 (합계 - 사용 포인트) */
+    /** 결제할 금액 (합계 - 쿠폰 할인 - 사용 포인트) */
     public Money paidAmount() {
-        return totalAmount.minus(pointAmount.toMoney());
+        return totalAmount.minus(couponDiscount).minus(pointAmount.toMoney());
+    }
+
+    /** 이 주문에 쓴 쿠폰 (없으면 null, ADR 0028) */
+    public UUID userCouponId() {
+        return userCouponId;
+    }
+
+    /** 쿠폰 할인액 (쿠폰이 없으면 0) */
+    public Money couponDiscount() {
+        return couponDiscount;
     }
 
     private Set<ProductId> validateCancelTargets(List<ProductId> productIds) {

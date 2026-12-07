@@ -30,6 +30,7 @@ import com.klmin.commerce.orderservice.order.application.port.out.ProcessedMessa
 import com.klmin.commerce.orderservice.order.application.port.out.SagaCommandPort;
 import com.klmin.commerce.orderservice.order.application.port.out.SagaOutcomePort;
 import com.klmin.commerce.orderservice.order.application.port.out.SaveOrderPort;
+import com.klmin.commerce.orderservice.order.domain.Money;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderStatus;
 import com.klmin.commerce.orderservice.order.domain.OrderLine;
@@ -110,7 +111,7 @@ class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderS
                 .toList();
         // 도메인 검증을 먼저 해서 잘못된 요청은 키를 선점하지 않는다 (어차피 롤백되지만 기다림을 줄인다)
         Order order = Order.place(UuidCreator.getTimeOrderedEpoch(), UserId.of(command.userId()), lines,
-                Points.of(command.pointAmount()), now);
+                Points.of(command.pointAmount()), command.userCouponId(), Money.of(command.couponDiscount()), now);
         if (command.idempotencyKey() != null) {
             String hash = OrderRequestHash.of(command);
             Optional<OrderIdempotencyPort.KeyRecord> existing =

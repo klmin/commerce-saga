@@ -88,10 +88,11 @@ flowchart LR
 ```
 
 ```
-정방향:       RESERVING_STOCK -> USING_POINT -> PAYING -> COMPLETED
-보상:         (실패) -> REFUNDING_POINT -> RELEASING_STOCK -> CANCELLED
-결제 포기:    PAYING -(응답 없음)-> CANCELLING_PAYMENT -> REFUNDING_POINT -> RELEASING_STOCK -> CANCELLED
-완료 후 취소: COMPLETED -> CANCELLING_PAYMENT -> REFUNDING_POINT -> RETURNING_STOCK -> CANCELLED
+정방향:       RESERVING_STOCK -> USING_COUPON -> USING_POINT -> PAYING -> COMPLETED
+보상:         (실패) -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
+결제 포기:    PAYING -(응답 없음)-> CANCELLING_PAYMENT -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
+완료 후 취소: COMPLETED -> PARTIAL_REFUNDING_PAYMENT -> PARTIAL_REFUNDING_POINT -> PARTIAL_RESTORING_COUPON
+              -> PARTIAL_RETURNING_STOCK -> COMPLETED (남은 줄 있음) / CANCELLED (모든 줄 취소)
 ```
 
 - 모든 메시지는 outbox 를 거친다: 비즈니스 변경 + outbox 저장 = 한 트랜잭션, relay 가 Kafka 로 발행. relay 는 스케줄러([libs/outbox](libs/outbox), 코드 기본값) 또는 Debezium Outbox Event Router([infra/connect](infra/connect), 운영 기준) ([ADR 0004](docs/adr/0004-debezium-outbox-relay.md))
@@ -195,6 +196,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 21 | [부분 취소·반품: 완료된 주문의 줄 단위 취소가 결제 부분 환불 → 포인트 부분 환불 → 재고 줄 반환으로, 현금 먼저, 늦은 앞 취소 건 응답 무시, 마지막 줄까지 취소하면 주문 취소, 완료 후 7일 기한](docs/scenarios/21-partial-cancel.md) | 단위·통합 테스트, CI `browser-e2e` |
 | 22 | [품절 검색 읽기 모델: 재고 전환(0 ↔ 1 이상)이 inventory.events 로 몇 초 안에 검색 `inStock` 에 반영, `inStockOnly` 로 품절 제외, 옛 이벤트 무시](docs/scenarios/22-stock-availability-search.md) | CI `e2e`·`k8s` |
 | 23 | [재입고 알림: 품절 상품에 신청 → 관리자 입고 → inventory.events → notification 이 신청자에게 한 번 알림, 살 수 있으면 신청 409, 옛 이벤트 무시, 다시 품절되면 새 신청](docs/scenarios/23-restock-notification.md) | CI `e2e`·`k8s`, `browser-e2e` |
+| 24 | [쿠폰 사용 단계: 재고 → 쿠폰 → 포인트 → 결제, 할인액 불일치·결제 실패 보상에서 쿠폰 복원, 같은 쿠폰 동시 주문은 하나만, 선착순 N 장, 부분 취소는 할인 몫만큼 덜 환불하고 나머지 취소에서 쿠폰 복원](docs/scenarios/24-coupon.md) | CI `e2e`·`k8s`, 단위·통합 테스트 |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 

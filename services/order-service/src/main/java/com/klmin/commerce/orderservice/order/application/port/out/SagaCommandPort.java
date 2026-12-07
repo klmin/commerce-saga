@@ -23,6 +23,12 @@ public interface SagaCommandPort {
 
     void refundPoint(UUID orderId);
 
+    /** 쿠폰 사용 (ADR 0028): 주문의 쿠폰·할인액·총액을 싣는다 */
+    void useCoupon(Order order);
+
+    /** 이 주문에 쓴 쿠폰을 돌려줌 (보상, 완료 후 전체 취소, ADR 0028) */
+    void restoreCoupon(UUID orderId);
+
     void pay(UUID orderId, UserId userId, Money amount);
 
     /** 결제 취소 (결제 결과를 끝내 못 받아 포기). 승인됐으면 결제 서비스가 환불한다 */

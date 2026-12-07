@@ -38,6 +38,13 @@ class OrderJpaEntity {
     @Column(name = "point_amount", nullable = false)
     private long pointAmount;
 
+    // 쓴 쿠폰과 할인액 (ADR 0028). 쿠폰이 없으면 null·0
+    @Column(name = "user_coupon_id")
+    private UUID userCouponId;
+
+    @Column(name = "coupon_discount", nullable = false)
+    private long couponDiscount;
+
     @Column(name = "cancel_reason", length = 200)
     private String cancelReason;
 
@@ -67,13 +74,16 @@ class OrderJpaEntity {
     protected OrderJpaEntity() {
     }
 
-    OrderJpaEntity(UUID id, UUID userId, OrderStatus status, long totalAmount, long pointAmount,
-                   String cancelReason, Instant createdAt, Instant updatedAt, List<OrderLineEmbeddable> lines) {
+    OrderJpaEntity(UUID id, UUID userId, OrderStatus status, long totalAmount, long pointAmount, UUID userCouponId,
+                   long couponDiscount, String cancelReason, Instant createdAt, Instant updatedAt,
+                   List<OrderLineEmbeddable> lines) {
         this.id = id;
         this.userId = userId;
         this.status = status;
         this.totalAmount = totalAmount;
         this.pointAmount = pointAmount;
+        this.userCouponId = userCouponId;
+        this.couponDiscount = couponDiscount;
         this.cancelReason = cancelReason;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
@@ -98,7 +108,7 @@ class OrderJpaEntity {
             OrderLineEmbeddable line = lines.get(i);
             if (!java.util.Objects.equals(line.getCancellationId(), cancellationIds.get(i))) {
                 lines.set(i, new OrderLineEmbeddable(line.getProductId(), line.getQuantity(), line.getUnitPrice(),
-                        cancellationIds.get(i)));
+                        line.getDiscountShare(), cancellationIds.get(i)));
             }
         }
     }
@@ -129,6 +139,14 @@ class OrderJpaEntity {
 
     long getPointAmount() {
         return pointAmount;
+    }
+
+    UUID getUserCouponId() {
+        return userCouponId;
+    }
+
+    long getCouponDiscount() {
+        return couponDiscount;
     }
 
     String getCancelReason() {

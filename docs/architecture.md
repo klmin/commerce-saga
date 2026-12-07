@@ -127,14 +127,16 @@ sequenceDiagram
     K--)I: 판매 확정
 ```
 
-상태 전이 ([ADR 0003](adr/0003-orchestration-for-main-saga.md), [ADR 0007](adr/0007-saga-timeout.md), [ADR 0020](adr/0020-order-cancellation.md), [ADR 0024](adr/0024-partial-cancellation-and-return.md)):
+상태 전이 ([ADR 0003](adr/0003-orchestration-for-main-saga.md), [ADR 0007](adr/0007-saga-timeout.md), [ADR 0020](adr/0020-order-cancellation.md), [ADR 0024](adr/0024-partial-cancellation-and-return.md), [ADR 0028](adr/0028-coupon-saga-step.md)):
 
 ```
-정방향:       RESERVING_STOCK -> USING_POINT -> PAYING -> COMPLETED
-보상:         (실패) -> REFUNDING_POINT -> RELEASING_STOCK -> CANCELLED
-결제 포기:    PAYING -(응답 없음)-> CANCELLING_PAYMENT -> REFUNDING_POINT -> RELEASING_STOCK -> CANCELLED
-부분 취소:    COMPLETED -> PARTIAL_REFUNDING_PAYMENT -> PARTIAL_REFUNDING_POINT -> PARTIAL_RETURNING_STOCK
-              -> COMPLETED (남은 줄 있음) / CANCELLED (모든 줄 취소)
+정방향:       RESERVING_STOCK -> USING_COUPON -> USING_POINT -> PAYING -> COMPLETED
+보상:         (실패) -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
+결제 포기:    PAYING -(응답 없음)-> CANCELLING_PAYMENT -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
+부분 취소:    COMPLETED -> PARTIAL_REFUNDING_PAYMENT -> PARTIAL_REFUNDING_POINT -> PARTIAL_RESTORING_COUPON
+              -> PARTIAL_RETURNING_STOCK -> COMPLETED (남은 줄 있음) / CANCELLED (모든 줄 취소)
+(쿠폰이 없거나 쓰지 않았으면 쿠폰 단계, 포인트 0 이면 포인트 단계, 결제 0 이면 결제 단계를 건너뛴다.
+ 쿠폰 복원은 보상과 마지막 줄까지 취소하는 취소 건에서만. 부분 취소는 줄의 할인 몫만큼 덜 환불하고 쿠폰은 그대로)
 (ADR 0020 의 완료 후 취소 COMPLETED -> CANCELLING_PAYMENT -> REFUNDING_POINT -> RETURNING_STOCK -> CANCELLED 는
  배포 전에 시작된 Saga 만 끝낸다. 새 완료 후 전체 취소는 "남은 줄 전부"의 부분 취소다)
 ```

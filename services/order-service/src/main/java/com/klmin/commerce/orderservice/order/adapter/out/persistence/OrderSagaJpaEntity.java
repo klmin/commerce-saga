@@ -42,6 +42,13 @@ class OrderSagaJpaEntity {
     @Column(name = "point_used", nullable = false)
     private boolean pointUsed;
 
+    // 쿠폰 할인액과 쿠폰 사용 응답을 받았는지 (ADR 0028)
+    @Column(name = "coupon_discount", nullable = false)
+    private long couponDiscount;
+
+    @Column(name = "coupon_used", nullable = false)
+    private boolean couponUsed;
+
     @Column(name = "failure_reason", length = 200)
     private String failureReason;
 
@@ -89,13 +96,14 @@ class OrderSagaJpaEntity {
     protected OrderSagaJpaEntity() {
     }
 
-    OrderSagaJpaEntity(UUID orderId, UUID userId, long pointAmount, long paidAmount, SagaState state,
-                       boolean pointUsed, String failureReason, int stepResends, Instant createdAt,
+    OrderSagaJpaEntity(UUID orderId, UUID userId, long pointAmount, long paidAmount, long couponDiscount,
+                       SagaState state, boolean pointUsed, String failureReason, int stepResends, Instant createdAt,
                        Instant updatedAt, String traceparent, List<SagaHistoryEmbeddable> history) {
         this.orderId = orderId;
         this.userId = userId;
         this.pointAmount = pointAmount;
         this.paidAmount = paidAmount;
+        this.couponDiscount = couponDiscount;
         this.state = state;
         this.pointUsed = pointUsed;
         this.failureReason = failureReason;
@@ -107,9 +115,10 @@ class OrderSagaJpaEntity {
     }
 
     /** 진행 기록은 뒤에 붙기만 하므로 저장된 것 이후의 항목만 추가한다. trace 문맥은 지금 것이 있을 때만 바꾼다 */
-    void change(SagaState state, boolean pointUsed, String failureReason, int stepResends, boolean cancelRequested,
-                boolean afterCompletion, Instant updatedAt, String traceparent,
+    void change(SagaState state, boolean pointUsed, boolean couponUsed, String failureReason, int stepResends,
+                boolean cancelRequested, boolean afterCompletion, Instant updatedAt, String traceparent,
                 List<SagaHistoryEmbeddable> fullHistory) {
+        this.couponUsed = couponUsed;
         if (traceparent != null) {
             this.traceparent = traceparent;
         }
@@ -167,6 +176,14 @@ class OrderSagaJpaEntity {
 
     SagaState getState() {
         return state;
+    }
+
+    long getCouponDiscount() {
+        return couponDiscount;
+    }
+
+    boolean isCouponUsed() {
+        return couponUsed;
     }
 
     boolean isPointUsed() {
