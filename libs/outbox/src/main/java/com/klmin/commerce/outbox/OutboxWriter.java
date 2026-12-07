@@ -24,9 +24,12 @@ import java.util.UUID;
  */
 public class OutboxWriter {
 
+    // created_at 은 열 기본값(now() = 트랜잭션 시작 시각) 대신 넣는 시각으로 둔다. 스케줄러 relay 가 이 순서로 보내는데,
+    // 같은 애그리거트의 트랜잭션은 행 락을 잡은 뒤 쓰므로 넣는 시각 순서 = 락 순서 = 커밋 순서다.
+    // 시작 시각이면 먼저 시작해 락을 기다린 트랜잭션의 메시지가 앞서 나간다 (SchedulerOutboxRelay)
     private static final String INSERT = """
-            insert into outbox (id, aggregatetype, aggregateid, type, payload, traceparent)
-            values (?, ?, ?, ?, ?::jsonb, ?)
+            insert into outbox (id, aggregatetype, aggregateid, type, payload, traceparent, created_at)
+            values (?, ?, ?, ?, ?::jsonb, ?, clock_timestamp())
             """;
 
     private static final String DELETE = "delete from outbox where id = ?";
