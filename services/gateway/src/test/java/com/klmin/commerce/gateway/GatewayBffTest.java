@@ -283,6 +283,7 @@ class GatewayBffTest {
         login("/", "localhost:5173");
         ACCESS_TTL.set(600L);
         REFRESH_DELAY_MS.set(300L);
+        String sessionId = cookie("GW_SESSION").getValue();
 
         // 화면이 한 번에 부르는 API 여럿. refresh token 이 갱신마다 바뀌므로(ADR 0031) 묶지 않으면 늦은 쪽이 옛 토큰으로 거절된다
         List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> calls = new java.util.ArrayList<>();
@@ -295,6 +296,8 @@ class GatewayBffTest {
             assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         }
         assertThat(TOKEN_REQUESTS.stream().filter(r -> r.contains("grant_type=refresh_token")).count()).isEqualTo(1);
+        // 갱신해도 세션 id 는 그대로다(다른 요청이 옛 id 로 새 토큰을 찾는다)
+        assertThat(cookie("GW_SESSION").getValue()).isEqualTo(sessionId);
         assertThat(STALE_REFRESH_USED).hasValue(0);
         // 세션에는 새 refresh token 이 남아 다음 갱신도 된다
         ACCESS_TTL.set(30L);

@@ -106,6 +106,8 @@ class BffClientConfig {
         RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler refreshedUser =
                 new RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler();
         refreshedUser.setUserService(oidcUserService);
+        // 갱신 때 세션 id 를 바꾸지 않는다: 같은 세션의 다른 요청이 새 토큰을 세션 저장소에서 찾아야 한다 (ADR 0031)
+        refreshedUser.setServerSecurityContextRepository(new RefreshedUserContextRepository());
         RefreshTokenReactiveOAuth2AuthorizedClientProvider refresh = new RefreshTokenReactiveOAuth2AuthorizedClientProvider();
         refresh.setAuthorizationSuccessHandler(refreshedUser);
         refresh.setClockSkew(clockSkew);

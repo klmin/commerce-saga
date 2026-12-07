@@ -32,6 +32,24 @@ class BffRefreshStoresTest {
     }
 
     @Test
+    void 갱신_뒤_로그인_사용자를_저장해도_세션_id_는_그대로다() {
+        MockWebSession session = new MockWebSession();
+        String id = session.getId();
+        MockServerWebExchange exchange = MockServerWebExchange.builder(MockServerHttpRequest.get("/"))
+                .session(session).build();
+        org.springframework.security.core.context.SecurityContext context =
+                new org.springframework.security.core.context.SecurityContextImpl(new TestingAuthenticationToken("user", null));
+        RefreshedUserContextRepository repository = new RefreshedUserContextRepository();
+
+        repository.save(exchange, context).block();
+
+        assertThat(session.getId()).isEqualTo(id);
+        assertThat(repository.load(exchange).block()).isEqualTo(context);
+        repository.save(exchange, null).block();
+        assertThat(repository.load(exchange).blockOptional()).isEmpty();
+    }
+
+    @Test
     void 저장소의_세션에서_클라이언트를_다시_읽는다() {
         ReactiveMapSessionRepository sessions = new ReactiveMapSessionRepository(new ConcurrentHashMap<>());
         MapSession session = new MapSession();

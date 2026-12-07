@@ -34,6 +34,7 @@ class RefreshTokenReuseDetectingAuthorizationServiceTest {
     /** 옛 토큰 원문 → 인가 기록 id (실제는 해시) */
     final Map<String, String> rotated = new HashMap<>();
     final List<Instant> rememberedUntil = new ArrayList<>();
+    boolean rememberFails;
     RefreshTokenReuseDetectingAuthorizationService service;
 
     @BeforeEach
@@ -42,6 +43,9 @@ class RefreshTokenReuseDetectingAuthorizationServiceTest {
         beans.addBean("reuse", new RefreshTokenReuseUseCase() {
             @Override
             public void rotated(String authorizationId, String previousToken, Instant previousExpiresAt) {
+                if (rememberFails) {
+                    throw new IllegalStateException("redis down");
+                }
                 rotated.put(previousToken, authorizationId);
                 rememberedUntil.add(previousExpiresAt);
             }
@@ -77,6 +81,19 @@ class RefreshTokenReuseDetectingAuthorizationServiceTest {
         assertThat(saved.getRefreshToken().getToken().getTokenValue()).isEqualTo("rt-2");
         assertThat(saved.getRefreshToken().getToken().getExpiresAt()).isEqualTo(LOGIN_EXPIRY);
         assertThat(saved.getRefreshToken().getToken().getIssuedAt()).isEqualTo(later);
+    }
+
+    @Test
+    void 옛_토큰_기억이_실패하면_인가_기록을_바꾸지_않아_옛_토큰으로_다시_갱신할_수_있다() {
+        service.save(authorization("a-1", "rt-1", LOGIN, LOGIN_EXPIRY));
+        rememberFails = true;
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> service.save(authorization("a-1", "rt-2", LOGIN.plusSeconds(60), LOGIN_EXPIRY)))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(store.findById("a-1").getRefreshToken().getToken().getTokenValue()).isEqualTo("rt-1");
+        assertThat(service.findByToken("rt-1", OAuth2TokenType.REFRESH_TOKEN)).isNotNull();
     }
 
     @Test

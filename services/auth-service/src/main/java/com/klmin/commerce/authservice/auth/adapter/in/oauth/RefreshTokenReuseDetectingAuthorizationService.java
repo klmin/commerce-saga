@@ -46,9 +46,12 @@ final class RefreshTokenReuseDetectingAuthorizationService implements OAuth2Auth
             delegate.save(authorization);
             return;
         }
-        delegate.save(capped(authorization, next, previous.getToken().getExpiresAt()));
+        // 옛 토큰을 먼저 기억한다. 기억이 실패하면(Redis 장애) 인가 기록을 바꾸지 않아 클라이언트가 옛 토큰으로 다시 갱신할 수 있다.
+        // 반대 순서면 DB 에는 새 토큰이 들어갔는데 응답은 실패라 그 로그인은 더 갱신할 수 없다(JDBC 저장소는 트랜잭션 밖).
+        // 기억한 뒤 저장이 실패해도 옛 토큰은 아직 인가 기록에 있어 재사용으로 걸리지 않는다
         reuse.getObject().rotated(authorization.getId(), previous.getToken().getTokenValue(),
                 previous.getToken().getExpiresAt());
+        delegate.save(capped(authorization, next, previous.getToken().getExpiresAt()));
     }
 
     private static OAuth2Authorization capped(OAuth2Authorization authorization,
