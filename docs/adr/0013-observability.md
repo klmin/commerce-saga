@@ -1,6 +1,6 @@
 # ADR 0013. 관측성: Saga 한 건을 trace 하나로(outbox 를 거쳐도 trace 문맥을 잇는다), 정합성이 깨지기 전에 경보
 
-- 상태: 채택 (트레이싱: PR #27, 메트릭·경보: 후속 1 O-2, 경보 전달: Alertmanager → Discord)
+- 상태: 채택 (트레이싱: PR #27, 메트릭·경보: 후속 1 O-2, 경보 전달: Alertmanager → Discord). trace·로그를 만드는 도구는 [ADR 0029](0029-opentelemetry-java-agent.md)(OpenTelemetry Java agent)가 대체, outbox 로 문맥을 잇는 방식은 그대로
 - 날짜: 2026-11-23
 
 ## 배경
