@@ -1,8 +1,10 @@
 // 주문·Saga 응답을 화면 문구와 단계로 바꾼다. 순수 함수라 서버·클라이언트 어디서나 쓴다.
-// Saga 상태 전이는 order-service OrderSaga 와 같다: 재고 예약 → 포인트 차감(쓸 때만) → 결제(낼 돈이 있을 때만) → 완료.
-// 실패하면 이미 한 단계를 역순으로 되돌린다: (결제 취소) → 포인트 환불(차감했을 때만) → 재고 해제 → 취소 (ADR 0003)
+// Saga 상태 전이는 order-service OrderSaga 와 같다: 재고 예약 → 쿠폰 사용(쓸 때만, ADR 0028) → 포인트 차감(쓸 때만)
+// → 결제(낼 돈이 있을 때만) → 완료.
+// 실패하면 이미 한 단계를 역순으로 되돌린다: (결제 취소) → 포인트 환불(차감했을 때만) → 쿠폰 복원(썼을 때만) → 재고 해제 → 취소 (ADR 0003)
 // 사용자 취소(ADR 0020): 진행 중이면 다음 응답에서 위처럼 되돌린다
-// 완료 후 취소·반품(ADR 0024): 취소 건마다 결제 환불 → 포인트 환불 → 재고 반환. 마지막 줄까지 취소되면 주문 취소
+// 완료 후 취소·반품(ADR 0024): 취소 건마다 결제 환불 → 포인트 환불 → (마지막 줄까지 취소하는 건이면 쿠폰 복원) → 재고 반환.
+// 마지막 줄까지 취소되면 주문 취소
 
 type StatusTone = "progress" | "success" | "danger";
 
@@ -49,15 +51,18 @@ export function canCancel(
 
 export const SAGA_STATE_LABEL: Record<string, string> = {
   RESERVING_STOCK: "재고 예약 중",
+  USING_COUPON: "쿠폰 사용 중",
   USING_POINT: "포인트 차감 중",
   PAYING: "결제 중",
   COMPLETED: "완료",
   CANCELLING_PAYMENT: "결제 취소 중",
   REFUNDING_POINT: "포인트 환불 중",
+  RESTORING_COUPON: "쿠폰 복원 중",
   RELEASING_STOCK: "재고 해제 중",
   RETURNING_STOCK: "재고 반환 중",
   PARTIAL_REFUNDING_PAYMENT: "결제 환불 중",
   PARTIAL_REFUNDING_POINT: "포인트 환불 중",
+  PARTIAL_RESTORING_COUPON: "쿠폰 복원 중",
   PARTIAL_RETURNING_STOCK: "재고 반환 중",
   CANCELLED: "취소",
 };
@@ -67,6 +72,9 @@ export const SAGA_EVENT_LABEL: Record<string, string> = {
   STOCK_RESERVED: "재고 예약됨",
   STOCK_RESERVATION_FAILED: "재고 예약 실패",
   STOCK_RELEASED: "재고 해제됨",
+  COUPON_USED: "쿠폰 사용됨",
+  COUPON_USE_FAILED: "쿠폰 사용 실패",
+  COUPON_RESTORED: "쿠폰 복원됨",
   POINT_USED: "포인트 차감됨",
   POINT_USE_FAILED: "포인트 차감 실패",
   POINT_REFUNDED: "포인트 환불됨",
@@ -98,15 +106,18 @@ export function sagaStateLabel(state: string): string {
 const COMPENSATION_STATES = new Set([
   "CANCELLING_PAYMENT",
   "REFUNDING_POINT",
+  "RESTORING_COUPON",
   "RELEASING_STOCK",
   "RETURNING_STOCK",
   "PARTIAL_REFUNDING_PAYMENT",
   "PARTIAL_REFUNDING_POINT",
+  "PARTIAL_RESTORING_COUPON",
   "PARTIAL_RETURNING_STOCK",
   "CANCELLED",
 ]);
 const FAILURE_EVENTS = new Set([
   "STOCK_RESERVATION_FAILED",
+  "COUPON_USE_FAILED",
   "POINT_USE_FAILED",
   "PAYMENT_FAILED",
   "TIMEOUT_GIVE_UP",
@@ -143,11 +154,12 @@ type SagaLike = {
   history: { event: string }[];
 };
 
-type AmountsLike = { pointAmount: number; paidAmount: number };
+type AmountsLike = { pointAmount: number; paidAmount: number; couponDiscount?: number };
 
 /**
- * 정방향 단계(재고·포인트·결제)마다 지금 어디까지 왔고, 실패했으면 무엇을 되돌렸는지.
- * 기록(history)에 남은 응답으로만 판단한다. 포인트를 안 쓰거나 낼 돈이 없으면 그 단계는 건너뛴다(OrderSaga 와 같다)
+ * 정방향 단계(재고·쿠폰·포인트·결제)마다 지금 어디까지 왔고, 실패했으면 무엇을 되돌렸는지.
+ * 기록(history)에 남은 응답으로만 판단한다. 포인트를 안 쓰거나 낼 돈이 없으면 그 단계는 건너뛴다(OrderSaga 와 같다).
+ * 쿠폰 단계는 쿠폰을 쓴 주문에만 보인다(대부분의 주문은 쿠폰이 없어 늘 "건너뜀"이면 소음)
  */
 export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
   const events = new Set(saga.history.map((h) => h.event));
@@ -226,6 +238,25 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
         state: "PARTIAL_RETURNING_STOCK",
       },
     }),
+    ...((order.couponDiscount ?? 0) > 0
+      ? [
+          step("coupon", "쿠폰 사용", {
+            skip: false,
+            runningState: "USING_COUPON",
+            ok: "COUPON_USED",
+            fail: "COUPON_USE_FAILED",
+            undo: "COUPON_RESTORED",
+            undoLabel: "쿠폰 복원",
+            undoingState: "RESTORING_COUPON",
+            // 쿠폰은 마지막 줄까지 취소하는 취소 건에서만 돌려받는다 (COUPON_RESTORED 는 위 undo 가 본다)
+            partialUndo: {
+              event: "COUPON_RESTORED",
+              label: "쿠폰 복원",
+              state: "PARTIAL_RESTORING_COUPON",
+            },
+          }),
+        ]
+      : []),
     step("point", "포인트 차감", {
       skip: order.pointAmount === 0,
       runningState: "USING_POINT",

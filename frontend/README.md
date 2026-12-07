@@ -4,8 +4,8 @@
 
 | 경로 | 내용 |
 |---|---|
-| `apps/web` | 사용자 화면 (Vite + React 19 + TypeScript + Tailwind 4 + shadcn/ui, React Router, TanStack Query): 헤더·카테고리 메뉴, 상품 카드 그리드·검색, 상품 상세, 장바구니·주문·주문 취소, 포인트·결제 내역·알림. 5-3a, 후속 9 |
-| `apps/admin` | 관리자 화면: 상품 등록·수정(카테고리)·대표 이미지 업로드·관리 이력, 재고 입고·차감, 결제 장애 주입(로컬 :5174, 로그인 클라이언트 `gateway-admin`). 5-5, 후속 7·9 |
+| `apps/web` | 사용자 화면 (Vite + React 19 + TypeScript + Tailwind 4 + shadcn/ui, React Router, TanStack Query): 헤더·카테고리 메뉴, 상품 카드 그리드·검색, 상품 상세, 장바구니·주문(쿠폰 선택)·주문 취소, 쿠폰함(받기·내 쿠폰), 포인트·결제 내역·알림. 5-3a, 후속 9·16 |
+| `apps/admin` | 관리자 화면: 상품 등록·수정(카테고리)·대표 이미지 업로드·관리 이력, 재고 입고·차감, 쿠폰 만들기·발급 현황, 결제 장애 주입(로컬 :5174, 로그인 클라이언트 `gateway-admin`). 5-5, 후속 7·9·16 |
 | `apps/auth` | 인증 화면: SAS 의 로그인(`/signin`)·회원가입(`/register`)·로그인 기기(`/devices`, 5-6). 폼은 auth-service 로 그대로 POST(`login`·`signup`, CSRF 는 `GET csrf` 본문). 로컬 :5175 = 로컬 issuer. 5-4 |
 | `packages/bff` | 화면들이 Gateway(BFF)를 부르는 공용 코드: `/api` 호출(CSRF·401 → 로그인), `<base href>` 앞 경로, `/api/me`, 로그인 확인(`SessionGate`), 로그아웃 폼 |
 | `packages/ui` | 화면들이 같이 쓰는 shadcn/ui 컴포넌트와 테마(브랜드 색·공용 로고 `Brand`). 빌드 없이 소스를 내보내고 각 앱의 Vite 가 함께 묶는다 |

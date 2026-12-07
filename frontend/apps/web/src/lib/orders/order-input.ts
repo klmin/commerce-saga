@@ -13,7 +13,13 @@ export type OrderFormValues = {
 export type OrderInput = {
   lines: { productId: ProductId; quantity: number; unitPrice: number }[];
   pointAmount: number;
+  /** 쿠폰을 쓰면 받은 쿠폰 id 와 화면이 계산한 할인액 (ADR 0028) */
+  userCouponId?: string;
+  couponDiscount?: number;
 };
+
+/** 고른 쿠폰 (받은 쿠폰 id, 할인액) */
+export type ChosenCoupon = { id: string; discountAmount: number };
 
 /** 화면에 보인 상품 (id·이름·화면 가격) */
 export type ShownProduct = Pick<Product, "id" | "name" | "price">;
@@ -45,6 +51,7 @@ export function toOrderInput(
     pointAmount: unknown;
   },
   products: readonly ShownProduct[],
+  coupon?: ChosenCoupon,
 ): { input: OrderInput; values: OrderFormValues } | { error: string; values: OrderFormValues } {
   const quantities: Record<ProductId, number> = {};
   let invalid: string | undefined;
@@ -75,10 +82,24 @@ export function toOrderInput(
   if (lines.length === 0) {
     return { error: "주문할 상품의 수량을 입력해 주세요.", values };
   }
-  if (point > orderTotal(quantities, products)) {
-    return { error: "사용할 포인트가 주문 금액보다 많습니다.", values };
+  const total = orderTotal(quantities, products);
+  const discount = coupon?.discountAmount ?? 0;
+  if (discount > total) {
+    return { error: "쿠폰 할인이 주문 금액보다 많습니다.", values };
   }
-  return { input: { lines, pointAmount: point }, values };
+  if (point > total - discount) {
+    return {
+      error: coupon
+        ? "사용할 포인트가 쿠폰 할인 뒤 금액보다 많습니다."
+        : "사용할 포인트가 주문 금액보다 많습니다.",
+      values,
+    };
+  }
+  const input: OrderInput = { lines, pointAmount: point };
+  return {
+    input: coupon ? { ...input, userCouponId: coupon.id, couponDiscount: discount } : input,
+    values,
+  };
 }
 
 export function isValidIdempotencyKey(key: string): boolean {
