@@ -35,12 +35,14 @@ Gateway 의 IP 기준 rate limit(ADR 0008 A-2)은 API 요청 수를 제한할 �
 `ClientIpResolver`(auth-service `common/web`, Gateway 의 같은 이름 클래스와 같은 규칙. 서비스끼리 모듈을 나누지 않아 따로 둔다)
 
 - 기본은 TCP 연결 주소. `X-Forwarded-For` 는 브라우저가 아무 값이나 쓸 수 있어, 연결 주소가 `auth.trusted-proxies` 대역일 때만 본다
-- 그때도 **맨 오른쪽** 값(믿는 앞단이 본 연결 주소)을 쓴다. 맨 왼쪽은 위조할 수 있다(Envoy 는 들어온 값 뒤에 붙이고, Caddy 는
-  믿지 않는 클라이언트가 보낸 값을 버린다). 앞단이 둘 이상 겹치면 맨 오른쪽은 안쪽 앞단 주소가 되므로 그 구성에서는 다시 정한다
+- 그때도 **오른쪽부터** 믿는 앞단 주소를 건너뛰고 처음 나오는 믿지 않는 주소를 클라이언트로 쓴다. 그보다 왼쪽은 위조할 수 있다
+  (Envoy 는 들어온 값 뒤에 붙이고, Caddy 는 믿는 앞단이 보낸 값 뒤에 붙인다). EC2 는 ALB → Caddy 두 겹이라 맨 오른쪽이 ALB 주소이고,
+  ALB 는 VPC 사설 대역이라 건너뛴다. 주소가 아닌 값을 만나면 그 오른쪽 앞단에서 멈추고, 모두 믿는 대역이면 가장 왼쪽 값을 쓴다
 - `server.request.header.forwarded.strategy=framework` 의 필터는 요청을 감싸 연결 주소를 `X-Forwarded-For` **맨 왼쪽**으로
   바꾼다. 그 값을 쓰면 위조한 IP 마다 새 5번이 생기므로, 감싸기 전 원래 요청에서 연결 주소와 헤더를 읽는다
 - 설정: compose 는 Caddy 가 있는 docker 사설 대역, k8s 는 Envoy(edge) Pod 대역(`10.0.0.0/8`, EKS 는 VPC 사설 대역 셋).
-  로컬 개발 기본값은 `127.0.0.1,::1`(Vite 프록시)
+  EC2 는 compose 값을 그대로 쓴다(VPC 대역이 사설 대역 안). 로컬 개발 기본값은 `127.0.0.1,::1`(Vite 프록시)
+- Gateway 의 같은 이름 클래스(사용자별·IP 별 rate limit)는 아직 맨 오른쪽 값 하나만 본다. EC2 의 두 겹 앞단에서는 같은 문제가 있어 따로 고친다
 
 ## 대안
 

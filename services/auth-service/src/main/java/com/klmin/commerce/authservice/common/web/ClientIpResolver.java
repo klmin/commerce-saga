@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
  * 로그인 실패를 셀 클라이언트 IP (ADR 0032). Gateway 의 같은 이름 클래스와 같은 규칙이다(서비스끼리 모듈을 나누지 않아 따로 둔다).
  * <ul>
  *   <li>기본은 TCP 연결 주소. {@code X-Forwarded-For} 는 아무나 쓸 수 있으므로 연결 주소가 믿는 앞단
- *       ({@code auth.trusted-proxies}: compose 의 Caddy, k8s 의 Envoy)일 때만 그 헤더의 <b>맨 오른쪽</b> 값(앞단이 붙인 주소)을 쓴다.
- *       맨 왼쪽은 브라우저가 써 보낸 값일 수 있다(Envoy 는 들어온 값 뒤에 붙인다)</li>
+ *       ({@code auth.trusted-proxies}: compose 의 Caddy, k8s 의 Envoy, EC2 의 ALB·Caddy)일 때만 그 헤더를 본다.
+ *       <b>오른쪽부터</b> 믿는 앞단 주소를 건너뛰고 처음 나오는 믿지 않는 주소가 클라이언트다. 앞단이 여러 겹이면(EC2 ALB → Caddy)
+ *       맨 오른쪽은 안쪽 앞단 주소다. 그보다 왼쪽은 브라우저가 써 보낸 값일 수 있어 보지 않는다(Envoy 는 들어온 값 뒤에 붙인다)</li>
  *   <li>{@code server.request.header.forwarded.strategy=framework} 의 필터가 요청을 감싸 연결 주소를 {@code X-Forwarded-For}
  *       맨 왼쪽 값으로 바꾸고 그 헤더를 숨긴다. 그래서 감싸기 전의 원래 요청에서 연결 주소와 헤더를 읽는다</li>
  * </ul>
@@ -53,13 +54,26 @@ public class ClientIpResolver {
         if (peer == null) {
             return UNKNOWN;
         }
-        if (trustedProxies.stream().anyMatch(cidr -> cidr.contains(peer))) {
-            InetAddress forwarded = lastForwarded(raw);
-            if (forwarded != null) {
-                return forwarded.getHostAddress();
+        InetAddress client = peer;
+        if (trusted(peer)) {
+            // 오른쪽부터: 믿는 앞단이 붙인 값만 믿는다. 믿지 않는 주소를 만나면 그것이 클라이언트, 주소가 아니면 그 오른쪽 앞단에서 멈춘다
+            List<String> hops = forwardedHops(raw);
+            for (int i = hops.size() - 1; i >= 0; i--) {
+                InetAddress hop = parseLiteral(hops.get(i));
+                if (hop == null) {
+                    break;
+                }
+                client = hop;
+                if (!trusted(hop)) {
+                    break;
+                }
             }
         }
-        return peer.getHostAddress();
+        return client.getHostAddress();
+    }
+
+    private boolean trusted(InetAddress address) {
+        return trustedProxies.stream().anyMatch(cidr -> cidr.contains(address));
     }
 
     private static HttpServletRequest unwrapped(HttpServletRequest request) {
@@ -71,14 +85,18 @@ public class ClientIpResolver {
         return current;
     }
 
-    private static InetAddress lastForwarded(HttpServletRequest request) {
-        List<String> values = request.getHeaders("X-Forwarded-For") == null ? List.of()
-                : new ArrayList<>(Collections.list(request.getHeaders("X-Forwarded-For")));
-        if (values.isEmpty()) {
-            return null;
+    /** 헤더 여러 줄을 이어 쉼표로 나눈 주소들 (왼쪽 = 처음 본 앞단 쪽) */
+    private static List<String> forwardedHops(HttpServletRequest request) {
+        List<String> hops = new ArrayList<>();
+        if (request.getHeaders("X-Forwarded-For") == null) {
+            return hops;
         }
-        String joined = String.join(",", values);
-        return parseLiteral(joined.substring(joined.lastIndexOf(',') + 1).trim());
+        for (String line : Collections.list(request.getHeaders("X-Forwarded-For"))) {
+            for (String hop : line.split(",")) {
+                hops.add(hop.trim());
+            }
+        }
+        return hops;
     }
 
     private static InetAddress parseLiteral(String value) {

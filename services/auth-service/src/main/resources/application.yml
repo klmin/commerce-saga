@@ -95,7 +95,7 @@ auth:
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock: ${AUTH_LOGIN_LOCK:15m}
     account-max-failures: ${AUTH_LOGIN_ACCOUNT_MAX_FAILURES:30}
-  # X-Forwarded-For 를 믿을 앞단(연결 주소) 대역. 그 앞단이 붙인 맨 오른쪽 값이 클라이언트 IP 다(ClientIpResolver).
+  # X-Forwarded-For 를 믿을 앞단(연결 주소) 대역. 오른쪽부터 이 대역을 건너뛴 첫 주소가 클라이언트 IP 다(ClientIpResolver).
   # 로컬 개발은 Vite 프록시(같은 PC). compose 는 Caddy 대역, k8s 는 Envoy(edge) Pod 대역을 넣는다
   trusted-proxies: ${AUTH_TRUSTED_PROXIES:127.0.0.1,::1}
   jwt:

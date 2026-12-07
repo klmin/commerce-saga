@@ -30,6 +30,24 @@ class ClientIpResolverTest {
     }
 
     @Test
+    void 앞단이_여러_겹이면_오른쪽부터_믿는_앞단을_건너뛴_첫_주소다() {
+        // EC2: ALB(10.0.1.20) → Caddy(연결 주소) → auth-service. 맨 왼쪽은 위조한 값
+        MockHttpServletRequest request = request("10.1.2.3", "1.1.1.1, 203.0.113.5, 10.0.1.20");
+
+        assertThat(resolver.resolve(request)).isEqualTo("203.0.113.5");
+    }
+
+    @Test
+    void 건너뛰다_IP_가_아닌_값을_만나면_그_오른쪽_앞단에서_멈춘다() {
+        assertThat(resolver.resolve(request("10.1.2.3", "evil, 10.0.1.20"))).isEqualTo("10.0.1.20");
+    }
+
+    @Test
+    void 모두_믿는_앞단이면_가장_왼쪽이다() {
+        assertThat(resolver.resolve(request("10.1.2.3", "10.0.9.9, 10.0.1.20"))).isEqualTo("10.0.9.9");
+    }
+
+    @Test
     void 헤더가_여러_줄이면_마지막_줄의_맨_오른쪽이다() {
         MockHttpServletRequest request = request("10.1.2.3", "1.1.1.1");
         request.addHeader("X-Forwarded-For", "198.51.100.7");
