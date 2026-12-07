@@ -50,6 +50,23 @@ export function applicableCoupons<C extends CouponLike>(
     );
 }
 
+const COUPON_REJECTION_MESSAGE: Record<string, string> = {
+  DISCOUNT_MISMATCH: "쿠폰 할인액이 바뀌었습니다",
+  ALREADY_USED: "이미 다른 주문에 쓴 쿠폰입니다",
+  EXPIRED: "사용 기간이 지난 쿠폰입니다",
+  BELOW_MIN_ORDER_AMOUNT: "주문 금액이 쿠폰의 최소 주문 금액보다 적습니다",
+  COUPON_NOT_FOUND: "쓸 수 없는 쿠폰입니다",
+};
+
+/**
+ * 주문 전 쿠폰 확인에서 거절됐을 때(409 couponRejection) 안내 (ADR 0030). 주문은 만들어지지 않았고, 화면은 고른 쿠폰을 빼고
+ * 내 쿠폰을 다시 읽는다. 모르는 이유는 "쓸 수 없는 쿠폰"으로
+ */
+export function couponRejectionMessage(reason: string): string {
+  const why = COUPON_REJECTION_MESSAGE[reason] ?? COUPON_REJECTION_MESSAGE.COUPON_NOT_FOUND;
+  return `${why}. 주문하지 않았습니다. 쿠폰을 다시 고른 뒤 주문해 주세요.`;
+}
+
 /** 받을 수 있는 쿠폰 버튼 상태: 이미 받음 / 다 나감 / 받기 */
 export function claimState(coupon: {
   claimed: boolean;

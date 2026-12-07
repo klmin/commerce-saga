@@ -7,7 +7,7 @@ import { useNavigate } from "react-router";
 
 import { myCoupons } from "@/api/coupons";
 import { placeOrder } from "@/api/orders";
-import { applicableCoupons, couponTerms } from "@/lib/coupons";
+import { applicableCoupons, couponRejectionMessage, couponTerms } from "@/lib/coupons";
 import { ApiError } from "@commerce/bff/api";
 import { MAX_QUANTITY, orderTotal, toOrderInput } from "@/lib/orders/order-input";
 import { type Product, type ProductId, won } from "@/lib/products";
@@ -124,6 +124,12 @@ export function OrderForm({
       if (e instanceof ApiError && e.status === 409 && e.problem?.insufficientStock?.length) {
         // 주문 전 재고 확인에서 모자람 (ADR 0025). 주문은 만들어지지 않았고 키도 남지 않아 수량을 고쳐 다시 보내면 된다
         setError(stockShortageMessage(e.problem.insufficientStock, shown));
+      } else if (e instanceof ApiError && e.status === 409 && e.problem?.couponRejection) {
+        // 주문 전 쿠폰 확인에서 쓸 수 없음 (ADR 0030). 주문·키가 남지 않았다. 고른 쿠폰을 빼고 내 쿠폰을 다시 읽어
+        // 쓸 수 있는 것만 다시 보여 준다
+        setCouponId("");
+        void queryClient.invalidateQueries({ queryKey: ["coupons", "mine"] });
+        setError(couponRejectionMessage(e.problem.couponRejection));
       } else if (e instanceof ApiError && e.status === 409) {
         // 화면 가격과 지금 가격이 다르다. 주문은 만들어지지 않았고 키도 남지 않아 같은 키로 다시 보내면 된다
         setCurrentPrices((prev) => ({ ...prev, ...pricesOf(e) }));

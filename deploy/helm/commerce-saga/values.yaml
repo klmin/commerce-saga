@@ -145,6 +145,8 @@ services:
       PRODUCT_SERVICE_URL: http://product-service:8087
       # 주문 전 재고 확인 (ADR 0025). 확인할 수 없으면 건너뛰고 Saga 에 맡긴다
       INVENTORY_SERVICE_URL: http://inventory-service:8082
+      # 주문 전 쿠폰 확인 (ADR 0030). 사용자 토큰을 싣고, 확인할 수 없으면 건너뛰고 Saga 쿠폰 단계에 맡긴다
+      COUPON_SERVICE_URL: http://coupon-service:8090
   inventory-service:
     port: 8082
     db: inventory

@@ -32,6 +32,7 @@
 | 후속 15 | 인기 상품 재고 처리량: 재고 커맨드를 묶어 한 트랜잭션에서 한 번 커밋(재고 행은 상품 id 순으로 먼저 잠금). 인스턴스 하나 인기 상품 약 145 → 433 ~ 637건/s | `v0.16-batch-commit` |
 | 후속 16 | 쿠폰: 새 참여 서비스 coupon-service(정액 쿠폰, 선착순 받기), 주문 Saga 에 쿠폰 사용 단계(재고 다음·포인트 앞)와 복원 보상, 할인을 줄 금액 비율로 나눠 부분 취소에 반영 | `v0.17-coupon` |
 | 후속 17 | 관측성 도구 교체·대시보드: trace·로그를 OpenTelemetry Java agent 로(SQL·Redis·HTTP 클라이언트 span, 메트릭은 Micrometer 그대로), 서비스 상세·Kafka·Saga 흐름·주문 따라가기 Grafana 대시보드 | `v0.18-otel-agent` |
+| 후속 18 | 주문 전 쿠폰 확인(쓸 수 없는 쿠폰이면 바로 409, 확인 실패면 Saga 쿠폰 단계로) | |
 
 ## 화면
 
@@ -233,6 +234,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0027 인기 상품 재고 처리량: 재고 커맨드를 묶어 한 번에 커밋한다 (실패하면 한 건씩)](docs/adr/0027-inventory-command-batch-commit.md)
 - [0028 쿠폰: 새 참여 서비스 coupon-service 와 주문 Saga 의 쿠폰 사용 단계 (정액, 선착순 받기, 전체 취소만 복원)](docs/adr/0028-coupon-saga-step.md)
 - [0029 trace·로그는 OpenTelemetry Java agent 가 만든다 (메트릭은 Micrometer → Prometheus 그대로)](docs/adr/0029-opentelemetry-java-agent.md)
+- [0030 주문 전 쿠폰 확인: order 가 사용자 토큰으로 coupon 에 묻고, 쓸 수 없으면 409 (확인 실패면 Saga 로)](docs/adr/0030-order-coupon-precheck.md)
 
 ## 구성
 

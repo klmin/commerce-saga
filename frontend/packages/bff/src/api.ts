@@ -11,6 +11,8 @@ export type ProblemDetail = {
   currentPrices?: { productId: string; price: number }[];
   /** 주문 전 재고 확인에서 모자랄 때(409) 모자란 상품과 확인한 순간의 가용 수량 (ADR 0025) */
   insufficientStock?: { productId: string; requested: number; available: number }[];
+  /** 주문 전 쿠폰 확인에서 고른 쿠폰을 쓸 수 없을 때(409) 이유 (Saga 쿠폰 단계 실패 사유와 같은 값, ADR 0030) */
+  couponRejection?: string;
   /** 거절 이유 코드 (예: 재입고 알림 신청의 ALREADY_IN_STOCK·TOO_MANY, ADR 0026) */
   reason?: string;
 };

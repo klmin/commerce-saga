@@ -6,10 +6,12 @@
 #
 # 확인하는 것 (실행마다 새 쿠폰을 만든다)
 #   24a. 쿠폰 주문 성공: 재고 → 쿠폰 → 포인트 → 결제. 결제 금액 = 총액 - 할인 - 포인트, 내 쿠폰 USED(사용 주문 = 이 주문)
-#   24b. 할인액이 쿠폰과 다르면(화면이 오래됨) 주문은 접수되고 Saga 쿠폰 단계에서 실패 → 재고 해제 → CANCELLED(DISCOUNT_MISMATCH).
-#        쿠폰은 ISSUED 그대로, 재고·포인트 그대로
+#   24b. 할인액이 쿠폰과 다르면(화면이 오래됨) 주문 전 쿠폰 확인에서 바로 409(couponRejection = DISCOUNT_MISMATCH, ADR 0030).
+#        주문은 만들지 않고 쿠폰은 ISSUED 그대로, 재고·포인트 그대로. 맞는 할인액으로 다시 보내면 접수된다.
+#        (확인을 건너뛴 경우의 Saga 쿠폰 단계 실패 → 재고 해제 → 취소는 order-service 테스트가 본다)
 #   24c. 결제 실패 → 포인트 환불 → 쿠폰 복원 → 재고 해제. 쿠폰은 다시 ISSUED 라 다음 주문에 쓸 수 있다
-#   24d. 같은 쿠폰으로 두 주문을 동시에: 하나만 COMPLETED, 다른 하나는 CANCELLED(ALREADY_USED), 재고는 하나만큼만 줄어듦
+#   24d. 같은 쿠폰으로 두 주문을 동시에: 하나만 COMPLETED, 다른 하나는 CANCELLED(ALREADY_USED) 또는
+#        (앞 주문의 쿠폰 단계가 먼저 끝났으면) 주문 전 확인에서 409(ALREADY_USED). 재고는 하나만큼만 줄어듦
 #   24e. 선착순 N 장에 N+2 명이 동시에 받기: 정확히 N 명 201, 나머지 409(soldOut), 관리자 목록의 발급 수 = N
 #   24f. 줄 두 개 주문의 한 줄 취소: (줄 금액 - 할인 몫) 만큼 환불, 쿠폰은 USED 그대로.
 #        나머지 취소: 남은 금액 환불 + 쿠폰 복원(ISSUED). 환불 합 = 결제 금액 + 포인트
@@ -68,6 +70,11 @@ place() {
   curl -sf -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$1")" -H 'Content-Type: application/json' \
     -d "{\"lines\":[$2],\"pointAmount\":$3,\"userCouponId\":\"$4\",\"couponDiscount\":$5}" | field orderId
 }
+# 주문 응답 그대로: userId 줄JSON pointAmount userCouponId couponDiscount → "본문 HTTP상태"
+place_raw() {
+  curl -s -w ' %{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$1")" -H 'Content-Type: application/json' \
+    -d "{\"lines\":[$2],\"pointAmount\":$3,\"userCouponId\":\"$4\",\"couponDiscount\":$5}"
+}
 line() { echo "{\"productId\":\"$1\",\"quantity\":$2,\"unitPrice\":$3}"; }
 order_json() { curl -sf "$GATEWAY_URL/api/orders/$2" -H "$(auth "$1")"; }
 status_is() { [ "$(order_json "$1" "$2" | field status)" = "$3" ]; }
@@ -100,17 +107,17 @@ expect_eq "쿠폰 상태" USED "$(my_coupon "$USER1" "$uc" status)"
 expect_eq "쿠폰 사용 주문" "$order_a" "$(my_coupon "$USER1" "$uc" usedOrderId)"
 expect_eq "포인트" "$((points_before - 1000))" "$(points "$USER1")"
 
-echo "== 24b. 할인액 불일치 → 쿠폰 단계 실패 → 재고 해제 → 취소, 쿠폰은 그대로"
+echo "== 24b. 할인액 불일치 → 주문 전 쿠폰 확인에서 409, 주문·쿠폰·재고·포인트 그대로"
 uc2=$(claim_id "$USER2" "$c3000")
 avail_before=$(available "$MOUSE")
 points_before=$(points "$USER2")
-order_b=$(place "$USER2" "$(line "$MOUSE" 1 "$MOUSE_PRICE")" 500 "$uc2" 2500)
-wait_until "주문 CANCELLED" status_is "$USER2" "$order_b" CANCELLED
-expect_eq "취소 사유" DISCOUNT_MISMATCH "$(order_json "$USER2" "$order_b" | field cancelReason)"
-expect_eq "Saga 단계" "RESERVING_STOCK USING_COUPON RELEASING_STOCK CANCELLED " "$(saga_states "$USER2" "$order_b")"
+out=$(place_raw "$USER2" "$(line "$MOUSE" 1 "$MOUSE_PRICE")" 500 "$uc2" 2500)
+expect_eq "응답" 409 "${out##* }"
+expect_eq "쿠폰 거절 사유" DISCOUNT_MISMATCH "$(echo "${out% *}" | field couponRejection)"
+expect_eq "주문 id 없음" "" "$(echo "${out% *}" | field orderId)"
 expect_eq "쿠폰 상태" ISSUED "$(my_coupon "$USER2" "$uc2" status)"
 expect_eq "가용 재고" "$avail_before" "$(available "$MOUSE")"
-expect_eq "포인트 (차감 전 단계에서 실패)" "$points_before" "$(points "$USER2")"
+expect_eq "포인트" "$points_before" "$(points "$USER2")"
 
 echo "== 24c. 결제 실패 → 포인트 환불 → 쿠폰 복원 → 재고 해제"
 set_pg DECLINE
@@ -127,28 +134,36 @@ order_c2=$(place "$USER2" "$(line "$MOUSE" 1 "$MOUSE_PRICE")" 0 "$uc2" 3000)
 wait_until "복원한 쿠폰으로 주문 COMPLETED" status_is "$USER2" "$order_c2" COMPLETED
 ok "복원한 쿠폰으로 다시 주문 완료"
 
-echo "== 24d. 같은 쿠폰으로 두 주문 동시에 → 하나만 완료, 하나는 ALREADY_USED"
+echo "== 24d. 같은 쿠폰으로 두 주문 동시에 → 하나만 완료, 다른 하나는 ALREADY_USED(취소 또는 409)"
 uc3=$(claim_id "$USER3" "$c3000")
 avail_before=$(available "$HUB")
 tmp=$(mktemp -d)
-place "$USER3" "$(line "$HUB" 2 "$HUB_PRICE")" 0 "$uc3" 3000 > "$tmp/1" &
-place "$USER3" "$(line "$HUB" 2 "$HUB_PRICE")" 0 "$uc3" 3000 > "$tmp/2" &
+place_raw "$USER3" "$(line "$HUB" 2 "$HUB_PRICE")" 0 "$uc3" 3000 > "$tmp/1" &
+place_raw "$USER3" "$(line "$HUB" 2 "$HUB_PRICE")" 0 "$uc3" 3000 > "$tmp/2" &
 wait
-o1=$(cat "$tmp/1"); o2=$(cat "$tmp/2"); rm -rf "$tmp"
-finished() { ! status_is "$USER3" "$o1" PENDING && ! status_is "$USER3" "$o2" PENDING; }
-wait_until "두 주문이 끝남" finished
-results="$(order_json "$USER3" "$o1" | field status) $(order_json "$USER3" "$o2" | field status)"
-case "$results" in
-  "COMPLETED CANCELLED"|"CANCELLED COMPLETED") ok "결과 = $results" ;;
-  *) fail "두 주문 결과가 COMPLETED 하나·CANCELLED 하나가 아님: $results" ;;
-esac
-for o in "$o1" "$o2"; do
-  if status_is "$USER3" "$o" CANCELLED; then
-    expect_eq "취소된 주문의 사유" ALREADY_USED "$(order_json "$USER3" "$o" | field cancelReason)"
-  else
+r1=$(cat "$tmp/1"); r2=$(cat "$tmp/2"); rm -rf "$tmp"
+created=()
+for r in "$r1" "$r2"; do
+  case "${r##* }" in
+    201) created+=("$(echo "${r% *}" | field orderId)") ;;
+    409) expect_eq "주문 전 확인에서 거절된 주문의 사유" ALREADY_USED "$(echo "${r% *}" | field couponRejection)" ;;
+    *) fail "주문 응답 ${r##* }: ${r% *}" ;;
+  esac
+done
+[ "${#created[@]}" -ge 1 ] || fail "두 주문이 모두 409"
+finished() { local o; for o in "${created[@]}"; do status_is "$USER3" "$o" PENDING && return 1; done; return 0; }
+wait_until "접수된 주문이 끝남" finished
+completed=0
+for o in "${created[@]}"; do
+  if status_is "$USER3" "$o" COMPLETED; then
+    completed=$((completed + 1))
     expect_eq "쿠폰 사용 주문" "$o" "$(my_coupon "$USER3" "$uc3" usedOrderId)"
+  else
+    expect_eq "취소된 주문의 사유" ALREADY_USED "$(order_json "$USER3" "$o" | field cancelReason)"
   fi
 done
+expect_eq "완료된 주문 수" 1 "$completed"
+ok "접수 ${#created[@]}건 (409 $((2 - ${#created[@]}))건)"
 expect_eq "가용 재고 (완료된 주문만큼)" "$((avail_before - 2))" "$(available "$HUB")"
 
 echo "== 24e. 선착순 3 장에 5 명이 동시에 받기 → 정확히 3 장"

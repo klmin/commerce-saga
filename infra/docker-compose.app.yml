@@ -158,6 +158,7 @@ services:
       ORDER_DB_URL: jdbc:postgresql://postgres:5432/order_db
       PRODUCT_SERVICE_URL: http://product-service:8087
       INVENTORY_SERVICE_URL: http://inventory-service:8082
+      COUPON_SERVICE_URL: http://coupon-service:8090
 
   inventory-service:
     <<: *service
