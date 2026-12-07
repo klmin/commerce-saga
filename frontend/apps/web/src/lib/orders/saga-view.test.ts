@@ -250,3 +250,100 @@ describe("historyKind", () => {
     expect(historyKind({ event: "STOCK_RELEASED", state: "CANCELLED" })).toBe("compensation");
   });
 });
+
+describe("sagaSteps 쿠폰 단계 (ADR 0028)", () => {
+  const withCoupon = { pointAmount: 1_000, paidAmount: 21_000, couponDiscount: 3_000 };
+  const completed = h("STARTED", "STOCK_RESERVED", "COUPON_USED", "POINT_USED", "PAYMENT_APPROVED");
+
+  it("쿠폰을 쓰지 않은 주문에는 쿠폰 단계가 없다", () => {
+    const steps = sagaSteps({ state: "COMPLETED", history: h("STARTED") }, withPointAndPay);
+    expect(steps.map((s) => s.key)).toEqual(["stock", "point", "payment", "done"]);
+  });
+
+  it("정방향: 재고 → 쿠폰 → 포인트 → 결제", () => {
+    expect(statuses(sagaSteps({ state: "COMPLETED", history: completed }, withCoupon))).toEqual({
+      stock: "done",
+      coupon: "done",
+      point: "done",
+      payment: "done",
+      done: "done",
+    });
+    expect(
+      statuses(
+        sagaSteps({ state: "USING_COUPON", history: h("STARTED", "STOCK_RESERVED") }, withCoupon),
+      ),
+    ).toMatchObject({ stock: "done", coupon: "current", point: "pending" });
+  });
+
+  it("쿠폰 실패: 재고 해제 후 취소, 뒤 단계는 진행 안 함", () => {
+    const steps = sagaSteps(
+      {
+        state: "CANCELLED",
+        history: h("STARTED", "STOCK_RESERVED", "COUPON_USE_FAILED", "STOCK_RELEASED"),
+      },
+      withCoupon,
+    );
+    expect(statuses(steps)).toEqual({
+      stock: "undone:재고 해제",
+      coupon: "failed",
+      point: "skipped:진행 안 함",
+      payment: "skipped:진행 안 함",
+      done: "failed",
+    });
+  });
+
+  it("결제 실패: 포인트 환불 → 쿠폰 복원 → 재고 해제", () => {
+    const failed = h(
+      "STARTED",
+      "STOCK_RESERVED",
+      "COUPON_USED",
+      "POINT_USED",
+      "PAYMENT_FAILED",
+      "POINT_REFUNDED",
+    );
+    expect(
+      statuses(sagaSteps({ state: "RESTORING_COUPON", history: failed }, withCoupon)),
+    ).toMatchObject({
+      coupon: "current:쿠폰 복원 중",
+      point: "undone:포인트 환불",
+      payment: "failed",
+    });
+    expect(
+      statuses(
+        sagaSteps(
+          { state: "CANCELLED", history: [...failed, ...h("COUPON_RESTORED", "STOCK_RELEASED")] },
+          withCoupon,
+        ),
+      ),
+    ).toMatchObject({ stock: "undone:재고 해제", coupon: "undone:쿠폰 복원" });
+  });
+
+  it("완료 후 마지막 취소 건은 쿠폰을 복원하고, 일부만 취소하면 쿠폰은 그대로", () => {
+    const lastCancel = [
+      ...completed,
+      ...h("PARTIAL_CANCEL_REQUESTED", "PAYMENT_PARTIALLY_REFUNDED", "POINT_PARTIALLY_REFUNDED"),
+    ];
+    expect(
+      statuses(sagaSteps({ state: "PARTIAL_RESTORING_COUPON", history: lastCancel }, withCoupon)),
+    ).toMatchObject({ coupon: "current:쿠폰 복원 중", done: "done" });
+    const partial = [
+      ...completed,
+      ...h("PARTIAL_CANCEL_REQUESTED", "PAYMENT_PARTIALLY_REFUNDED", "STOCK_LINES_RETURNED"),
+    ];
+    expect(statuses(sagaSteps({ state: "COMPLETED", history: partial }, withCoupon))).toMatchObject(
+      {
+        coupon: "done",
+      },
+    );
+  });
+
+  it("쿠폰 실패와 복원은 실패·보상으로 칠한다", () => {
+    expect(historyKind({ event: "COUPON_USE_FAILED", state: "RELEASING_STOCK" })).toBe("failure");
+    expect(historyKind({ event: "COUPON_RESTORED", state: "RELEASING_STOCK" })).toBe(
+      "compensation",
+    );
+    expect(historyKind({ event: "POINT_REFUNDED", state: "RESTORING_COUPON" })).toBe(
+      "compensation",
+    );
+  });
+});

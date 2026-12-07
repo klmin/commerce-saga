@@ -6,6 +6,7 @@ import { Button } from "@commerce/ui/button";
 import { Page } from "@commerce/ui/page";
 import { createBrowserRouter, Link, NavLink, Outlet } from "react-router";
 
+import { CouponsPage } from "@/pages/coupons-page";
 import { HomePage } from "@/pages/home-page";
 import { ErrorPage, NotFoundPage } from "@/pages/not-found-page";
 import { ProductPage } from "@/pages/product-page";
@@ -29,6 +30,14 @@ function SiteHeader() {
                 className="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
               >
                 상품 관리
+              </NavLink>
+            </Button>
+            <Button variant="ghost" size="sm" asChild>
+              <NavLink
+                to="/coupons"
+                className="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
+              >
+                쿠폰 관리
               </NavLink>
             </Button>
             <span
@@ -90,6 +99,7 @@ export const router = createBrowserRouter(
         { index: true, element: <HomePage /> },
         { path: "products", element: <ProductsPage /> },
         { path: "products/:productId", element: <ProductPage /> },
+        { path: "coupons", element: <CouponsPage /> },
         { path: "*", element: <NotFoundPage /> },
       ],
     },

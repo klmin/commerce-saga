@@ -83,6 +83,7 @@ function CartLink() {
 
 const ACCOUNT_LINKS = [
   ["/points", "포인트"],
+  ["/coupons", "쿠폰함"],
   ["/payments", "결제 내역"],
   ["/notifications", "알림"],
 ] as const;

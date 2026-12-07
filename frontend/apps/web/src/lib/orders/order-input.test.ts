@@ -85,3 +85,41 @@ describe("parseQuantity", () => {
     expect(parseQuantity("")).toBeUndefined();
   });
 });
+
+describe("toOrderInput 쿠폰 (ADR 0028)", () => {
+  const coupon = { id: "01900000-0000-7000-8009-000000000001", discountAmount: 3_000 };
+
+  it("쿠폰을 고르면 받은 쿠폰 id 와 할인액을 함께 보낸다", () => {
+    const result = toOrderInput(
+      { quantities: { [MOUSE]: "1" }, pointAmount: "1000" },
+      PRODUCTS,
+      coupon,
+    );
+    expect(result).toMatchObject({
+      input: { pointAmount: 1_000, userCouponId: coupon.id, couponDiscount: 3_000 },
+    });
+  });
+
+  it("쿠폰이 없으면 쿠폰 필드를 보내지 않는다", () => {
+    const result = toOrderInput({ quantities: { [MOUSE]: "1" }, pointAmount: "" }, PRODUCTS);
+    expect("input" in result && "userCouponId" in result.input).toBe(false);
+  });
+
+  it("포인트 + 할인이 주문 금액을 넘으면 막는다", () => {
+    expect(
+      toOrderInput({ quantities: { [MOUSE]: "1" }, pointAmount: "22001" }, PRODUCTS, coupon),
+    ).toMatchObject({ error: expect.stringMatching(/쿠폰 할인 뒤 금액/) });
+    expect(
+      toOrderInput({ quantities: { [MOUSE]: "1" }, pointAmount: "22000" }, PRODUCTS, coupon),
+    ).toHaveProperty("input");
+  });
+
+  it("할인이 주문 금액보다 크면 막는다", () => {
+    expect(
+      toOrderInput({ quantities: { [MOUSE]: "1" }, pointAmount: "" }, PRODUCTS, {
+        ...coupon,
+        discountAmount: 30_000,
+      }),
+    ).toMatchObject({ error: expect.stringMatching(/쿠폰 할인이 주문 금액보다/) });
+  });
+});
