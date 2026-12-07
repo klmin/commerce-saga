@@ -108,17 +108,44 @@ class OAuthFlowIntegrationTest {
     }
 
     @Test
-    void refresh_는_같은_refresh_token_을_다시_써도_되고_역할_변경을_반영한다() throws Exception {
+    void refresh_는_새_refresh_token_으로_바꾸고_역할_변경을_반영하며_만료는_늘리지_않는다() throws Exception {
         Tokens first = loginAndExchange();
+        java.time.Instant loginExpiry = refreshExpiry();
         jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN')").param(userId).update();
 
         JsonNode refreshed = json(mvc.perform(refresh(first.refreshToken())).andExpect(status().isOk()).andReturn());
-        // 회전하지 않는다: 같은 BFF 세션의 동시 요청이 옛 토큰으로 갱신해도 거절되지 않게 (5-2)
-        assertThat(refreshed.get("refresh_token").asString()).isEqualTo(first.refreshToken());
+        // 회전한다 (ADR 0031)
+        String second = refreshed.get("refresh_token").asString();
+        assertThat(second).isNotBlank().isNotEqualTo(first.refreshToken());
         assertThat(decode(refreshed.get("access_token").asString()).getClaimAsStringList("roles"))
                 .containsExactly("ADMIN", "USER");
+        // 로그인부터 refresh-token-ttl 이 절대 상한: 새 토큰도 처음 토큰과 같은 때 끝난다
+        assertThat(refreshExpiry()).isEqualTo(loginExpiry);
 
-        mvc.perform(refresh(first.refreshToken())).andExpect(status().isOk());
+        JsonNode third = json(mvc.perform(refresh(second)).andExpect(status().isOk()).andReturn());
+        assertThat(third.get("refresh_token").asString()).isNotEqualTo(second);
+        assertThat(refreshExpiry()).isEqualTo(loginExpiry);
+    }
+
+    @Test
+    void 이미_바뀐_refresh_token_이_다시_오면_그_로그인의_토큰을_모두_끊는다() throws Exception {
+        Tokens stolen = loginAndExchange();
+        Tokens otherDevice = loginAndExchange();
+        String current = json(mvc.perform(refresh(stolen.refreshToken())).andExpect(status().isOk()).andReturn())
+                .get("refresh_token").asString();
+
+        // 탈취한 옛 토큰으로 갱신 → 거절, 그 인가 기록이 지워져 정상 사용자의 최신 토큰도 더 쓸 수 없다
+        mvc.perform(refresh(stolen.refreshToken())).andExpect(status().isBadRequest());
+        mvc.perform(refresh(current)).andExpect(status().isBadRequest());
+        // 다른 로그인(기기)은 그대로
+        mvc.perform(refresh(otherDevice.refreshToken())).andExpect(status().isOk());
+    }
+
+    @Test
+    void 모르는_refresh_token_은_거절만_하고_다른_기록을_건드리지_않는다() throws Exception {
+        Tokens tokens = loginAndExchange();
+        mvc.perform(refresh("not-a-token")).andExpect(status().isBadRequest());
+        mvc.perform(refresh(tokens.refreshToken())).andExpect(status().isOk());
     }
 
     @Test
@@ -332,6 +359,12 @@ class OAuthFlowIntegrationTest {
 
     private Tokens loginAndExchange() throws Exception {
         return new Browser().loginAndExchange(loginId, "password1");
+    }
+
+    /** 이 사용자의 (하나뿐인) 인가 기록의 refresh token 만료 */
+    private java.time.Instant refreshExpiry() {
+        return jdbc.sql("select refresh_token_expires_at from oauth2_authorization where principal_name = ?")
+                .param(userId.toString()).query(java.time.OffsetDateTime.class).single().toInstant();
     }
 
     private long authorizations() {

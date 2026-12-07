@@ -91,6 +91,8 @@ services:
       ADMIN_POST_LOGOUT_REDIRECT_URIS: ${PUBLIC_ADMIN_URL:-http://admin.localhost}/
       # http 라 쿠키 Secure 를 끈다
       AUTH_COOKIE_SECURE: "false"
+      # access token 수명. CI compose 는 짧게 둬 매 요청이 갱신(refresh token 회전)을 거치게 한다 (ADR 0031)
+      AUTH_ACCESS_TOKEN_TTL: ${AUTH_ACCESS_TOKEN_TTL:-15m}
 
   # 검색용 상품 테이블 CDC 커넥터 등록 (ADR 0010). outbox 는 서비스의 스케줄러 relay 라 product-cdc 만.
   # product-service 의 Flyway 가 products 테이블을 만든 뒤에 등록한다(publication 이 테이블 기준). 다시 띄워도 된다(PUT, 멱등)

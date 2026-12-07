@@ -28,6 +28,13 @@ import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClient
 import org.springframework.web.server.session.CookieWebSessionIdResolver;
 import org.springframework.web.server.session.WebSessionIdResolver;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.session.ReactiveSessionRepository;
+import org.springframework.session.Session;
+
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -80,23 +87,37 @@ class BffClientConfig {
 
     /**
      * refresh 로 새 토큰(새 ID 토큰 포함)을 받으면 세션의 로그인 사용자도 새 ID 토큰으로 다시 만든다. 이때 기본 사용자 서비스를
-     * 쓰면 {@code roles → ROLE_*} 매핑이 빠져 관리자가 갱신 뒤 {@code /api/admin/**} 에서 403 이 된다 → 같은 사용자 서비스를 쓴다
+     * 쓰면 {@code roles → ROLE_*} 매핑이 빠져 관리자가 갱신 뒤 {@code /api/admin/**} 에서 403 이 된다 → 같은 사용자 서비스를 쓴다.
+     * refresh token 은 갱신마다 바뀌므로(ADR 0031) 같은 세션의 갱신을 Redis 잠금으로 하나로 묶는다
+     * ({@link SingleFlightAuthorizedClientManager})
      */
     @Bean
-    ReactiveOAuth2AuthorizedClientManager authorizedClientManager(ReactiveClientRegistrationRepository registrations,
-                                                                  ServerOAuth2AuthorizedClientRepository authorizedClients,
-                                                                  ReactiveOAuth2UserService<OidcUserRequest, OidcUser> oidcUserService) {
+    ReactiveOAuth2AuthorizedClientManager authorizedClientManager(
+            ReactiveClientRegistrationRepository registrations,
+            ServerOAuth2AuthorizedClientRepository authorizedClients,
+            ReactiveOAuth2UserService<OidcUserRequest, OidcUser> oidcUserService,
+            ReactiveSessionRepository<? extends Session> sessions,
+            ReactiveStringRedisTemplate redis,
+            MeterRegistry meters,
+            @Value("${gateway.bff.refresh.clock-skew:60s}") Duration clockSkew,
+            @Value("${gateway.bff.refresh.lock-ttl:10s}") Duration lockTtl,
+            @Value("${gateway.bff.refresh.wait-timeout:10s}") Duration waitTimeout,
+            @Value("${gateway.bff.refresh.poll-interval:100ms}") Duration pollInterval) {
         RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler refreshedUser =
                 new RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler();
         refreshedUser.setUserService(oidcUserService);
         RefreshTokenReactiveOAuth2AuthorizedClientProvider refresh = new RefreshTokenReactiveOAuth2AuthorizedClientProvider();
         refresh.setAuthorizationSuccessHandler(refreshedUser);
+        refresh.setClockSkew(clockSkew);
 
         DefaultReactiveOAuth2AuthorizedClientManager manager =
                 new DefaultReactiveOAuth2AuthorizedClientManager(registrations, authorizedClients);
         manager.setAuthorizedClientProvider(new DelegatingReactiveOAuth2AuthorizedClientProvider(
                 new AuthorizationCodeReactiveOAuth2AuthorizedClientProvider(), refresh));
-        return manager;
+        return new SingleFlightAuthorizedClientManager(manager, authorizedClients,
+                new BffRefreshStores.SessionStore(sessions), new BffRefreshStores.RedisLock(redis),
+                new SingleFlightAuthorizedClientManager.Settings(clockSkew, lockTtl, waitTimeout, pollInterval),
+                Clock.systemUTC(), meters);
     }
 
     /**
