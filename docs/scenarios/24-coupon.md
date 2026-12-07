@@ -27,9 +27,9 @@ bash scripts/smoke-coupon.sh
 | | 기대 |
 |---|---|
 | 24a 성공 | 3,000원 쿠폰(최소 20,000원)을 받아 마우스 25,000원 + 포인트 1,000 으로 주문 → COMPLETED. 결제 21,000, Saga 단계 `RESERVING_STOCK USING_COUPON USING_POINT PAYING COMPLETED`, 내 쿠폰 USED·사용 주문 = 이 주문 |
-| 24b 할인액 불일치 | 할인 2,500 으로 주문(쿠폰은 3,000) → 접수 뒤 쿠폰 단계 실패 → 재고 해제 → CANCELLED(`DISCOUNT_MISMATCH`). 쿠폰 ISSUED 그대로, 재고·포인트 그대로 |
+| 24b 할인액 불일치 | 할인 2,500 으로 주문(쿠폰은 3,000) → 주문 전 쿠폰 확인에서 바로 409(`couponRejection` = `DISCOUNT_MISMATCH`, [ADR 0030](../adr/0030-order-coupon-precheck.md)), 주문 없음. 쿠폰 ISSUED 그대로, 재고·포인트 그대로. (후속 18 전에는 접수 뒤 쿠폰 단계 실패 → 재고 해제 → CANCELLED 였다. 확인을 건너뛴 주문은 지금도 그 경로이고 order-service Saga 테스트가 본다) |
 | 24c 결제 실패 | PG 거절 → `REFUNDING_POINT → RESTORING_COUPON → RELEASING_STOCK`. 쿠폰 다시 ISSUED, 포인트·재고 원복. 돌려받은 쿠폰으로 다시 주문하면 완료 |
-| 24d 같은 쿠폰 동시 | 같은 쿠폰으로 주문 둘을 동시에 → 하나 COMPLETED(쿠폰의 사용 주문), 하나 CANCELLED(`ALREADY_USED`). 가용 재고는 완료된 주문만큼만 줄어듦 |
+| 24d 같은 쿠폰 동시 | 같은 쿠폰으로 주문 둘을 동시에 → 하나 COMPLETED(쿠폰의 사용 주문), 다른 하나는 CANCELLED(`ALREADY_USED`) 또는 (앞 주문의 쿠폰 단계가 먼저 끝났으면) 주문 전 확인에서 409(`ALREADY_USED`). 가용 재고는 완료된 주문만큼만 줄어듦 |
 | 24e 선착순 | 3장짜리 쿠폰에 5명이 동시에 받기 → 201 셋, 409(`soldOut`) 둘, 관리자 목록의 발급 수 3 |
 | 24f 부분 → 나머지 취소 | 허브 18,000 + 마우스 25,000, 할인 5,000(몫 2,093 / 2,907), 포인트 2,000, 결제 36,000. 허브 줄 취소 → 15,907 현금 환불, 쿠폰 USED 그대로. 나머지 취소 → 남은 현금·포인트 환불 + 쿠폰 ISSUED. 현금 환불 합 = 결제 금액, 포인트 원복, 마지막 취소 단계에 `PARTIAL_RESTORING_COUPON` |
 

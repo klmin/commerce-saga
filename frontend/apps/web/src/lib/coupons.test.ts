@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { applicableCoupons, claimState, couponTerms, isApplicable, myCouponState } from "./coupons";
+import {
+  applicableCoupons,
+  claimState,
+  couponRejectionMessage,
+  couponTerms,
+  isApplicable,
+  myCouponState,
+} from "./coupons";
 
 const NOW = new Date("2026-12-07T00:00:00Z");
 const coupon = (
@@ -68,5 +75,14 @@ describe("받기 버튼", () => {
       "3,000원 할인 · 20,000원 이상 주문",
     );
     expect(couponTerms({ discountAmount: 500, minOrderAmount: 0 })).toBe("500원 할인");
+  });
+});
+
+describe("주문 전 쿠폰 확인 거절 (409 couponRejection)", () => {
+  it("이유별 문구, 모르는 이유는 쓸 수 없는 쿠폰", () => {
+    expect(couponRejectionMessage("DISCOUNT_MISMATCH")).toContain("쿠폰 할인액이 바뀌었습니다");
+    expect(couponRejectionMessage("ALREADY_USED")).toContain("이미 다른 주문에 쓴 쿠폰");
+    expect(couponRejectionMessage("SOMETHING_NEW")).toContain("쓸 수 없는 쿠폰");
+    expect(couponRejectionMessage("EXPIRED")).toContain("다시 고른 뒤 주문해 주세요");
   });
 });

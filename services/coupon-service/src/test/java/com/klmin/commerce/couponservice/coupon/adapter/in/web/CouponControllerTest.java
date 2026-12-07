@@ -5,8 +5,10 @@ import com.klmin.commerce.couponservice.coupon.application.CouponNotClaimableExc
 import com.klmin.commerce.couponservice.coupon.application.CouponNotFoundException;
 import com.klmin.commerce.couponservice.coupon.application.port.in.AdminCouponResult;
 import com.klmin.commerce.couponservice.coupon.application.port.in.ClaimCouponResult;
+import com.klmin.commerce.couponservice.coupon.application.port.in.CheckCouponUsabilityUseCase;
 import com.klmin.commerce.couponservice.coupon.application.port.in.ClaimCouponUseCase;
 import com.klmin.commerce.couponservice.coupon.application.port.in.CouponQueryUseCase;
+import com.klmin.commerce.couponservice.coupon.application.port.in.CouponUsabilityResult;
 import com.klmin.commerce.couponservice.coupon.application.port.in.CreateCouponCommand;
 import com.klmin.commerce.couponservice.coupon.application.port.in.ManageCouponsUseCase;
 import com.klmin.commerce.couponservice.coupon.application.port.in.MyCouponResult;
@@ -51,6 +53,9 @@ class CouponControllerTest {
     @MockitoBean
     ManageCouponsUseCase manageUseCase;
 
+    @MockitoBean
+    CheckCouponUsabilityUseCase usabilityUseCase;
+
     private static MyCouponResult mine(UUID couponId) {
         return new MyCouponResult(UUID.randomUUID(), couponId, "3천원", 3_000, 10_000, AT.plusSeconds(86_400),
                 "ISSUED", null, AT, null);
@@ -92,6 +97,25 @@ class CouponControllerTest {
         mvc.perform(get("/coupons/mine").with(jwt().jwt(j -> j.subject(USER_1.toString()))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].discountAmount").value(3000));
+    }
+
+    @Test
+    void usability_usesTokenUser_missingParam400_noToken401() throws Exception {
+        UUID userCoupon = UUID.randomUUID();
+        given(usabilityUseCase.check(USER_1, userCoupon, 2_500, 12_000))
+                .willReturn(CouponUsabilityResult.rejected("DISCOUNT_MISMATCH"));
+
+        mvc.perform(get("/coupons/mine/{id}/usability", userCoupon).param("discountAmount", "2500")
+                        .param("orderAmount", "12000").with(jwt().jwt(j -> j.subject(USER_1.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.usable").value(false))
+                .andExpect(jsonPath("$.reason").value("DISCOUNT_MISMATCH"));
+        mvc.perform(get("/coupons/mine/{id}/usability", userCoupon).param("discountAmount", "2500")
+                        .with(jwt().jwt(j -> j.subject(USER_1.toString()))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/coupons/mine/{id}/usability", userCoupon).param("discountAmount", "2500")
+                        .param("orderAmount", "12000"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
