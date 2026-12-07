@@ -140,7 +140,7 @@ final class SingleFlightAuthorizedClientManager implements ReactiveOAuth2Authori
                             refresh.subscribe(client -> { }, e -> { });
                             return refresh;
                         }
-                        return awaitOtherRefresh(request, exchange, session, stale);
+                        return awaitOtherRefresh(request, session, stale);
                     });
         });
     }
@@ -167,8 +167,8 @@ final class SingleFlightAuthorizedClientManager implements ReactiveOAuth2Authori
                         .doOnNext(refreshed -> count("refreshed"))));
     }
 
-    private Mono<OAuth2AuthorizedClient> awaitOtherRefresh(OAuth2AuthorizeRequest request, ServerWebExchange exchange,
-                                                           WebSession session, OAuth2AuthorizedClient stale) {
+    private Mono<OAuth2AuthorizedClient> awaitOtherRefresh(OAuth2AuthorizeRequest request, WebSession session,
+                                                           OAuth2AuthorizedClient stale) {
         return Flux.interval(settings.pollInterval())
                 .concatMap(tick -> stored.load(session.getId(), request.getClientRegistrationId())
                         .map(Optional::of)
