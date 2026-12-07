@@ -1,6 +1,6 @@
 # ADR 0008. 인증: 자체 auth-service 가 JWT(RS256 + JWKS)를 발급하고, refresh token 은 회전(RTR)하며 재사용하면 그 기기 세션을 버린다
 
-- 상태: 일부 대체됨 → [ADR 0017](0017-auth-sas-gateway-bff-spa.md) (후속 5: 발급자·refresh token·토큰 전달·`/auth/*` API. 서명 키·검증·`sub`·`roles`·로그인 제한은 유지). 처음 채택: 후속 2 A-1 auth-service PR #30, A-2 Gateway·서비스 JWT 검증
+- 상태: 일부 대체됨 → [ADR 0017](0017-auth-sas-gateway-bff-spa.md) (후속 5: 발급자·refresh token·토큰 전달·`/auth/*` API. 서명 키·검증·`sub`·`roles`·로그인 제한은 유지, 로그인 제한의 세는 단위는 [ADR 0032](0032-login-lock-per-client.md)). 처음 채택: 후속 2 A-1 auth-service PR #30, A-2 Gateway·서비스 JWT 검증
 - 날짜: 2026-11-23
 
 ## 배경
@@ -73,7 +73,7 @@ refresh token 은 JWT 가 아니라 아무 의미 없는 문자열 `familyId.sec
 |---|---|---|
 | `auth:family:<familyId>` | hash | userId, agent(User-Agent 200자), `current`·`previous` 해시, 유예 끝, 생성·마지막 사용·만료·절대 만료. 만료 시각에 저절로 지워진다(`PEXPIREAT`) |
 | `auth:user:<userId>:families` | sorted set | 사용자의 familyId 목록, 점수 = 만료 시각. 기기 목록·전체 로그아웃용. 끝난 항목은 조회 때 `ZREMRANGEBYSCORE` 로 정리 |
-| `auth:login-fail:<loginId>` | string | 실패 횟수. 첫 실패부터 15분 창 |
+| `auth:login-fail:<loginId>` | string | 실패 횟수. 첫 실패부터 15분 창. [ADR 0032](0032-login-lock-per-client.md) 에서 `client:<ip>|<loginId>`·`account:<loginId>` 둘로 나눔 |
 
 family 와 목록을 함께 바꾸는 일(로그인, 회전, 삭제, 전체 삭제)은 각각 Lua 스크립트 하나라 원자적이다. Redis 를 잃으면 모두 다시 로그인하면 될 뿐 데이터 불일치가 없어 영속화(RDB/AOF)를 끈다 (`infra/docker-compose.yml`). 로컬 포트는 6380 (6379 는 다른 Redis 가 흔히 씀).
 
@@ -81,7 +81,7 @@ family 와 목록을 함께 바꾸는 일(로그인, 회전, 삭제, 전체 삭�
 
 - BCrypt. 비밀번호는 길이만 본다(8~64자, NIST SP 800-63B). BCrypt 는 앞 72바이트만 쓰므로 UTF-8 72바이트를 넘으면 거부한다(뒤가 조용히 무시되지 않게)
 - 없는 아이디·틀린 비밀번호·정지 계정은 같은 401 이다. 없는 아이디에도 더미 해시와 비교해 응답 시간이 같다
-- **아이디별로 15분 안에 5번 틀리면 15분 동안 맞는 비밀번호도 `429` + `Retry-After`.** 성공하면 횟수 초기화. 아이디 기준이라 남이 일부러 틀려 내 계정을 잠글 수 있다. 잠금을 짧게 두고 비밀번호 대입 방지를 택했다. IP 기준 제한은 Gateway rate limit(A-2)에서 더한다
+- **아이디별로 15분 안에 5번 틀리면 15분 동안 맞는 비밀번호도 `429` + `Retry-After`.** 성공하면 횟수 초기화. 아이디 기준이라 남이 일부러 틀려 내 계정을 잠글 수 있다. 잠금을 짧게 두고 비밀번호 대입 방지를 택했다. IP 기준 제한은 Gateway rate limit(A-2)에서 더한다. → [ADR 0032](0032-login-lock-per-client.md) 가 아이디 + 클라이언트 IP 단위(5번)와 아이디 전체(30번)로 바꿔 남이 잠그기 어렵게 함
 
 ### 토큰 전달: refresh token 은 httpOnly 쿠키로만
 

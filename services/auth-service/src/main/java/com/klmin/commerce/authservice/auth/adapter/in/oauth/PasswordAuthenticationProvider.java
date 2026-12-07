@@ -5,6 +5,7 @@ import com.klmin.commerce.authservice.auth.application.LoginLockedException;
 import com.klmin.commerce.authservice.auth.application.port.in.AuthenticateCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.AuthenticateUseCase;
 import com.klmin.commerce.authservice.auth.application.port.in.AuthenticatedUserResult;
+import com.klmin.commerce.authservice.common.web.ClientIpResolver;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.LockedException;
@@ -27,9 +28,11 @@ import java.util.List;
 public class PasswordAuthenticationProvider implements AuthenticationProvider {
 
     private final AuthenticateUseCase useCase;
+    private final ClientIpResolver clientIps;
 
-    PasswordAuthenticationProvider(AuthenticateUseCase useCase) {
+    PasswordAuthenticationProvider(AuthenticateUseCase useCase, ClientIpResolver clientIps) {
         this.useCase = useCase;
+        this.clientIps = clientIps;
     }
 
     @Override
@@ -38,7 +41,7 @@ public class PasswordAuthenticationProvider implements AuthenticationProvider {
         AuthenticatedUserResult user;
         try {
             user = useCase.authenticate(new AuthenticateCommand(authentication.getName(),
-                    credentials == null ? null : credentials.toString()));
+                    credentials == null ? null : credentials.toString(), clientIps.current()));
         } catch (LoginLockedException e) {
             throw new LockedException("로그인 실패가 많아 잠시 잠겼습니다");
         } catch (InvalidCredentialsException e) {

@@ -67,13 +67,19 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
     }
 
     /**
-     * SAS 로그인 폼. 없는 아이디·틀린 비밀번호·정지 계정을 응답으로 구분하지 않는다. 실패는 아이디별로 세고
-     * {@code loginMaxFailures} 번이 되면 첫 실패부터 {@code loginLock} 동안 맞는 비밀번호도 거부한다
+     * SAS 로그인 폼. 없는 아이디·틀린 비밀번호·정지 계정을 응답으로 구분하지 않는다. 실패는 두 단위로 센다 (ADR 0032).
+     * <ul>
+     *   <li>아이디 + 클라이언트(IP): {@code loginMaxFailures} 번이면 그 클라이언트에서만 그 아이디를 {@code loginLock} 동안 잠근다.
+     *       남이 다른 곳에서 틀려도 내 클라이언트의 로그인은 막히지 않는다</li>
+     *   <li>아이디 전체: {@code accountMaxFailures} 번이면 모든 클라이언트에서 잠근다(여러 IP 로 나눈 대입). 성공해도 지우지 않는다
+     *       (공격자의 시도를 사용자의 성공이 지우지 않게, 창이 끝나면 사라진다)</li>
+     * </ul>
+     * 잠기면 맞는 비밀번호도 거부한다. 성공하면 그 클라이언트의 실패만 지운다
      */
     // 트랜잭션 없이: 조회 한 번뿐이고, 비밀번호 해시 비교·Redis 동안 DB 연결을 쥐고 있지 않게
     @Override
     public AuthenticatedUserResult authenticate(AuthenticateCommand command) {
-        return claimsOf(verifyCredentials(command.loginId(), command.password()));
+        return claimsOf(verifyCredentials(command.loginId(), command.password(), command.clientIp()));
     }
 
     @Override
@@ -87,9 +93,12 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
                 user.roles().stream().map(Enum::name).collect(Collectors.toSet()));
     }
 
-    private User verifyCredentials(String rawLoginId, String password) {
+    private User verifyCredentials(String rawLoginId, String password, String clientIp) {
         String loginId = User.normalizeLoginId(rawLoginId);
-        Optional<Duration> locked = loginAttempts.lockedFor(loginId, policy.loginMaxFailures());
+        String account = accountKey(loginId);
+        String client = clientKey(loginId, clientIp);
+        Optional<Duration> locked = loginAttempts.lockedFor(account, policy.accountMaxFailures())
+                .or(() -> loginAttempts.lockedFor(client, policy.loginMaxFailures()));
         if (locked.isPresent()) {
             throw new LoginLockedException(locked.get());
         }
@@ -102,10 +111,24 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
             passwordMatches = false;
         }
         if (!passwordMatches || !found.get().isActive()) {
-            loginAttempts.recordFailure(loginId, policy.loginLock());
+            loginAttempts.recordFailure(client, policy.loginLock());
+            loginAttempts.recordFailure(account, policy.loginLock());
             throw new InvalidCredentialsException();
         }
-        loginAttempts.reset(loginId);
+        loginAttempts.reset(client);
         return found.get();
+    }
+
+    /**
+     * 아이디 전체. 로그인 시도 값은 공백만 지운 원문이라 아무 글자나 올 수 있다. 접두어를 나눠 어떤 아이디도
+     * 다른 사람의 클라이언트 키({@code client:...})와 겹치지 않게 한다
+     */
+    static String accountKey(String loginId) {
+        return "account:" + loginId;
+    }
+
+    /** 아이디 + 클라이언트. IP 에는 '|' 가 없어 첫 '|' 뒤가 아이디다 */
+    static String clientKey(String loginId, String clientIp) {
+        return "client:" + (clientIp == null || clientIp.isBlank() ? "unknown" : clientIp) + "|" + loginId;
     }
 }

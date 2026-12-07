@@ -42,6 +42,8 @@ commerceValues:
         AUTH_FLYWAY_LOCATIONS: classpath:db/migration
         # 시나리오 스크립트용 공개 클라이언트(scripts)도 등록하지 않는다 (시드 사용자가 없고 쓸 곳이 없다, 후속 5-3c)
         AUTH_SCRIPTS_CLIENT_ENABLED: "false"
+        # EKS Pod IP 는 VPC 대역. 앞단 Envoy(edge) 만 auth-service 에 닿는다 (ADR 0032)
+        AUTH_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1
     gateway:
       env:
         # EKS Pod IP 는 VPC 대역(10/8, 172.16/12, 192.168/16 중 하나). Spring Gateway 는 내부망에만 있다
