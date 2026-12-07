@@ -31,6 +31,7 @@
 | 후속 14 | 재입고 알림(품절 상품에 신청 → 입고되면 신청자에게 한 번 알림, `inventory.events` 의 두 번째 소비자) | `v0.15-restock-notification` |
 | 후속 15 | 인기 상품 재고 처리량: 재고 커맨드를 묶어 한 트랜잭션에서 한 번 커밋(재고 행은 상품 id 순으로 먼저 잠금). 인스턴스 하나 인기 상품 약 145 → 433 ~ 637건/s | `v0.16-batch-commit` |
 | 후속 16 | 쿠폰: 새 참여 서비스 coupon-service(정액 쿠폰, 선착순 받기), 주문 Saga 에 쿠폰 사용 단계(재고 다음·포인트 앞)와 복원 보상, 할인을 줄 금액 비율로 나눠 부분 취소에 반영 | `v0.17-coupon` |
+| 후속 17 | 관측성 도구 교체·대시보드: trace·로그를 OpenTelemetry Java agent 로(SQL·Redis·HTTP 클라이언트 span, 메트릭은 Micrometer 그대로), 서비스 상세·Kafka·Saga 흐름·주문 따라가기 Grafana 대시보드 | `v0.18-otel-agent` |
 
 ## 화면
 
