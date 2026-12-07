@@ -103,6 +103,10 @@ jobs:
       - name: 주문 취소 (시나리오 20)
         run: bash scripts/smoke-order-cancel.sh
 
+      # 쿠폰 사용 단계(ADR 0028): 재고 → 쿠폰 → 포인트 → 결제, 할인액 불일치·결제 실패 보상의 쿠폰 복원, 같은 쿠폰 동시 주문, 선착순, 부분 취소 후 나머지 취소의 쿠폰 복원
+      - name: 쿠폰 (시나리오 24)
+        run: bash scripts/smoke-coupon.sh
+
       # 관리자가 가격 변경 → 옛 가격 주문 409 + 지금 가격 → 같은 키로 새 가격 주문(스냅샷) → 판매 중지 422 (ADR 0016)
       - name: 주문 가격 확인·가격 변경 이력 (시나리오 14)
         run: bash scripts/smoke-price-change.sh

@@ -149,6 +149,9 @@ jobs:
           KAFKA_BOOTSTRAP: localhost:9092
         run: bash scripts/smoke-restock-notification.sh
 
+      - name: 쿠폰 (시나리오 24)
+        run: bash scripts/smoke-coupon.sh
+
       # 화면 SPA(nginx)가 정적 파일을 내는지. 로그인은 edge 가 있는 argocd job 에서 본다
       - name: 화면 SPA
         run: |

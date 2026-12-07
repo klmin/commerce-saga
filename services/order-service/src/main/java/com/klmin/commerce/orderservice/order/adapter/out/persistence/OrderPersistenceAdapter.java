@@ -63,10 +63,11 @@ class OrderPersistenceAdapter implements LoadOrderPort, SaveOrderPort {
 
     private static OrderJpaEntity toEntity(Order order) {
         return new OrderJpaEntity(order.id(), order.userId().value(), order.status(), order.totalAmount().value(),
-                order.pointAmount().value(), order.cancelReason(), order.createdAt(), order.updatedAt(),
+                order.pointAmount().value(), order.userCouponId(), order.couponDiscount().value(),
+                order.cancelReason(), order.createdAt(), order.updatedAt(),
                 order.lines().stream()
                         .map(l -> new OrderLineEmbeddable(l.productId().value(), l.quantity().value(),
-                                l.unitPrice().value(), l.cancellationId()))
+                                l.unitPrice().value(), l.discountShare().value(), l.cancellationId()))
                         .toList());
     }
 
@@ -74,9 +75,10 @@ class OrderPersistenceAdapter implements LoadOrderPort, SaveOrderPort {
         return Order.restore(entity.getId(), UserId.of(entity.getUserId()),
                 entity.getLines().stream()
                         .map(l -> OrderLine.of(l.getProductId(), l.getQuantity(), l.getUnitPrice(),
-                                l.getCancellationId()))
+                                l.getDiscountShare(), l.getCancellationId()))
                         .toList(),
-                Points.of(entity.getPointAmount()), entity.getStatus(), entity.getCancelReason(),
+                Points.of(entity.getPointAmount()), entity.getUserCouponId(), Money.of(entity.getCouponDiscount()),
+                entity.getStatus(), entity.getCancelReason(),
                 entity.getCancelRequestedAt(), entity.getCompletedAt(),
                 cancellationRepository.findByOrderIdOrderByCreatedAtAscIdAsc(entity.getId()).stream()
                         .map(c -> new OrderCancellation(c.getId(), Money.of(c.getRefundAmount()),

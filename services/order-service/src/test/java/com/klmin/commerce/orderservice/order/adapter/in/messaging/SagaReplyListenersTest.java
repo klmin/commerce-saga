@@ -2,6 +2,9 @@ package com.klmin.commerce.orderservice.order.adapter.in.messaging;
 
 import com.klmin.commerce.contract.MessageHeaders;
 import com.klmin.commerce.contract.Topics;
+import com.klmin.commerce.contract.coupon.CouponRestored;
+import com.klmin.commerce.contract.coupon.CouponUseFailed;
+import com.klmin.commerce.contract.coupon.CouponUsed;
 import com.klmin.commerce.contract.inventory.StockLinesReturned;
 import com.klmin.commerce.contract.inventory.StockReleased;
 import com.klmin.commerce.contract.payment.PaymentPartiallyRefunded;
@@ -40,6 +43,7 @@ class SagaReplyListenersTest {
     private final InventoryReplyListener inventory = new InventoryReplyListener(useCase, json);
     private final PointReplyListener point = new PointReplyListener(useCase, json);
     private final PaymentReplyListener payment = new PaymentReplyListener(useCase, json);
+    private final CouponReplyListener coupon = new CouponReplyListener(useCase, json);
     private final UUID orderId = UUID.randomUUID();
 
     private static ConsumerRecord<String, String> record(String topic, String type, String value) {
@@ -93,6 +97,19 @@ class SagaReplyListenersTest {
         verify(useCase).handle(MESSAGE_ID, SagaReplyCommand.of(orderId, SagaEventType.PAYMENT_CANCELLED));
     }
 
+    // 쿠폰 응답 (ADR 0028). CouponRestored 는 보상·완료 후 전체 취소 모두 같은 응답이라 취소 건 id 가 없다
+    @Test
+    void couponReplies() {
+        coupon.onMessage(record(Topics.COUPON_REPLY, CouponUsed.TYPE, ok()));
+        coupon.onMessage(record(Topics.COUPON_REPLY, CouponUseFailed.TYPE, failed("ALREADY_USED")));
+        coupon.onMessage(record(Topics.COUPON_REPLY, CouponRestored.TYPE, ok()));
+
+        verify(useCase).handle(MESSAGE_ID, SagaReplyCommand.of(orderId, SagaEventType.COUPON_USED));
+        verify(useCase).handle(MESSAGE_ID,
+                new SagaReplyCommand(orderId, SagaEventType.COUPON_USE_FAILED, "ALREADY_USED"));
+        verify(useCase).handle(MESSAGE_ID, SagaReplyCommand.of(orderId, SagaEventType.COUPON_RESTORED));
+    }
+
     // 부분 취소 응답 (ADR 0024): 취소 건 id 를 그대로 넘긴다
     @Test
     void partialCancelReplies_carryCancellationId() {
@@ -129,6 +146,7 @@ class SagaReplyListenersTest {
         assertNonRetryable(inventory::onMessage, Topics.INVENTORY_REPLY, StockReserved.TYPE);
         assertNonRetryable(point::onMessage, Topics.POINT_REPLY, PointUsed.TYPE);
         assertNonRetryable(payment::onMessage, Topics.PAYMENT_REPLY, PaymentFailed.TYPE);
+        assertNonRetryable(coupon::onMessage, Topics.COUPON_REPLY, CouponUseFailed.TYPE);
         verifyNoInteractions(useCase);
     }
 

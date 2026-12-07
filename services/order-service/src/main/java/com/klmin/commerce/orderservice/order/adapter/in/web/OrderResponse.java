@@ -15,6 +15,9 @@ record OrderResponse(
         String status,
         long totalAmount,
         long pointAmount,
+        // 쿠폰 할인액과 쓴 쿠폰 (ADR 0028, 없으면 0·null). 결제 금액 = 총액 - 할인 - 포인트
+        long couponDiscount,
+        UUID userCouponId,
         long paidAmount,
         String cancelReason,
         List<Line> lines,
@@ -32,8 +35,10 @@ record OrderResponse(
     /**
      * @param cancelled      부분 취소로 취소된 줄 (ADR 0024)
      * @param cancellationId 이 줄을 취소한 취소 건 (없으면 null)
+     * @param discountShare  쿠폰 할인 중 이 줄의 몫. 이 줄을 취소하면 (줄 금액 - 몫) 을 돌려준다 (ADR 0028)
      */
-    record Line(UUID productId, int quantity, long unitPrice, boolean cancelled, UUID cancellationId) {
+    record Line(UUID productId, int quantity, long unitPrice, boolean cancelled, UUID cancellationId,
+                long discountShare) {
     }
 
     /**
@@ -53,10 +58,11 @@ record OrderResponse(
     /** @param returnWindow 완료 후 취소·반품 기간 (null 이면 기한을 싣지 않는다) */
     static OrderResponse from(Order order, Duration returnWindow) {
         return new OrderResponse(order.id(), order.userId().value(), order.status().name(),
-                order.totalAmount().value(), order.pointAmount().value(), order.paidAmount().value(), order.cancelReason(),
+                order.totalAmount().value(), order.pointAmount().value(), order.couponDiscount().value(),
+                order.userCouponId(), order.paidAmount().value(), order.cancelReason(),
                 order.lines().stream()
                         .map(l -> new Line(l.productId().value(), l.quantity().value(), l.unitPrice().value(),
-                                l.isCancelled(), l.cancellationId()))
+                                l.isCancelled(), l.cancellationId(), l.discountShare().value()))
                         .toList(),
                 order.createdAt(), order.updatedAt(), order.cancelRequestedAt(), order.completedAt(),
                 order.returnableUntil(returnWindow),

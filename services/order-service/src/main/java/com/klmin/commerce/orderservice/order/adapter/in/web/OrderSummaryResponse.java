@@ -11,6 +11,8 @@ record OrderSummaryResponse(
         String status,
         long totalAmount,
         long pointAmount,
+        // 쿠폰 할인액 (ADR 0028, 없으면 0)
+        long couponDiscount,
         long paidAmount,
         String cancelReason,
         List<OrderResponse.Line> lines,
@@ -19,10 +21,11 @@ record OrderSummaryResponse(
         Instant cancelRequestedAt) {
 
     static OrderSummaryResponse from(OrderSummaryResult s) {
-        return new OrderSummaryResponse(s.orderId(), s.status(), s.totalAmount(), s.pointAmount(), s.paidAmount(),
+        return new OrderSummaryResponse(s.orderId(), s.status(), s.totalAmount(), s.pointAmount(), s.couponDiscount(),
+                s.paidAmount(),
                 s.cancelReason(),
                 s.lines().stream().map(l -> new OrderResponse.Line(l.productId(), l.quantity(), l.unitPrice(),
-                        l.cancellationId() != null, l.cancellationId())).toList(),
+                        l.cancellationId() != null, l.cancellationId(), l.discountShare())).toList(),
                 s.createdAt(), s.updatedAt(), s.cancelRequestedAt());
     }
 }

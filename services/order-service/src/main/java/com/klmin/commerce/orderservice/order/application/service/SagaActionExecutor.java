@@ -45,6 +45,8 @@ final class SagaActionExecutor {
             case SagaAction.UsePoint usePoint -> commandPort.usePoint(orderId, saga.userId(), usePoint.amount());
             case SagaAction.Pay pay -> commandPort.pay(orderId, saga.userId(), pay.amount());
             case SagaAction.RefundPoint _ -> commandPort.refundPoint(orderId);
+            case SagaAction.UseCoupon _ -> commandPort.useCoupon(loadOrder(orderId));
+            case SagaAction.RestoreCoupon _ -> commandPort.restoreCoupon(orderId);
             case SagaAction.ReleaseStock _ -> commandPort.releaseStock(orderId);
             case SagaAction.ReturnStock _ -> commandPort.returnStock(orderId);
             case SagaAction.CancelPayment cancel -> commandPort.cancelPayment(orderId, saga.userId(), cancel.amount());

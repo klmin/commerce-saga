@@ -19,6 +19,14 @@ public sealed interface SagaAction {
     record RefundPoint() implements SagaAction {
     }
 
+    /** 쿠폰 사용 (ADR 0028). 쿠폰 id·할인액·주문 총액은 주문에서 읽는다 */
+    record UseCoupon() implements SagaAction {
+    }
+
+    /** 이 주문에 쓴 쿠폰을 돌려줌 (보상, 완료 후 전체 취소, ADR 0028) */
+    record RestoreCoupon() implements SagaAction {
+    }
+
     record ReleaseStock() implements SagaAction {
     }
 
