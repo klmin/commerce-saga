@@ -129,21 +129,38 @@ final class SingleFlightAuthorizedClientManager implements ReactiveOAuth2Authori
                             return delegate.authorize(request);
                         }
                         if (acquired.get()) {
-                            return Mono.usingWhen(Mono.just(owner),
-                                    o -> refreshHoldingLock(request, exchange, session, stale),
-                                    o -> release(key, o));
+                            // 시작한 갱신은 요청이 끊겨도(화면 이동) 새 토큰을 세션에 저장하고 잠금을 풀 때까지 간다.
+                            // SAS 가 이미 회전했는데 저장 전에 끊기면 세션에는 옛 토큰만 남아 다음 갱신이 재사용으로 걸린다.
+                            // 그래서 요청 구독과 떼어 따로 끝까지 돌리고, 요청은 그 결과만 받는다(끊기면 결과만 버린다).
+                            // 떨어진 구독에는 Reactor 문맥(교환)이 없으므로 교환을 요청 속성으로 넘긴다
+                            OAuth2AuthorizeRequest detached = withExchange(request, exchange);
+                            Mono<OAuth2AuthorizedClient> refresh = Mono.usingWhen(Mono.just(owner),
+                                    o -> refreshHoldingLock(detached, session, stale),
+                                    o -> release(key, o)).cache();
+                            refresh.subscribe(client -> { }, e -> { });
+                            return refresh;
                         }
                         return awaitOtherRefresh(request, exchange, session, stale);
                     });
         });
     }
 
-    private Mono<OAuth2AuthorizedClient> refreshHoldingLock(OAuth2AuthorizeRequest request, ServerWebExchange exchange,
-                                                            WebSession session, OAuth2AuthorizedClient stale) {
+    private static OAuth2AuthorizeRequest withExchange(OAuth2AuthorizeRequest request, ServerWebExchange exchange) {
+        return OAuth2AuthorizeRequest.withClientRegistrationId(request.getClientRegistrationId())
+                .principal(request.getPrincipal())
+                .attributes(attributes -> {
+                    attributes.putAll(request.getAttributes());
+                    attributes.put(ServerWebExchange.class.getName(), exchange);
+                })
+                .build();
+    }
+
+    private Mono<OAuth2AuthorizedClient> refreshHoldingLock(OAuth2AuthorizeRequest request, WebSession session,
+                                                            OAuth2AuthorizedClient stale) {
         // 이 요청이 세션을 읽은 뒤 잠금을 잡기 전에 다른 요청이 갱신을 끝냈을 수 있다
         return stored.load(session.getId(), request.getClientRegistrationId())
                 .filter(latest -> refreshedSince(latest, stale))
-                .flatMap(latest -> adopt(latest, request, exchange))
+                .map(this::reuse)
                 .switchIfEmpty(Mono.defer(() -> delegate.authorize(request)
                         // 잠금을 풀기 전에 저장해 기다리는 요청(다른 인스턴스 포함)이 새 토큰을 읽게 한다
                         .flatMap(refreshed -> session.save().thenReturn(refreshed))
@@ -165,14 +182,18 @@ final class SingleFlightAuthorizedClientManager implements ReactiveOAuth2Authori
                     return Optional.empty();
                 }))
                 // 사라졌거나 시간이 다 됐으면 직접 갱신을 시도한다(거절되면 예전처럼 401)
-                .flatMap(latest -> latest.map(client -> adopt(client, request, exchange))
+                .flatMap(latest -> latest.map(client -> Mono.just(reuse(client)))
                         .orElseGet(() -> delegate.authorize(request)));
     }
 
-    private Mono<OAuth2AuthorizedClient> adopt(OAuth2AuthorizedClient latest, OAuth2AuthorizeRequest request,
-                                               ServerWebExchange exchange) {
+    /**
+     * 다른 요청이 갱신해 저장한 토큰을 이 요청에만 쓴다. 이 요청의 세션 사본에는 넣지 않는다: 사본은 응답이 끝날 때 저장되므로,
+     * 그사이 또 다른 요청이 한 번 더 갱신해 저장하면 이 요청이 더 옛 토큰으로 덮어써 다음 갱신이 재사용으로 걸린다.
+     * 세션 저장소에는 갱신한 요청이 이미 저장했다
+     */
+    private OAuth2AuthorizedClient reuse(OAuth2AuthorizedClient latest) {
         count("reused");
-        return authorizedClients.saveAuthorizedClient(latest, request.getPrincipal(), exchange).thenReturn(latest);
+        return latest;
     }
 
     private static boolean refreshedSince(OAuth2AuthorizedClient latest, OAuth2AuthorizedClient stale) {

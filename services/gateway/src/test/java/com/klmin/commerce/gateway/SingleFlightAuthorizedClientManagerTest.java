@@ -57,6 +57,8 @@ class SingleFlightAuthorizedClientManagerTest {
     MockWebSession session;
     ServerWebExchange exchange;
     Duration waitTimeout = Duration.ofSeconds(2);
+    Duration refreshDelay = Duration.ZERO;
+    final AtomicInteger refreshesCompleted = new AtomicInteger();
 
     @BeforeEach
     void setUp() {
@@ -97,7 +99,10 @@ class SingleFlightAuthorizedClientManagerTest {
                             return Mono.error(new OAuth2AuthorizationException(new OAuth2Error("invalid_grant")));
                         }
                         OAuth2AuthorizedClient refreshed = client("at-refreshed", "rt-2", 600);
-                        return repository.saveAuthorizedClient(refreshed, USER, ex).thenReturn(refreshed);
+                        return Mono.delay(refreshDelay)
+                                .then(repository.saveAuthorizedClient(refreshed, USER, ex))
+                                .thenReturn(refreshed)
+                                .doOnNext(c -> refreshesCompleted.incrementAndGet());
                     });
         };
         return new SingleFlightAuthorizedClientManager(delegate, repository, store, lock,
@@ -132,6 +137,29 @@ class SingleFlightAuthorizedClientManagerTest {
     }
 
     @Test
+    void 갱신_중에_요청이_끊겨도_갱신은_끝까지_가서_세션에_저장하고_잠금을_푼다() throws Exception {
+        refreshDelay = Duration.ofMillis(200);
+        OAuth2AuthorizedClient stale = client("at-1", "rt-1", 30);
+        inSession(stale);
+        stored.set(stale);
+        OAuth2AuthorizeRequest request = OAuth2AuthorizeRequest.withClientRegistrationId("gateway-web")
+                .principal(USER).attribute(ServerWebExchange.class.getName(), exchange).build();
+
+        // 화면 이동으로 브라우저가 요청을 끊는다
+        reactor.core.Disposable call = manager().authorize(request).subscribe();
+        Thread.sleep(50);
+        call.dispose();
+
+        long deadline = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        while ((refreshesCompleted.get() == 0 || !locks.isEmpty()) && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertThat(refreshesCompleted).hasValue(1);
+        assertThat(sessionClient().getRefreshToken().getTokenValue()).isEqualTo("rt-2");
+        assertThat(locks).isEmpty();
+    }
+
+    @Test
     void 잠금을_잡았는데_그새_다른_요청이_갱신했으면_그_토큰을_쓴다() {
         inSession(client("at-1", "rt-1", 30));
         stored.set(client("at-other", "rt-other", 600));
@@ -140,7 +168,8 @@ class SingleFlightAuthorizedClientManagerTest {
 
         assertThat(result.getAccessToken().getTokenValue()).isEqualTo("at-other");
         assertThat(delegateCalls).hasValue(0);
-        assertThat(sessionClient().getAccessToken().getTokenValue()).isEqualTo("at-other");
+        // 이 요청의 세션 사본에는 넣지 않는다(응답 끝에 저장되며 더 새 토큰을 덮어쓸 수 있다)
+        assertThat(sessionClient().getAccessToken().getTokenValue()).isEqualTo("at-1");
         assertThat(locks).isEmpty();
         assertThat(counted("reused")).isEqualTo(1.0);
     }
@@ -159,7 +188,7 @@ class SingleFlightAuthorizedClientManagerTest {
         assertThat(result.getAccessToken().getTokenValue()).isEqualTo("at-other");
         assertThat(result.getRefreshToken().getTokenValue()).isEqualTo("rt-other");
         assertThat(delegateCalls).hasValue(0);
-        assertThat(sessionClient().getRefreshToken().getTokenValue()).isEqualTo("rt-other");
+        assertThat(sessionClient().getRefreshToken().getTokenValue()).isEqualTo("rt-1");
         // 남의 잠금은 건드리지 않는다
         assertThat(locks).containsEntry(session.getId() + ":gateway-web", "other");
     }
