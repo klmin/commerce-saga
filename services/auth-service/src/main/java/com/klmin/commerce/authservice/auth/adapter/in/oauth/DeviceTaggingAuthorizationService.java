@@ -2,6 +2,7 @@ package com.klmin.commerce.authservice.auth.adapter.in.oauth;
 
 import com.klmin.commerce.authservice.auth.adapter.in.web.DeviceSession;
 import com.klmin.commerce.authservice.auth.application.port.in.ManageDevicesUseCase;
+import com.klmin.commerce.authservice.auth.application.port.in.RefreshTokenReuseUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
@@ -70,23 +71,28 @@ public final class DeviceTaggingAuthorizationService implements OAuth2Authorizat
     }
 
     /**
-     * SAS 설정(common.config)의 인가 기록 저장소 빈을 감싼다. 설정이 기능 패키지를 모르게 하려고 후처리로 둔다.
-     * 유스케이스는 처음 쓸 때 찾는다(후처리기는 다른 빈보다 먼저 만들어진다)
+     * SAS 설정(common.config)의 인가 기록 저장소 빈을 감싼다: 기기 태그 → refresh token 재사용 감지(ADR 0031) → JDBC.
+     * 설정이 기능 패키지를 모르게 하려고 후처리로 둔다. 유스케이스는 처음 쓸 때 찾는다(후처리기는 다른 빈보다 먼저 만들어진다)
      */
     @Component
     static class Wrapper implements BeanPostProcessor {
 
         private final ObjectProvider<ManageDevicesUseCase> devices;
+        private final ObjectProvider<RefreshTokenReuseUseCase> reuse;
 
-        Wrapper(ObjectProvider<ManageDevicesUseCase> devices) {
+        Wrapper(ObjectProvider<ManageDevicesUseCase> devices, ObjectProvider<RefreshTokenReuseUseCase> reuse) {
             this.devices = devices;
+            this.reuse = reuse;
         }
 
         @Override
         public Object postProcessAfterInitialization(Object bean, String beanName) {
             return bean instanceof OAuth2AuthorizationService service
                     && !(bean instanceof DeviceTaggingAuthorizationService)
-                    ? new DeviceTaggingAuthorizationService(service, devices) : bean;
+                    && !(bean instanceof RefreshTokenReuseDetectingAuthorizationService)
+                    ? new DeviceTaggingAuthorizationService(
+                            new RefreshTokenReuseDetectingAuthorizationService(service, reuse), devices)
+                    : bean;
         }
     }
 }

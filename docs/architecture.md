@@ -201,7 +201,7 @@ sequenceDiagram
     S->>S: JWT 재검증(JWKS), sub 로 소유권 검사
 ```
 
-- 화면은 토큰을 모른다. access·refresh token 은 Gateway 세션(Redis)에만 있다 ([ADR 0017](adr/0017-auth-sas-gateway-bff-spa.md), [인증 재구성 설계](auth-sas-bff-design.md))
+- 화면은 토큰을 모른다. access·refresh token 은 Gateway 세션(Redis)에만 있다 ([ADR 0017](adr/0017-auth-sas-gateway-bff-spa.md), [인증 재구성 설계](auth-sas-bff-design.md)) refresh token 은 갱신마다 바뀌고(옛 토큰이 오면 SAS 가 그 로그인을 끊음), 같은 세션의 동시 갱신은 Gateway 가 Redis 잠금으로 하나로 묶는다 ([ADR 0031](adr/0031-refresh-token-rotation.md))
 - 서비스는 Gateway 를 믿지 않고 JWT 를 다시 검증한다. 사용자 id 는 토큰 `sub` 만 쓰고, 리소스마다 소유자를 비교한다(남의 주문은 404) ([ADR 0008](adr/0008-auth-self-issued-jwt.md))
 - 가입하면 `auth.events`(`UserRegistered`)로 point-service 가 포인트 계정을 만든다
 - 메시지에는 토큰·비밀값을 싣지 않고 식별자만 싣는다

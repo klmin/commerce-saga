@@ -64,7 +64,7 @@ auth:
   web-home: ${WEB_HOME:http://localhost:5173/}
   oauth:
     access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:15m}
-    # 로그인부터 이만큼 (갱신해도 회전하지 않아 늘어나지 않는다, 후속 5-2)
+    # 로그인부터 이만큼 (갱신마다 refresh token 을 바꾸지만 만료는 늘리지 않는다, ADR 0031)
     refresh-token-ttl: ${AUTH_OAUTH_REFRESH_TOKEN_TTL:14d}
     # 모든 토큰이 끝난 인가 기록을 이만큼 지난 뒤 지운다
     authorization-retention: ${AUTH_OAUTH_AUTHORIZATION_RETENTION:1d}
