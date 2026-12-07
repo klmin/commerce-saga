@@ -51,7 +51,7 @@ services:
   # 상품 이미지 저장소 (S3 API, ADR 0021). 버킷·시드 이미지는 product-service 가 시작할 때 없으면 만든다(초기화 컨테이너 없음).
   # 버킷은 비공개: 화면은 product-service 를 거쳐 읽는다
   rustfs:
-    image: rustfs/rustfs:1.0.0
+    image: rustfs/rustfs:1.0.7
     environment:
       RUSTFS_ACCESS_KEY: rustfs-local
       RUSTFS_SECRET_KEY: rustfs-local-secret
@@ -200,7 +200,7 @@ services:
   # 메트릭도 여기서 긁는다: 호스트에서 뜬 서비스 /actuator/prometheus, kafka-exporter, 관측성 스택 → prometheus 로 remote_write
   # 호스트 포트는 다른 관측성 스택과 겹치지 않게 표준(4318·12345)에서 비켜 둔다
   alloy:
-    image: grafana/alloy:v1.21.3
+    image: grafana/alloy:v1.22.0
     command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
     volumes:
       - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
@@ -253,7 +253,7 @@ services:
   # 메트릭 저장·경보 (ADR 0013). 직접 긁지 않고 alloy 가 보내는(remote_write) 메트릭을 받아 경보 규칙(prometheus/rules)을 평가한다
   # 호스트 포트는 다른 Prometheus 와 겹치지 않게 9091
   prometheus:
-    image: prom/prometheus:v3.15.1
+    image: prom/prometheus:v3.16.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=2d

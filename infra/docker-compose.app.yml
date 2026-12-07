@@ -43,7 +43,7 @@ services:
   # auth-service·Gateway 가 같은 볼륨을 개발용 시크릿 디렉터리로 읽는다. 볼륨을 지우면 새 값(두 앱을 다시 띄우면 맞는다).
   # 서명 키 볼륨(auth-jwt)도 앱 사용자(uid 10001)가 쓰게 준비한다: auth-service 가 처음 띄울 때 키를 만들어 두고 재시작해도 쓴다
   oauth-secrets-init:
-    image: alpine:3.22
+    image: alpine:3.24
     volumes:
       - oauth-secrets:/secrets
       - auth-jwt:/keys
