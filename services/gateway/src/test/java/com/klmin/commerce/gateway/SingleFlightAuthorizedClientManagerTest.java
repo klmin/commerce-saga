@@ -58,6 +58,8 @@ class SingleFlightAuthorizedClientManagerTest {
     ServerWebExchange exchange;
     Duration waitTimeout = Duration.ofSeconds(2);
     Duration refreshDelay = Duration.ZERO;
+    /** 세션 저장소(Redis) 읽기 지연 */
+    Duration storeDelay = Duration.ZERO;
     final AtomicInteger refreshesCompleted = new AtomicInteger();
 
     @BeforeEach
@@ -70,7 +72,7 @@ class SingleFlightAuthorizedClientManagerTest {
         SingleFlightAuthorizedClientManager.StoredAuthorizedClients store = (sessionId, registrationId) -> {
             assertThat(sessionId).isEqualTo(session.getId());
             assertThat(registrationId).isEqualTo("gateway-web");
-            return Mono.justOrEmpty(stored.get());
+            return Mono.delay(storeDelay).then(Mono.defer(() -> Mono.justOrEmpty(stored.get())));
         };
         SingleFlightAuthorizedClientManager.RefreshLock lock = new SingleFlightAuthorizedClientManager.RefreshLock() {
             @Override
@@ -191,6 +193,22 @@ class SingleFlightAuthorizedClientManagerTest {
         assertThat(sessionClient().getRefreshToken().getTokenValue()).isEqualTo("rt-1");
         // 남의 잠금은 건드리지 않는다
         assertThat(locks).containsEntry(session.getId() + ":gateway-web", "other");
+    }
+
+    @Test
+    void 저장소_읽기가_폴링_간격보다_느려도_기다렸다가_그_토큰을_쓴다() {
+        // 폴링 간격 20ms, 읽기 70ms: 읽는 동안 밀린 tick 이 넘쳐 실패하지 않는다
+        storeDelay = Duration.ofMillis(70);
+        OAuth2AuthorizedClient stale = client("at-1", "rt-1", 30);
+        inSession(stale);
+        stored.set(stale);
+        locks.put(session.getId() + ":gateway-web", "other");
+        Mono.delay(Duration.ofMillis(400)).subscribe(t -> stored.set(client("at-other", "rt-other", 30)));
+
+        OAuth2AuthorizedClient result = authorize();
+
+        assertThat(result.getAccessToken().getTokenValue()).isEqualTo("at-other");
+        assertThat(delegateCalls).hasValue(0);
     }
 
     @Test

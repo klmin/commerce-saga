@@ -170,6 +170,8 @@ final class SingleFlightAuthorizedClientManager implements ReactiveOAuth2Authori
     private Mono<OAuth2AuthorizedClient> awaitOtherRefresh(OAuth2AuthorizeRequest request, WebSession session,
                                                            OAuth2AuthorizedClient stale) {
         return Flux.interval(settings.pollInterval())
+                // 저장소 읽기가 간격보다 오래 걸리면 그동안의 tick 은 버린다(버리지 않으면 interval 이 OverflowException 으로 끝나 500)
+                .onBackpressureDrop()
                 .concatMap(tick -> stored.load(session.getId(), request.getClientRegistrationId())
                         .map(Optional::of)
                         .defaultIfEmpty(Optional.empty()))
