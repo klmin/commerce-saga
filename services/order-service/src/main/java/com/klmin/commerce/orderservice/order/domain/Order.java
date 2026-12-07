@@ -140,7 +140,8 @@ public final class Order {
             remainders[i] = qr[1];
             allocated += shares[i];
         }
-        long left = discount.value() - allocated;
+        // 버린 나머지의 합이라 줄 수보다 작다
+        int left = Math.toIntExact(discount.value() - allocated);
         List<Integer> order = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             order.add(i);
