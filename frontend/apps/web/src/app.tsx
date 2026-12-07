@@ -4,6 +4,7 @@ import { createBrowserRouter, Outlet } from "react-router";
 
 import { SiteHeader } from "@/components/site-header";
 import { CartPage } from "@/pages/cart-page";
+import { CouponsPage } from "@/pages/coupons-page";
 import { NotificationsPage, PaymentsPage, PointsPage } from "@/pages/history-pages";
 import { HomePage } from "@/pages/home-page";
 import { NewOrderPage } from "@/pages/new-order-page";
@@ -48,6 +49,7 @@ export const router = createBrowserRouter(
         { path: "orders/new", element: <NewOrderPage /> },
         { path: "orders/:orderId", element: <OrderDetailPage /> },
         { path: "points", element: <PointsPage /> },
+        { path: "coupons", element: <CouponsPage /> },
         { path: "payments", element: <PaymentsPage /> },
         { path: "notifications", element: <NotificationsPage /> },
         { path: "*", element: <NotFoundPage /> },

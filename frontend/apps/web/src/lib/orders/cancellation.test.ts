@@ -4,6 +4,7 @@ import {
   canReturnItems,
   hasCancellationInProgress,
   isReturnWindowOver,
+  refundableAmount,
   refundPreview,
   remainingLines,
 } from "./cancellation";
@@ -80,5 +81,42 @@ describe("완료된 주문의 상품별 취소·반품 (ADR 0024)", () => {
     expect(canCancel({ ...completed, cancellations: [{ status: "REQUESTED" }] }, NOW)).toBe(false);
     // 진행 중인 주문은 기한이 없다
     expect(canCancel({ status: "PENDING" }, new Date("2030-01-01T00:00:00Z"))).toBe(true);
+  });
+});
+
+describe("쿠폰 할인 몫 (ADR 0028)", () => {
+  // 허브 18,000 + 마우스 25,000 = 43,000, 할인 5,000(몫 2,093 / 2,907), 포인트 2,000 → 결제 36,000 (시나리오 24f)
+  const HUB = "01900000-0000-7000-8000-000000000003";
+  const withCoupon = {
+    status: "COMPLETED",
+    paidAmount: 36_000,
+    lines: [
+      { productId: HUB, quantity: 1, unitPrice: 18_000, discountShare: 2_093 },
+      { productId: MOUSE, quantity: 1, unitPrice: 25_000, discountShare: 2_907 },
+    ],
+    returnableUntil: "2026-12-09T00:00:00Z",
+    cancellations: [],
+  };
+
+  it("줄을 취소하면 줄 금액 - 몫을 현금 먼저 돌려받는다", () => {
+    expect(refundableAmount(withCoupon.lines[0])).toBe(15_907);
+    expect(refundPreview(withCoupon, [HUB])).toEqual({ amount: 15_907, cash: 15_907, point: 0 });
+  });
+
+  it("나머지를 취소하면 남은 현금 다음 포인트", () => {
+    const afterHub = {
+      ...withCoupon,
+      lines: [{ ...withCoupon.lines[0], cancelled: true }, withCoupon.lines[1]],
+      cancellations: [{ status: "COMPLETED", refundAmount: 15_907 }],
+    };
+    expect(refundPreview(afterHub, [MOUSE])).toEqual({
+      amount: 22_093,
+      cash: 20_093,
+      point: 2_000,
+    });
+  });
+
+  it("몫이 없는 옛 응답은 줄 금액 그대로", () => {
+    expect(refundableAmount({ productId: MOUSE, quantity: 2, unitPrice: 25_000 })).toBe(50_000);
   });
 });

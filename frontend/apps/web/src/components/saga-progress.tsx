@@ -20,10 +20,16 @@ const STEP_STYLE: Record<StepStatus, { mark: string; className: string; text: st
   pending: { mark: "", className: "border-muted text-muted-foreground", text: "대기" },
 };
 
-/** 재고 → 포인트 → 결제 → 완료. 실패하면 어느 단계에서 멈췄고 무엇을 되돌렸는지 */
+/** 재고 → (쿠폰) → 포인트 → 결제 → 완료. 실패하면 어느 단계에서 멈췄고 무엇을 되돌렸는지 */
 export function SagaStepList({ steps }: { steps: SagaStep[] }) {
   return (
-    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Saga 단계">
+    <ol
+      className={cn(
+        "grid grid-cols-2 gap-2",
+        steps.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4",
+      )}
+      aria-label="Saga 단계"
+    >
       {steps.map((s) => {
         const style = STEP_STYLE[s.status];
         return (

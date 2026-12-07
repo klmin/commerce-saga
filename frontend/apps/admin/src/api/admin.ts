@@ -2,6 +2,7 @@ import { api } from "@commerce/bff/api";
 import { shortId } from "@commerce/bff/short-id";
 import { z } from "zod";
 
+import type { CreateCouponInput } from "@/lib/coupon-input";
 import { FAULT_MODES, type FaultSettings } from "@/lib/fault-input";
 import type { StockAdjustInput } from "@/lib/stock-input";
 import {
@@ -251,5 +252,35 @@ export async function stockAdjustments(
     await api<unknown>(
       `/api/admin/stocks/${idPath(productId)}/adjustments?size=${STOCK_HISTORY_SIZE}`,
     ),
+  );
+}
+
+// --- 쿠폰 관리 (coupon-service /admin/coupons, ADR 0028). 만든 쿠폰은 고치지 않는다 ---
+
+const adminCoupon = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  discountAmount: z.number().int(),
+  minOrderAmount: z.number().int(),
+  totalQuantity: z.number().int(),
+  issuedQuantity: z.number().int(),
+  usedQuantity: z.number().int(),
+  issueStartsAt: z.string(),
+  issueEndsAt: z.string(),
+  expiresAt: z.string(),
+  createdAt: z.string(),
+});
+
+export type AdminCoupon = z.infer<typeof adminCoupon>;
+
+/** 모든 쿠폰과 발급·사용 수 */
+export async function listCoupons(): Promise<AdminCoupon[]> {
+  return z.array(adminCoupon).parse(await api<unknown>("/api/admin/coupons"));
+}
+
+/** 쿠폰 만들기 (발급은 지금부터). 규칙 위반은 ApiError(400) */
+export async function createCoupon(input: CreateCouponInput): Promise<AdminCoupon> {
+  return adminCoupon.parse(
+    await api<unknown>("/api/admin/coupons", { method: "POST", body: JSON.stringify(input) }),
   );
 }

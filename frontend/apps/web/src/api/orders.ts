@@ -9,6 +9,8 @@ const line = z.object({
   // 완료된 주문의 취소·반품으로 취소된 줄 (ADR 0024). 옛 응답에는 없다
   cancelled: z.boolean().optional(),
   cancellationId: z.string().nullish(),
+  // 주문 쿠폰 할인 중 이 줄의 몫 (ADR 0028). 취소·반품 환불은 줄 금액 - 몫. 옛 응답·목록에는 없다
+  discountShare: z.number().int().optional(),
 });
 
 // 취소 건: 완료된 주문에서 상품을 골라 한 번 취소·반품한 것 (ADR 0024). REQUESTED 면 환불·재고 반환 진행 중
@@ -30,6 +32,9 @@ const order = z.object({
   status: orderStatus,
   totalAmount: z.number().int(),
   pointAmount: z.number().int(),
+  // 쿠폰 할인 (ADR 0028). 결제 금액 = 주문 금액 - 할인 - 포인트. 옛 응답에는 없다
+  couponDiscount: z.number().int().optional(),
+  userCouponId: z.string().nullish(),
   paidAmount: z.number().int(),
   cancelReason: z.string().nullable(),
   lines: z.array(line),
@@ -66,8 +71,11 @@ export type OrderCancellation = z.infer<typeof cancellation>;
 export type OrderSaga = z.infer<typeof saga>;
 
 export type PlaceOrderInput = {
-  lines: OrderLine[];
+  lines: Pick<OrderLine, "productId" | "quantity" | "unitPrice">[];
   pointAmount: number;
+  /** 쓸 쿠폰(받은 쿠폰 id)과 화면이 계산한 할인액. 둘 다 있거나 둘 다 없다. 다르면 쿠폰 단계에서 실패한다 (ADR 0028) */
+  userCouponId?: string;
+  couponDiscount?: number;
   /** 장바구니 주문이면 true: 주문한 상품이 장바구니에서 빠진다 (주문과 같은 트랜잭션) */
   fromCart?: boolean;
 };

@@ -23,6 +23,7 @@ import {
   canReturnItems,
   hasCancellationInProgress,
   isReturnWindowOver,
+  refundableAmount,
   refundPreview,
   remainingLines,
 } from "@/lib/orders/cancellation";
@@ -93,12 +94,14 @@ function CancelOrder({
 
   // 완료된 주문은 남은 상품 전부를 취소·반품한다 (ADR 0024). 일부를 이미 돌려받았으면 남은 것만
   const partlyReturned = order.lines.some((l) => l.cancelled);
+  // 쿠폰은 마지막 줄까지 취소할 때 돌려받는다 (ADR 0028)
+  const couponNote = (order.couponDiscount ?? 0) > 0 ? " 쓴 쿠폰도 돌려받습니다." : "";
   const question =
     order.status !== "COMPLETED"
       ? "진행 중인 주문을 취소할까요? 지금 처리 중인 단계가 끝나면 되돌립니다."
       : partlyReturned
-        ? "남은 상품의 결제 금액과 포인트를 환불하고 주문을 취소할까요?"
-        : "결제 금액과 포인트를 환불하고 주문을 취소할까요?";
+        ? `남은 상품의 결제 금액과 포인트를 환불하고 주문을 취소할까요?${couponNote}`
+        : `결제 금액과 포인트를 환불하고 주문을 취소할까요?${couponNote}`;
   return (
     <div className="flex flex-col gap-2 border-t pt-3">
       {confirming ? (
@@ -203,7 +206,8 @@ function ReturnItems({
                 disabled={pending}
                 onChange={(e) => toggle(l.productId, e.target.checked)}
               />
-              {productName(l.productId, names)} × {l.quantity} · {won(l.unitPrice * l.quantity)}
+              {productName(l.productId, names)} × {l.quantity} · {won(refundableAmount(l))}
+              {(l.discountShare ?? 0) > 0 && " (할인 몫 뺀 금액)"}
             </label>
           </li>
         ))}
@@ -385,8 +389,18 @@ function OrderDetail({ orderId }: { orderId: string }) {
                   </span>
                   {l.cancelled && <span className="ml-2 text-xs">취소·반품</span>}
                 </span>
-                <span className={l.cancelled ? "line-through" : undefined}>
-                  {won(l.unitPrice * l.quantity)}
+                <span className="flex flex-col items-end">
+                  <span className={l.cancelled ? "line-through" : undefined}>
+                    {won(l.unitPrice * l.quantity)}
+                  </span>
+                  {(l.discountShare ?? 0) > 0 && (
+                    <span
+                      className="text-xs text-muted-foreground"
+                      data-testid={`discount-share-${l.productId}`}
+                    >
+                      쿠폰 할인 몫 -{won(l.discountShare ?? 0)}
+                    </span>
+                  )}
                 </span>
               </li>
             ))}
@@ -394,6 +408,14 @@ function OrderDetail({ orderId }: { orderId: string }) {
           <dl className="grid grid-cols-2 gap-1 border-t pt-3 text-sm">
             <dt className="text-muted-foreground">주문 금액</dt>
             <dd className="text-right">{won(order.data.totalAmount)}</dd>
+            {(order.data.couponDiscount ?? 0) > 0 && (
+              <>
+                <dt className="text-muted-foreground">쿠폰 할인</dt>
+                <dd className="text-right" data-testid="coupon-discount">
+                  -{won(order.data.couponDiscount ?? 0)}
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">포인트</dt>
             <dd className="text-right">-{order.data.pointAmount.toLocaleString("ko-KR")}P</dd>
             <dt className="font-medium">결제 금액</dt>

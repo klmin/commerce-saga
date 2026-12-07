@@ -1,11 +1,13 @@
 import { Button } from "@commerce/ui/button";
 import { Input } from "@commerce/ui/input";
 import { Label } from "@commerce/ui/label";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 import { useNavigate } from "react-router";
 
+import { myCoupons } from "@/api/coupons";
 import { placeOrder } from "@/api/orders";
+import { applicableCoupons, couponTerms } from "@/lib/coupons";
 import { ApiError } from "@commerce/bff/api";
 import { MAX_QUANTITY, orderTotal, toOrderInput } from "@/lib/orders/order-input";
 import { type Product, type ProductId, won } from "@/lib/products";
@@ -77,6 +79,9 @@ export function OrderForm({
     products.map((p) => [p.id, stocks[p.id] === 0 ? "" : (entered[p.id] ?? "")]),
   );
   const [point, setPoint] = useState("");
+  // 받은 쿠폰 (ADR 0028). 못 읽으면 쿠폰 없이 주문할 수 있다
+  const coupons = useQuery({ queryKey: ["coupons", "mine"], queryFn: myCoupons });
+  const [couponId, setCouponId] = useState("");
 
   // 409 로 받은 지금 가격이 있으면 그 가격으로 보여 주고 보낸다
   const shown = products.map((p) => ({
@@ -89,15 +94,19 @@ export function OrderForm({
     Object.fromEntries(shown.map((p) => [p.id, toNumber(quantities[p.id] ?? "")])),
     shown,
   );
+  // 수량을 바꿔 조건(최소 주문 금액 등)에 맞지 않게 되면 고른 쿠폰은 빠진다
+  const applicable = applicableCoupons(coupons.data ?? [], total, new Date());
+  const coupon = applicable.find((c) => c.id === couponId);
+  const discount = coupon?.discountAmount ?? 0;
   const pointAmount = toNumber(point);
-  const toPay = Math.max(0, total - pointAmount);
+  const toPay = Math.max(0, total - discount - pointAmount);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) {
       return;
     }
-    const parsed = toOrderInput({ quantities, pointAmount: point }, shown);
+    const parsed = toOrderInput({ quantities, pointAmount: point }, shown, coupon);
     if ("error" in parsed) {
       setError(parsed.error);
       return;
@@ -188,6 +197,33 @@ export function OrderForm({
       </ul>
 
       <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-coupon`}>쿠폰</Label>
+        <select
+          id={`${id}-coupon`}
+          className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+          value={coupon?.id ?? ""}
+          onChange={(e) => setCouponId(e.target.value)}
+          disabled={applicable.length === 0}
+        >
+          <option value="">쿠폰 쓰지 않음</option>
+          {applicable.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name} ({couponTerms(c)})
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-muted-foreground">
+          {coupons.isError
+            ? "쿠폰을 불러오지 못했습니다. 쿠폰 없이 주문할 수 있습니다."
+            : coupons.isPending
+              ? "쿠폰을 불러오는 중..."
+              : applicable.length === 0
+                ? "이 주문에 쓸 수 있는 쿠폰이 없습니다. 쿠폰함에서 받을 수 있습니다."
+                : "쿠폰은 주문 한 건에 한 장. 주문이 취소되면 돌려받습니다."}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-2">
         <Label htmlFor={`${id}-point`}>사용할 포인트</Label>
         <Input
           id={`${id}-point`}
@@ -208,6 +244,14 @@ export function OrderForm({
       <dl className="grid grid-cols-2 gap-1 text-sm">
         <dt className="text-muted-foreground">주문 금액</dt>
         <dd className="text-right">{won(total)}</dd>
+        {coupon && (
+          <>
+            <dt className="text-muted-foreground">쿠폰 할인</dt>
+            <dd className="text-right" data-testid="coupon-discount">
+              -{won(discount)}
+            </dd>
+          </>
+        )}
         <dt className="text-muted-foreground">포인트</dt>
         <dd className="text-right">-{pointAmount.toLocaleString("ko-KR")}P</dd>
         <dt className="font-medium">결제할 금액</dt>
