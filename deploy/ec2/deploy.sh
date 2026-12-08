@@ -4,7 +4,7 @@
 # release 커밋 = release/eks 브랜치의 커밋. 그 main 커밋의 파일 + 이미지별 태그(deploy/argocd/apps/release-tags.yaml)
 #
 # 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
-# 2. GHCR 에서 이미지를 받는다 (public 패키지라 로그인 없음)
+# 2. GHCR 에서 앱 이미지를 받는다 (public 패키지라 로그인 없음). 인프라 이미지는 버전 고정이라 받지 않는다
 # 3. 설정이 바뀐 앱 서비스만 하나씩 롤링한다: 같은 서비스 컨테이너를 하나 더 띄워 healthy 가 되면 옛 것을 내린다.
 #    Caddy 는 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다(CADDY_LB_TRY_DURATION 이 그 순간을 넘긴다)
 # 4. 나머지(처음 배포, 인프라·관측성 설정 변경)는 compose up 으로 맞춘다. 인프라 재생성은 무중단이 아니다
@@ -37,14 +37,19 @@ DC=(docker compose
   -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml
   --env-file "$STATE/site.env" --env-file "$STATE/release.env")
 
+# 백엔드 → Gateway → 화면 순 (Gateway·화면이 새 API 를 부르기 전에 서비스가 먼저 바뀌게)
+APP_SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway web admin auth"
+
 # --- 2. 이미지 ---
+# 앱 이미지만 받는다. 인프라(Postgres·Kafka·Redis 등)는 compose 파일에 정확한 버전으로 고정해 두고, 그 버전이 바뀌었을 때만
+# 4 의 compose up 이 없는 이미지를 받아 다시 만든다. 여기서 인프라까지 pull 하면 같은 태그가 새 이미지로 다시 올라왔을 때
+# (베이스 이미지 보안 패치 등) 설정이 그대로여도 compose up 이 그 컨테이너를 다시 만들어 DB 가 잠깐 끊긴다
 log "이미지 받기"
-"${DC[@]}" pull --quiet --ignore-buildable
+# shellcheck disable=SC2086
+"${DC[@]}" pull --quiet $APP_SERVICES
 "${DC[@]}" build --quiet connect
 
 # --- 3. 앱 롤링 ---
-# 백엔드 → Gateway → 화면 순 (Gateway·화면이 새 API 를 부르기 전에 서비스가 먼저 바뀌게)
-APP_SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway web admin auth"
 
 # 컨테이너 상태: healthcheck 가 있으면 healthy/starting/unhealthy, 없으면(화면 nginx) running 등
 state() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }

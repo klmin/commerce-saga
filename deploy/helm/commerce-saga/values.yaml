@@ -23,7 +23,7 @@ common:
     AUTH_ISSUER: http://auth-service:8086
 
 postgres:
-  image: postgres:18-alpine
+  image: postgres:18.7-alpine
   # 슈퍼유저. 서비스는 각자 계정으로 자기 DB 에만 붙는다(files/01-create-service-databases.sql)
   superuserPassword: postgres
   storage: 2Gi
@@ -32,7 +32,7 @@ postgres:
     limits: { memory: 512Mi }
 
 redis:
-  image: redis:8.4-alpine
+  image: redis:8.4.9-alpine
   resources:
     requests: { cpu: 50m, memory: 32Mi }
     limits: { memory: 128Mi }

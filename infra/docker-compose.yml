@@ -20,7 +20,7 @@ name: commerce-saga
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine
     # Debezium(3단계)이 WAL 을 읽을 수 있게 logical 로 둔다
     command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=10", "-c", "max_wal_senders=10"]
     environment:
@@ -38,7 +38,7 @@ services:
 
   # auth-service 의 refresh token family·로그인 실패 횟수 (ADR 0008). 잃어도 다시 로그인하면 되므로 영속화하지 않는다
   redis:
-    image: redis:8.12-alpine
+    image: redis:8.12.1-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "${REDIS_PORT:-6380}:6379"
@@ -68,7 +68,7 @@ services:
 
   # 서비스별 DB·계정 생성 후 종료한다. up 할 때마다 실행되고 멱등이라 서비스가 늘면 기존 볼륨에도 추가된다
   postgres-init:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine
     depends_on:
       postgres:
         condition: service_healthy
