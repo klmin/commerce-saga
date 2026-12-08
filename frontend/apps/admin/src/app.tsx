@@ -44,7 +44,10 @@ function SiteHeader() {
             <span className="hidden px-2 text-sm text-zinc-400 sm:inline" title={me.data.userId}>
               관리자 #{shortId(me.data.userId)}
             </span>
-            <LogoutForm />
+            {/* 로그아웃 버튼(outline)은 배경만 bg-background 라 어두운 헤더의 흰 글자를 물려받지 않게 글자색을 되돌린다 */}
+            <div className="text-foreground">
+              <LogoutForm />
+            </div>
           </nav>
         )}
       </div>
