@@ -1,2 +1,19 @@
 @import "tailwindcss";
 @import "@commerce/ui/styles.css";
+
+/*
+ * 인증 화면은 사용자·관리자 어느 쪽에서 와도 같은 계정 화면이라 둘과 다른 보라를 주색으로 쓴다.
+ * 공용 테마 뒤에 와서 공용 값을 덮는다(다크 모드는 아래 밝은 보라)
+ */
+:root {
+  --primary: oklch(0.52 0.22 293);
+  --primary-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.62 0.18 293);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: oklch(0.72 0.15 293);
+    --primary-foreground: oklch(0.18 0.04 293);
+  }
+}

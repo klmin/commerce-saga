@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** 가입, SAS 로그인 폼의 자격 확인·실패 제한, 토큰 클레임 */
 class AuthServiceTest {
 
-    private static final AuthPolicy POLICY = new AuthPolicy(5, Duration.ofMinutes(15));
+    private static final AuthPolicy POLICY = new AuthPolicy(5, Duration.ofMinutes(15), 12);
 
     private InMemoryAuthPorts.MutableClock clock;
     private InMemoryAuthPorts.Users users;
@@ -41,7 +41,11 @@ class AuthServiceTest {
     }
 
     private AuthenticatedUserResult login(String loginId, String password) {
-        return service.authenticate(new AuthenticateCommand(loginId, password));
+        return login(loginId, password, "203.0.113.1");
+    }
+
+    private AuthenticatedUserResult login(String loginId, String password, String clientIp) {
+        return service.authenticate(new AuthenticateCommand(loginId, password, clientIp));
     }
 
     @Test
@@ -109,6 +113,46 @@ class AuthServiceTest {
 
         clock.advance(Duration.ofMinutes(15));
         assertThat(login("alice", "password1").roles()).containsExactly("USER");
+    }
+
+    @Test
+    void 남이_다른_IP_에서_다섯_번_틀려도_내_IP_에서는_로그인된다() {
+        service.signUp(new SignUpCommand("alice", "password1"));
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> login("alice", "wrong-pass", "198.51.100.7")).isInstanceOf(InvalidCredentialsException.class);
+        }
+
+        assertThatThrownBy(() -> login("alice", "password1", "198.51.100.7")).isInstanceOf(LoginLockedException.class);
+        assertThat(login("alice", "password1", "203.0.113.1").roles()).containsExactly("USER");
+    }
+
+    @Test
+    void 여러_IP_로_나눠_틀려도_아이디_전체_문턱을_넘으면_모든_IP_에서_잠긴다() {
+        service.signUp(new SignUpCommand("alice", "password1"));
+        for (int i = 0; i < 12; i++) {
+            String ip = "198.51.100." + (i / 4);  // IP 마다 4번(클라이언트 문턱 5 아래)
+            assertThatThrownBy(() -> login("alice", "wrong-pass", ip)).isInstanceOf(InvalidCredentialsException.class);
+        }
+
+        assertThatThrownBy(() -> login("alice", "password1", "203.0.113.1")).isInstanceOf(LoginLockedException.class);
+        clock.advance(Duration.ofMinutes(15));
+        assertThat(login("alice", "password1", "203.0.113.1").roles()).containsExactly("USER");
+    }
+
+    @Test
+    void 성공은_그_IP_의_실패만_지우고_아이디_전체_횟수는_남긴다() {
+        service.signUp(new SignUpCommand("alice", "password1"));
+        for (int i = 0; i < 8; i++) {
+            String ip = "198.51.100." + (i / 4);
+            assertThatThrownBy(() -> login("alice", "wrong-pass", ip)).isInstanceOf(InvalidCredentialsException.class);
+        }
+        login("alice", "password1", "203.0.113.1");
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(() -> login("alice", "wrong-pass", "198.51.100.9")).isInstanceOf(InvalidCredentialsException.class);
+        }
+
+        // 8 + 4 = 12: 사용자의 성공이 공격 시도를 지우지 않는다
+        assertThatThrownBy(() -> login("alice", "password1", "203.0.113.1")).isInstanceOf(LoginLockedException.class);
     }
 
     @Test

@@ -1,8 +1,10 @@
 package com.klmin.commerce.orderservice.order.application.service;
 
+import com.klmin.commerce.orderservice.order.application.CouponNotApplicableException;
 import com.klmin.commerce.orderservice.order.application.IdempotencyKeyReusedException;
 import com.klmin.commerce.orderservice.order.application.OrderPriceChangedException;
 import com.klmin.commerce.orderservice.order.application.OutOfStockException;
+import com.klmin.commerce.orderservice.order.application.port.out.CouponCheckPort;
 import com.klmin.commerce.orderservice.order.application.port.out.StockCheckPort;
 import com.klmin.commerce.orderservice.order.application.ProductCatalogUnavailableException;
 import com.klmin.commerce.orderservice.order.application.ProductNotOrderableException;
@@ -37,11 +39,12 @@ class PlaceOrderServiceTest {
     private final FakeCatalog catalog = new FakeCatalog();
     private final InMemoryCart cart = new InMemoryCart();
     private final FakeStock stock = new FakeStock();
+    private final FakeCoupon coupon = new FakeCoupon();
     private final PlaceOrderService service = new PlaceOrderService(
             new OrderService(orders, orders, sagas, sent, sent, new InMemoryProcessedMessages(), keys, cart,
                     new InMemorySagaOutcomes(), OrderServiceTest.CANCEL,
                     Clock.fixed(Instant.parse("2026-11-25T00:00:00Z"), ZoneOffset.UTC)),
-            catalog, stock);
+            catalog, stock, coupon);
 
     @BeforeEach
     void prices() {
@@ -219,6 +222,93 @@ class PlaceOrderServiceTest {
         assertThat(again.created()).isFalse();
         assertThat(again.order().id()).isEqualTo(first[0].order().id());
         assertThat(orders.store).hasSize(1);
+    }
+
+    // ---- 주문 전 쿠폰 확인 (ADR 0030) ----
+
+    private static final UUID USER_COUPON = UUID.fromString("01900000-0000-7000-8009-000000000001");
+
+    private static PlaceOrderCommand couponCommand(String key, long discount) {
+        return new PlaceOrderCommand(uid(1), command(key, 1_000L).lines(), 0L, key, false, USER_COUPON, discount);
+    }
+
+    // 쓸 수 없는 쿠폰이면 409, 주문·키를 남기지 않는다. 묻는 값은 주문 총액(서버 가격 기준)과 실린 할인액
+    @Test
+    void couponNotUsable_409_withReason_andNoOrderOrKey() {
+        coupon.result = new CouponCheckPort.CouponCheck(false, "DISCOUNT_MISMATCH");
+
+        assertThatThrownBy(() -> service.placeOrder(couponCommand("k6", 2_000L)))
+                .isInstanceOfSatisfying(CouponNotApplicableException.class, e -> {
+                    assertThat(e.reason()).isEqualTo("DISCOUNT_MISMATCH");
+                    assertThat(e.properties()).containsEntry("couponRejection", "DISCOUNT_MISMATCH");
+                });
+        assertThat(coupon.asked).containsExactly(uid(1) + " " + USER_COUPON + " 2000 2500");
+        assertThat(orders.store).isEmpty();
+        assertThat(keys.store).isEmpty();
+        assertThat(sent.log).isEmpty();
+        // 화면이 쿠폰을 다시 고르면 같은 키로 다시 보낼 수 있다
+        coupon.result = new CouponCheckPort.CouponCheck(true, null);
+        assertThat(service.placeOrder(couponCommand("k6", 2_000L)).created()).isTrue();
+    }
+
+    // 확인할 수 없으면(empty) 주문을 받아 Saga 쿠폰 단계에 맡긴다 (fail-open). 쿠폰이 없거나 할인액이 0 이하면 묻지 않는다
+    @Test
+    void couponCheckUnavailable_placesOrder_andNoCouponNoCall() {
+        coupon.result = null;
+        assertThat(service.placeOrder(couponCommand(null, 2_000L)).created()).isTrue();
+
+        coupon.asked.clear();
+        service.placeOrder(command(null, 1_000L));
+        assertThatThrownBy(() -> service.placeOrder(couponCommand(null, 0L)))
+                .isInstanceOf(DomainValidationException.class);
+        assertThat(coupon.asked).isEmpty();
+    }
+
+    // 재고가 모자라면 쿠폰을 묻기 전에 409 (가격 → 재고 → 쿠폰)
+    @Test
+    void stockShortage_isCheckedBeforeCoupon() {
+        stock.available = Map.of(pid(10), 0L, pid(11), 5L);
+
+        assertThatThrownBy(() -> service.placeOrder(couponCommand(null, 2_000L)))
+                .isInstanceOf(OutOfStockException.class);
+        assertThat(coupon.asked).isEmpty();
+    }
+
+    // 같은 키 요청 둘이 겹침: 뒤 요청의 쿠폰 확인 사이에 앞 요청이 커밋되고 Saga 가 쿠폰을 썼다.
+    // 뒤 요청은 409(ALREADY_USED) 가 아니라 앞 요청이 만든 주문을 돌려받는다
+    @Test
+    void sameKeyCommittedDuringCouponCheck_returnsThatOrder_not409() {
+        PlaceOrderResult[] first = new PlaceOrderResult[1];
+        coupon.onNextCall = () -> {
+            first[0] = service.placeOrder(couponCommand("k7", 2_000L));
+            coupon.result = new CouponCheckPort.CouponCheck(false, "ALREADY_USED");
+        };
+
+        PlaceOrderResult again = service.placeOrder(couponCommand("k7", 2_000L));
+
+        assertThat(again.created()).isFalse();
+        assertThat(again.order().id()).isEqualTo(first[0].order().id());
+        assertThat(orders.store).hasSize(1);
+    }
+
+    static final class FakeCoupon implements CouponCheckPort {
+
+        CouponCheck result = new CouponCheck(true, null);
+        final List<String> asked = new java.util.ArrayList<>();
+        Runnable onNextCall;
+
+        @Override
+        public java.util.Optional<CouponCheck> check(UUID userId, UUID userCouponId, long discountAmount,
+                                                     long orderAmount) {
+            if (onNextCall != null) {
+                Runnable hook = onNextCall;
+                onNextCall = null;
+                hook.run();
+            } else {
+                asked.add(userId + " " + userCouponId + " " + discountAmount + " " + orderAmount);
+            }
+            return java.util.Optional.ofNullable(result);
+        }
     }
 
     static final class FakeStock implements StockCheckPort {

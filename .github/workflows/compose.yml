@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 30
     env:
       COMPOSE: docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml
+      # Gateway 는 만료 60초 전부터 갱신하므로 45초면 매 API 요청이 refresh(회전)를 거친다. 동시 요청 묶기를 스모크가 본다 (ADR 0031)
+      AUTH_ACCESS_TOKEN_TTL: 45s
     steps:
       - uses: actions/checkout@v7
 

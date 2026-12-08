@@ -75,6 +75,10 @@ class GatewayBffTest {
     private static final AtomicReference<List<String>> ROLES = new AtomicReference<>(List.of("USER"));
     private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_REFUSED = new java.util.concurrent.atomic.AtomicBoolean();
     private static final List<String> TOKEN_REQUESTS = new CopyOnWriteArrayList<>();
+    private static final AtomicReference<String> CURRENT_REFRESH = new AtomicReference<>();
+    private static final java.util.concurrent.atomic.AtomicInteger REFRESH_SEQ = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger STALE_REFRESH_USED = new java.util.concurrent.atomic.AtomicInteger();
+    private static final AtomicReference<Long> REFRESH_DELAY_MS = new AtomicReference<>(0L);
     private static final AtomicReference<String> LAST_API = new AtomicReference<>();
     private static final HttpServer SAS = fakeAuthorizationServerAndServices();
     private static final String ISSUER = "http://localhost:" + SAS.getAddress().getPort();
@@ -114,6 +118,9 @@ class GatewayBffTest {
         ROLES.set(List.of("USER"));
         REFRESH_REFUSED.set(false);
         TOKEN_REQUESTS.clear();
+        REFRESH_SEQ.set(0);
+        STALE_REFRESH_USED.set(0);
+        REFRESH_DELAY_MS.set(0L);
         LAST_API.set(null);
     }
 
@@ -271,6 +278,52 @@ class GatewayBffTest {
     }
 
     @Test
+    void 토큰이_끝날_때_같은_세션의_API_를_동시에_불러도_갱신은_한_번이고_모두_통과한다() throws Exception {
+        ACCESS_TTL.set(30L);
+        login("/", "localhost:5173");
+        ACCESS_TTL.set(600L);
+        REFRESH_DELAY_MS.set(300L);
+        String sessionId = cookie("GW_SESSION").getValue();
+
+        // 화면이 한 번에 부르는 API 여럿. refresh token 이 갱신마다 바뀌므로(ADR 0031) 묶지 않으면 늦은 쪽이 옛 토큰으로 거절된다
+        List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> calls = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            calls.add(browser.sendAsync(request("/api/orders/r" + i, "localhost:5173").GET().build(),
+                    HttpResponse.BodyHandlers.ofString()));
+        }
+        for (var call : calls) {
+            HttpResponse<String> response = call.get();
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        }
+        assertThat(TOKEN_REQUESTS.stream().filter(r -> r.contains("grant_type=refresh_token")).count()).isEqualTo(1);
+        // 갱신해도 세션 id 는 그대로다(다른 요청이 옛 id 로 새 토큰을 찾는다)
+        assertThat(cookie("GW_SESSION").getValue()).isEqualTo(sessionId);
+        assertThat(STALE_REFRESH_USED).hasValue(0);
+        // 세션에는 새 refresh token 이 남아 다음 갱신도 된다
+        ACCESS_TTL.set(30L);
+        assertThat(get("/api/orders/after", "localhost:5173").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void 토큰이_곧_끝나는_수명이어도_동시_요청은_한_번_갱신한_토큰을_같이_쓴다() throws Exception {
+        // 새 토큰도 수명이 허용 오차(60초)보다 짧아 늘 "곧 끝남": 기다린 요청은 만료가 아니라 토큰이 바뀐 것으로 판단해야 한다
+        ACCESS_TTL.set(30L);
+        login("/", "localhost:5173");
+        REFRESH_DELAY_MS.set(300L);
+
+        List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> calls = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            calls.add(browser.sendAsync(request("/api/orders/s" + i, "localhost:5173").GET().build(),
+                    HttpResponse.BodyHandlers.ofString()));
+        }
+        for (var call : calls) {
+            HttpResponse<String> response = call.get();
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        }
+        assertThat(STALE_REFRESH_USED).hasValue(0);
+    }
+
+    @Test
     void 로그아웃은_세션을_지우고_SAS_OIDC_로그아웃으로_보낸다() throws Exception {
         login("/", "localhost:5173");
         get("/api/orders/abc", "localhost:5173");
@@ -359,7 +412,9 @@ class GatewayBffTest {
         try {
             Instant now = Instant.now();
             JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder().issuer(ISSUER_HOLDER.get())
-                    .audience(audience).issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(ttlSeconds)));
+                    .audience(audience).issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(ttlSeconds)))
+                    // SAS 처럼 토큰마다 jti 가 달라 같은 초에 만든 토큰도 값이 다르다
+                    .jwtID(UUID.randomUUID().toString());
             claims.forEach(builder::claim);
             if (nonce != null) {
                 builder.claim("nonce", nonce);
@@ -390,13 +445,36 @@ class GatewayBffTest {
                         respond(exchange, 400, "{\"error\":\"invalid_grant\"}");
                         return;
                     }
+                    // SAS 처럼 refresh token 을 갱신마다 바꾸고(ADR 0031), 이미 바뀐 토큰은 거절한다
+                    String nextRefresh;
+                    synchronized (CURRENT_REFRESH) {
+                        if (refresh) {
+                            String presented = URLDecoder.decode(form.replaceAll(".*refresh_token=([^&]*).*", "$1"),
+                                    StandardCharsets.UTF_8);
+                            if (!presented.equals(CURRENT_REFRESH.get())) {
+                                STALE_REFRESH_USED.incrementAndGet();
+                                respond(exchange, 400, "{\"error\":\"invalid_grant\"}");
+                                return;
+                            }
+                        }
+                        nextRefresh = "r-" + REFRESH_SEQ.incrementAndGet();
+                        CURRENT_REFRESH.set(nextRefresh);
+                    }
+                    if (refresh) {
+                        // 갱신이 조금 걸려야 같은 세션의 다른 요청이 그동안 겹친다
+                        try {
+                            Thread.sleep(REFRESH_DELAY_MS.get());
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
                     String access = jwt(Map.of("sub", USER_ID, "roles", ROLES.get()), ACCESS_TTL.get(), AUDIENCE.get(), null);
                     String id = jwt(Map.of("sub", USER_ID, "roles", ROLES.get(), "auth_time", Instant.now().getEpochSecond()),
                             600, AUDIENCE.get(), refresh ? null : NONCE.get());
                     respond(exchange, """
                             {"access_token":"%s","token_type":"Bearer","expires_in":%d,"scope":"openid",
                              "refresh_token":"%s","id_token":"%s"}
-                            """.formatted(access, ACCESS_TTL.get(), refresh ? "r-2" : "r-1", id));
+                            """.formatted(access, ACCESS_TTL.get(), nextRefresh, id));
                 } else {
                     if (path.startsWith("/orders/slow")) {
                         // 느린 서비스: 브라우저가 기다리다 끊는다(화면 이동)

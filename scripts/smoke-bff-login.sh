@@ -56,4 +56,21 @@ echo "== 세션으로 API (Gateway 가 토큰을 붙여 서비스로)"
 code=$(c -o /dev/null -w '%{http_code}' "$BASE_URL/api/points/me")
 [ "$code" = 200 ] || fail "/api/points/me → $code (기대 200)"
 
+echo "== 같은 세션으로 API 여러 개를 동시에 (ADR 0031)"
+# refresh token 은 갱신마다 바뀐다. 토큰이 끝나 있으면 Gateway 가 세션마다 갱신을 하나로 묶어야 늦은 요청이 옛 토큰으로
+# 거절되지(세션이 끝나지) 않는다. CI compose 는 access token 수명을 45초로 둬(Gateway 는 만료 60초 전부터 갱신) 매 요청이 갱신한다.
+# 두 번 돌려 회전된 새 refresh token 으로도 갱신되는지 본다. 쿠키 파일은 읽기만(-b) 한다(세션 id 는 그대로)
+for round in 1 2; do
+  for i in $(seq 1 8); do
+    curl -s -b "$jar" -o /dev/null -w '%{http_code}' "$BASE_URL/api/points/me" > "$work/par-$i" &
+  done
+  wait
+  for i in $(seq 1 8); do
+    [ "$(cat "$work/par-$i")" = 200 ] || fail "동시 요청 $round-$i → $(cat "$work/par-$i") (기대 200)"
+  done
+  code=$(c -o /dev/null -w '%{http_code}' "$BASE_URL/api/me")
+  [ "$code" = 200 ] || fail "동시 요청 뒤 /api/me → $code (기대 200, 세션이 끝났다)"
+  echo "   $round 회: 8개 모두 200"
+done
+
 echo "OK: BFF 로그인"

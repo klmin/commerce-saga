@@ -133,10 +133,10 @@ class RegisteredClientSync implements ApplicationRunner {
                 .tokenSettings(TokenSettings.builder()
                         .accessTokenTimeToLive(properties.accessTokenTtl())
                         .refreshTokenTimeToLive(properties.refreshTokenTtl())
-                        // 회전하지 않는다. refresh token 은 브라우저에 나가지 않고 Gateway 세션에만 있어 회전으로 탐지할 것이 없고,
-                        // 회전하면 같은 세션의 동시 요청이 옛 토큰으로 갱신하다 거절돼 세션이 끝난다(Gateway 여러 대여도 같다).
-                        // 수명은 로그인 때부터 refreshTokenTtl 로 고정된다(절대 상한)
-                        .reuseRefreshTokens(true)
+                        // 갱신마다 새 refresh token 으로 바꾼다(ADR 0031). 옛 토큰이 다시 오면 그 인가 기록을 끊는다
+                        // (RefreshTokenReuseDetectingAuthorizationService). 같은 세션의 동시 갱신은 Gateway 가 세션마다
+                        // 하나로 묶는다. 수명은 회전해도 로그인 때부터 refreshTokenTtl 이 절대 상한이다
+                        .reuseRefreshTokens(false)
                         .idTokenSignatureAlgorithm(SignatureAlgorithm.RS256)
                         .build())
                 .build();
