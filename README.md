@@ -34,7 +34,7 @@
 | 후속 17 | 관측성 도구 교체·대시보드: trace·로그를 OpenTelemetry Java agent 로(SQL·Redis·HTTP 클라이언트 span, 메트릭은 Micrometer 그대로), 서비스 상세·Kafka·Saga 흐름·주문 따라가기 Grafana 대시보드 | `v0.18-otel-agent` |
 | 후속 18 | 주문 전 쿠폰 확인(쓸 수 없는 쿠폰이면 바로 409, 확인 실패면 Saga 쿠폰 단계로) | |
 | 후속 19 | refresh token 회전·재사용 감지, Gateway 가 같은 세션의 갱신을 Redis 잠금으로 하나로 | `v0.19-refresh-rotation` |
-| 후속 20 | 로그인 잠금을 아이디 + 클라이언트 IP 로(남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱) | |
+| 후속 20 | 로그인 잠금을 아이디 + 클라이언트 IP 로(남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱) | `v0.20-login-lock` |
 
 ## 화면
 
