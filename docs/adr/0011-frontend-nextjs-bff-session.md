@@ -52,7 +52,7 @@ Next 16 에서 Middleware 는 Proxy(`src/proxy.ts`, Node.js 런타임)로 이름
 
 - Gateway 의 `/auth/**` rate limit 은 클라이언트 IP 별이다(ADR 0008). BFF 를 거치면 모든 사용자의 로그인·가입·refresh 가 Next 서버 주소 하나로 들어와 **한 버킷을 나눠 쓴다**: 동시 로그인이 429 로 거절되고, 한 사람이 다른 사람의 로그인을 막을 수 있다(PR #35 Codex 리뷰)
 - Next 는 auth 호출에 브라우저 IP 를 `X-Forwarded-For` 로 넘긴다. 들어온 요청 `X-Forwarded-For` 의 **맨 오른쪽 값**(Next 앞 프록시가 본 주소, 프록시가 없으면 Next 가 소켓 주소로 채운 값)이다
-- Gateway 는 연결 주소가 `gateway.trusted-proxies`(`GATEWAY_TRUSTED_PROXIES`, 주소·CIDR, 기본 루프백)일 때만 그 헤더의 맨 오른쪽 값을 쓰고, 아니면 지금처럼 연결 주소다. 브라우저가 Gateway 에 직접 `X-Forwarded-For` 를 보내도 무시된다
+- Gateway 는 연결 주소가 `gateway.trusted-proxies`(`GATEWAY_TRUSTED_PROXIES`, 주소·CIDR, 기본 루프백)일 때만 그 헤더의 맨 오른쪽 값을 쓰고(이후 앞단이 여러 겹이어도 맞게 오른쪽부터 믿는 프록시를 건너뛰는 규칙으로 바뀜, ADR 0032), 아니면 지금처럼 연결 주소다. 브라우저가 Gateway 에 직접 `X-Forwarded-For` 를 보내도 무시된다
 - 배포에서는 `GATEWAY_TRUSTED_PROXIES` 를 Next 대역으로, Next 앞에는 `X-Forwarded-For` 를 붙이는 프록시(Ingress)를 둔다. Next 를 프록시 없이 바로 열면 브라우저가 보낸 `X-Forwarded-For` 가 그대로 쓰여 IP 제한을 피할 수 있다(로그인 대입은 auth-service 가 아이디별로도 막는다)
 
 ## 검증
