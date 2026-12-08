@@ -29,46 +29,100 @@ export function AuthForm({
 }) {
   const csrf = useCsrf();
   return (
-    // 사용자·관리자 화면과 같은 로고·색 (후속 9-6). 배경을 살짝 깔아 카드가 떠 보이게
-    <div className="flex min-h-svh flex-1 flex-col bg-muted/30">
-      <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-4 py-8">
-        <div className="flex justify-center">
-          <Brand />
-        </div>
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>
-              <h1 className="text-xl">{title}</h1>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            {csrf.status === "error" && (
-              <div role="alert" className="flex flex-col items-start gap-2 text-sm">
-                <p className="text-destructive">로그인 서버에 연결하지 못했습니다.</p>
-                <button type="button" className="underline underline-offset-4" onClick={csrf.retry}>
-                  다시 시도
-                </button>
-              </div>
-            )}
-            <form method="post" action={action} className="flex flex-col gap-4">
-              {csrf.status === "ready" && (
-                <input type="hidden" name={csrf.csrf.parameterName} value={csrf.csrf.token} />
+    // 사용자(남색)·관리자(주황) 화면과 구분되는 보라 계정 화면. 넓은 화면은 왼쪽에 안내 패널, 좁으면 폼만
+    <div className="flex min-h-svh flex-1">
+      <AuthAside />
+      <div className="flex flex-1 flex-col bg-muted/30">
+        <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-4 py-8">
+          <div className="flex justify-center lg:hidden">
+            <Brand label="계정" labelClassName="bg-primary/10 text-primary" />
+          </div>
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle>
+                <h1 className="text-xl">{title}</h1>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
               )}
-              {children}
-              <Button type="submit" disabled={csrf.status !== "ready"}>
-                {submitLabel}
-              </Button>
-            </form>
-            <div className="text-sm text-muted-foreground">{footer}</div>
-          </CardContent>
-        </Card>
-      </main>
+              {csrf.status === "error" && (
+                <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+                  <p className="text-destructive">로그인 서버에 연결하지 못했습니다.</p>
+                  <button
+                    type="button"
+                    className="underline underline-offset-4"
+                    onClick={csrf.retry}
+                  >
+                    다시 시도
+                  </button>
+                </div>
+              )}
+              <form method="post" action={action} className="flex flex-col gap-4">
+                {csrf.status === "ready" && (
+                  <input type="hidden" name={csrf.csrf.parameterName} value={csrf.csrf.token} />
+                )}
+                {children}
+                <Button type="submit" disabled={csrf.status !== "ready"}>
+                  {submitLabel}
+                </Button>
+              </form>
+              <div className="text-sm text-muted-foreground">{footer}</div>
+            </CardContent>
+          </Card>
+        </main>
+      </div>
     </div>
+  );
+}
+
+const ASIDE_POINTS = [
+  "한 번 로그인하면 쇼핑 화면과 관리자 화면이 함께 열립니다",
+  "어느 기기에서 로그인했는지 보고, 기기별로 로그아웃할 수 있습니다",
+  "비밀번호를 여러 번 틀리면 잠시 잠깁니다",
+] as const;
+
+/** 넓은 화면의 왼쪽 안내 패널 (장식). 좁은 화면에서는 숨기고 폼 위 로고만 */
+function AuthAside() {
+  return (
+    <aside className="relative hidden w-[44%] max-w-xl flex-col justify-between overflow-hidden bg-gradient-to-br from-violet-700 via-violet-600 to-indigo-700 p-10 text-white lg:flex">
+      <span className="flex items-center gap-2 text-lg font-bold tracking-tight">
+        <span
+          aria-hidden="true"
+          className="flex size-7 items-center justify-center rounded-md bg-white text-sm text-violet-700"
+        >
+          cs
+        </span>
+        commerce-saga
+        <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs font-medium">계정</span>
+      </span>
+      <div className="flex flex-col gap-6">
+        <p className="text-3xl leading-tight font-semibold">
+          하나의 계정으로
+          <br />
+          쇼핑과 관리를.
+        </p>
+        <ul className="flex flex-col gap-3 text-sm text-violet-100">
+          {ASIDE_POINTS.map((point) => (
+            <li key={point} className="flex gap-2">
+              <span aria-hidden="true">✓</span>
+              {point}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="text-xs text-violet-200">
+        commerce-saga 인증 서버 (Spring Authorization Server)
+      </p>
+      {/* 장식용 원 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-24 -bottom-24 size-80 rounded-full bg-white/10"
+      />
+    </aside>
   );
 }
 

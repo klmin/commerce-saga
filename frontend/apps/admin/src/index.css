@@ -1,2 +1,12 @@
 @import "tailwindcss";
 @import "@commerce/ui/styles.css";
+
+/*
+ * 관리자 화면은 사용자 화면과 한눈에 구분되게 주황을 주색으로 쓴다(헤더는 어둡게, app.tsx).
+ * 공용 테마(라이트·다크 둘 다) 뒤에 오므로 두 모드 모두 이 값이 이긴다
+ */
+:root {
+  --primary: oklch(0.75 0.16 62);
+  --primary-foreground: oklch(0.22 0.04 55);
+  --ring: oklch(0.72 0.15 62);
+}
