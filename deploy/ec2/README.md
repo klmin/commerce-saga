@@ -89,7 +89,7 @@ sequenceDiagram
   dep->>ssm: send-command (AWS-RunShellScript)
   ssm->>ec2: git checkout --detach <release 커밋><br/>bash deploy/ec2/deploy.sh (flock 으로 하나씩)
   ec2->>ec2: Parameter Store 사이트 설정 + 태그 → env 파일
-  ec2->>ghcr: docker compose pull
+  ec2->>ghcr: docker compose pull (앱 이미지만)
   ec2->>ec2: 바뀐 앱 서비스만 하나씩 롤링 (아래 그림)
   ec2->>ec2: compose up --wait (처음 배포·인프라 설정 변경), caddy reload
   ssm-->>dep: 명령 결과·출력 (실행 취소하면 cancel-command)
@@ -116,7 +116,7 @@ flowchart LR
 | `terraform/user-data.sh.tftpl` | 첫 부팅: Docker·Compose, `vm.max_map_count`, swap, 저장소 clone 까지만 |
 | `terraform/iam.tf` | EC2 역할(SSM 연결·사이트 설정 읽기), GitHub OIDC 공급자, 배포 역할(이 인스턴스에만 Run Command) |
 | `docker-compose.ec2.yml` | 로컬 전체 실행(`infra/docker-compose.app.yml`) 위에 얹는 차이: GHCR 이미지·태그, 포트 닫기, 경로 방식, 메모리 한도 |
-| `deploy.sh` | 서버에서 도는 배포: 설정·태그 읽기 → pull → 바뀐 앱 서비스만 롤링 → 나머지 `compose up` |
+| `deploy.sh` | 서버에서 도는 배포: 설정·태그 읽기 → 앱 이미지 pull(인프라는 버전 고정) → 바뀐 앱 서비스만 롤링 → 나머지 `compose up` |
 | `.github/workflows/deploy-ec2.yml` | release 가 끝나면(또는 수동) 같은 release 커밋을 SSM 으로 배포 |
 
 ## 비용 (서울 리전, 켜 둔 채 한 달, 대략)
