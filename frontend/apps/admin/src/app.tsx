@@ -17,17 +17,18 @@ export const queryClient = createQueryClient();
 function SiteHeader() {
   const me = useMe();
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+    // 사용자 화면(흰 헤더)과 한눈에 구분되게 어두운 헤더 + 주황 띠 (관리자 화면은 늘 이 색)
+    <header className="sticky top-0 z-40 border-t-4 border-t-primary bg-zinc-900 text-zinc-50">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
         <Link to="/" aria-label="commerce-saga 관리자 홈">
-          <Brand label="관리자" />
+          <Brand label="관리자" labelClassName="bg-primary text-primary-foreground" />
         </Link>
         {me.data && (
           <nav className="flex flex-wrap items-center justify-end gap-x-1 gap-y-2">
             <Button variant="ghost" size="sm" asChild>
               <NavLink
                 to="/products"
-                className="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
+                className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
               >
                 상품 관리
               </NavLink>
@@ -35,15 +36,12 @@ function SiteHeader() {
             <Button variant="ghost" size="sm" asChild>
               <NavLink
                 to="/coupons"
-                className="aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
+                className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
               >
                 쿠폰 관리
               </NavLink>
             </Button>
-            <span
-              className="hidden px-2 text-sm text-muted-foreground sm:inline"
-              title={me.data.userId}
-            >
+            <span className="hidden px-2 text-sm text-zinc-400 sm:inline" title={me.data.userId}>
               관리자 #{shortId(me.data.userId)}
             </span>
             <LogoutForm />
