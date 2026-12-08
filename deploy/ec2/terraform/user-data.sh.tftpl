@@ -1,6 +1,6 @@
 #!/bin/bash
 # 처음 부팅 때 한 번 (cloud-init, root). 로그: /var/log/cloud-init-output.log
-# Docker·Compose 설치, 커널 설정, 저장소 clone 까지만. 컨테이너는 배포 워크플로(deploy.sh)가 띄운다
+# Docker·Compose·Buildx 설치, 커널 설정, 저장소 clone 까지만. 컨테이너는 배포 워크플로(deploy.sh)가 띄운다
 set -euxo pipefail
 
 dnf install -y docker git util-linux-core   # util-linux-core: flock (배포 잠금)
@@ -18,6 +18,14 @@ curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
   "https://github.com/docker/compose/releases/download/${compose_version}/docker-compose-linux-$(uname -m)"
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 docker compose version
+
+# Buildx 플러그인. deploy.sh 가 서버에서 connect 이미지를 빌드하는데(compose build), Compose v5 는 buildx 0.17+ 를 요구한다.
+# Amazon Linux 의 docker 패키지에 든 것은 그보다 낮다(0.12). /usr/local/lib 쪽이 /usr/libexec 쪽보다 먼저 잡힌다
+case "$(uname -m)" in aarch64) buildx_arch=arm64 ;; x86_64) buildx_arch=amd64 ;; *) echo "모르는 아키텍처: $(uname -m)" >&2; exit 1 ;; esac
+curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-buildx \
+  "https://github.com/docker/buildx/releases/download/${buildx_version}/buildx-${buildx_version}.linux-$${buildx_arch}"
+chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
+docker buildx version
 
 # Elasticsearch 요구값
 echo 'vm.max_map_count=262144' > /etc/sysctl.d/99-elasticsearch.conf

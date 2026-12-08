@@ -63,6 +63,7 @@ resource "aws_instance" "app" {
     site_env_param  = aws_ssm_parameter.site_env.name
     github_repo     = var.github_repo
     compose_version = var.compose_version
+    buildx_version  = var.buildx_version
   })
 
   tags = { Name = var.name }
