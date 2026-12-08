@@ -33,7 +33,8 @@
 | 후속 16 | 쿠폰: 새 참여 서비스 coupon-service(정액 쿠폰, 선착순 받기), 주문 Saga 에 쿠폰 사용 단계(재고 다음·포인트 앞)와 복원 보상, 할인을 줄 금액 비율로 나눠 부분 취소에 반영 | `v0.17-coupon` |
 | 후속 17 | 관측성 도구 교체·대시보드: trace·로그를 OpenTelemetry Java agent 로(SQL·Redis·HTTP 클라이언트 span, 메트릭은 Micrometer 그대로), 서비스 상세·Kafka·Saga 흐름·주문 따라가기 Grafana 대시보드 | `v0.18-otel-agent` |
 | 후속 18 | 주문 전 쿠폰 확인(쓸 수 없는 쿠폰이면 바로 409, 확인 실패면 Saga 쿠폰 단계로) | |
-| 후속 19 | refresh token 회전·재사용 감지, Gateway 가 같은 세션의 갱신을 Redis 잠금으로 하나로 | |
+| 후속 19 | refresh token 회전·재사용 감지, Gateway 가 같은 세션의 갱신을 Redis 잠금으로 하나로 | `v0.19-refresh-rotation` |
+| 후속 20 | 로그인 잠금을 아이디 + 클라이언트 IP 로(남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱) | |
 
 ## 화면
 
@@ -202,6 +203,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 23 | [재입고 알림: 품절 상품에 신청 → 관리자 입고 → inventory.events → notification 이 신청자에게 한 번 알림, 살 수 있으면 신청 409, 옛 이벤트 무시, 다시 품절되면 새 신청](docs/scenarios/23-restock-notification.md) | CI `e2e`·`k8s`, `browser-e2e` |
 | 24 | [쿠폰 사용 단계: 재고 → 쿠폰 → 포인트 → 결제, 할인액 불일치·결제 실패 보상에서 쿠폰 복원, 같은 쿠폰 동시 주문은 하나만, 선착순 N 장, 부분 취소는 할인 몫만큼 덜 환불하고 나머지 취소에서 쿠폰 복원](docs/scenarios/24-coupon.md) | CI `e2e`·`k8s`, 단위·통합 테스트 |
 | 25 | [refresh token 회전·재사용 감지(옛 토큰이면 그 로그인을 끊음)·절대 수명, 같은 세션의 동시 API 는 갱신 한 번](docs/scenarios/25-refresh-rotation.md) | CI `compose`, 단위·통합 테스트 |
+| 26 | [로그인 잠금을 아이디 + 클라이언트 IP 로: 남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱](docs/scenarios/26-login-lock-per-client.md) | 단위·통합 테스트 |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 
@@ -238,6 +240,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0029 trace·로그는 OpenTelemetry Java agent 가 만든다 (메트릭은 Micrometer → Prometheus 그대로)](docs/adr/0029-opentelemetry-java-agent.md)
 - [0030 주문 전 쿠폰 확인: order 가 사용자 토큰으로 coupon 에 묻고, 쓸 수 없으면 409 (확인 실패면 Saga 로)](docs/adr/0030-order-coupon-precheck.md)
 - [0031 refresh token 회전: SAS 가 갱신마다 바꾸고 옛 토큰이 오면 그 로그인을 끊는다, Gateway 는 세션마다 갱신을 하나로 묶는다](docs/adr/0031-refresh-token-rotation.md)
+- [0032 로그인 잠금을 아이디 + 클라이언트 IP 단위로: 남이 내 계정을 잠그지 못하게](docs/adr/0032-login-lock-per-client.md)
 
 ## 구성
 

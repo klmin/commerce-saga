@@ -168,6 +168,17 @@ class OAuthFlowIntegrationTest {
     }
 
     @Test
+    void 다른_IP_에서_틀려_잠겨도_내_IP_의_로그인은_막히지_않는다() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            Browser attacker = new Browser("198.51.100.7");
+            assertThat(location(attacker.submitLogin(loginId, "wrong-pass"))).isEqualTo("/signin?error");
+        }
+        assertThat(location(new Browser("198.51.100.7").submitLogin(loginId, "password1"))).isEqualTo("/signin?error=locked");
+        // 앞단(믿는 프록시 127.0.0.1)이 붙인 X-Forwarded-For 맨 오른쪽이 클라이언트다. 맨 왼쪽은 위조할 수 있어 보지 않는다
+        assertThat(location(new Browser("198.51.100.7, 203.0.113.1").submitLogin(loginId, "password1"))).doesNotContain("error");
+    }
+
+    @Test
     void CSRF_토큰_없는_로그인_POST_는_403() throws Exception {
         mvc.perform(post("/login").param("username", loginId).param("password", "password1"))
                 .andExpect(status().isForbidden());
@@ -430,10 +441,23 @@ class OAuthFlowIntegrationTest {
     class Browser {
 
         private Cookie session;
+        /** 앞단(연결 주소 127.0.0.1 = 믿는 프록시)이 붙인 X-Forwarded-For. null 이면 앞단 없이 바로 온 요청 */
+        private final String forwardedFor;
+
+        Browser() {
+            this(null);
+        }
+
+        Browser(String forwardedFor) {
+            this.forwardedFor = forwardedFor;
+        }
 
         MvcResult perform(MockHttpServletRequestBuilder request) throws Exception {
             if (session != null) {
                 request.cookie(session);
+            }
+            if (forwardedFor != null) {
+                request.header("X-Forwarded-For", forwardedFor);
             }
             MvcResult result = mvc.perform(request).andReturn();
             // Spring Session 은 쿠키를 Set-Cookie 헤더로 직접 쓴다 (response.addCookie 가 아님)

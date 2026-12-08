@@ -89,10 +89,15 @@ auth:
     scripts-client:
       enabled: ${AUTH_SCRIPTS_CLIENT_ENABLED:true}
       redirect-uri: http://127.0.0.1/scripts/callback
-  # SAS 로그인 폼의 실패 제한 (아이디별, ADR 0008 의 규칙)
+  # SAS 로그인 폼의 실패 제한 (ADR 0032). 아이디 + 클라이언트 IP 로 login-max-failures 번이면 그 IP 에서만 그 아이디를 잠그고,
+  # 모든 IP 를 합쳐 account-max-failures 번이면 아이디 전체를 잠근다(남이 잠글 수 있는 문턱이라 높게). 창·잠금은 login-lock
   policy:
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock: ${AUTH_LOGIN_LOCK:15m}
+    account-max-failures: ${AUTH_LOGIN_ACCOUNT_MAX_FAILURES:30}
+  # X-Forwarded-For 를 믿을 앞단(연결 주소) 대역. 오른쪽부터 이 대역을 건너뛴 첫 주소가 클라이언트 IP 다(ClientIpResolver).
+  # 로컬 개발은 Vite 프록시(같은 PC). compose 는 Caddy 대역, k8s 는 Envoy(edge) Pod 대역을 넣는다
+  trusted-proxies: ${AUTH_TRUSTED_PROXIES:127.0.0.1,::1}
   jwt:
     # 서명 키(PKCS#8 PEM)를 고르는 순서 (ADR 0008)
     # 1. 주입받은 키: private-key-location + key-id (k8s 는 Secret 을 파일로 마운트)

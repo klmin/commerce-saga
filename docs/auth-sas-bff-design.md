@@ -73,7 +73,7 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
    - 경로 방식이면 ②~⑤ 의 `auth.example.com/…` 이 `example.com/auth/…` 로 바뀔 뿐 순서는 같다(7-4)
 2. SAS 의 로그인 화면은 `/signin`(인증 화면), 로그인 처리는 `POST /login`(auth-service)으로 **경로를 나눈다**: `formLogin().loginPage("/signin").loginProcessingUrl("/login").failureUrl("/signin?error")`. 같은 `/login` 을 메서드로 나누는 라우팅은 하지 않는다
 3. 인증 화면은 정적 파일이라 CSRF 토큰을 만들 수 없다 → 화면을 열 때 `GET csrf`(auth-service)로 토큰을 **응답 본문**(`{parameterName, token}`)으로 받고, 로그인은 **`<form method="post" action="login">` + 숨은 필드 `_csrf`** 로 보낸다(주소는 `<base>` 기준 상대 경로, 7-4). auth-service 는 CSRF 토큰을 쿠키가 아니라 **세션 ①(`HttpSessionCsrfTokenRepository`)** 에 둔다. SCG 의 `XSRF-TOKEN` 쿠키와 이름·경로가 겹치지 않게 하려는 것이다(로컬 개발은 포트만 다른 `localhost`, 경로 방식은 같은 호스트라 쿠키가 섞인다). `fetch` 로 보내면 302 를 브라우저가 화면 이동으로 따라가지 않아 ⑤ 로 이어지지 않는다
-4. 실패하면 `/signin?error` 로 돌아오고 화면이 오류 문구를 보인다. 로그인 실패 제한(아이디별 15분 5회)은 ④ 단계에서
+4. 실패하면 `/signin?error` 로 돌아오고 화면이 오류 문구를 보인다. 로그인 실패 제한(아이디 + 클라이언트 IP 15분 5회, 아이디 전체 30회, ADR 0032)은 ④ 단계에서
 
 **SSO (관리자 화면으로 이동)**: 호스트 방식이면 ② 에서 세션 ① 이 이미 있으므로 **로그인 화면 없이** 바로 인가 코드가 온다. 관리자 화면은 클라이언트 `gateway-admin`, 세션 ② 도 `admin.example.com` 쿠키로 따로다. 경로 방식이면 세션 ② 를 사용자 화면과 같이 쓰므로 다시 로그인할 일 자체가 없다(클라이언트도 `gateway-web` 하나, 7-4).
 
@@ -319,7 +319,7 @@ k8s 는 Envoy `HTTPRoute` 에서 같은 규칙: 경로 매칭 + `URLRewrite`(`Re
 ## 8. 보안 체크
 
 - SCG 가 쿠키 세션이 되므로 **CSRF**: `CookieServerCsrfTokenRepository`(`XSRF-TOKEN` 쿠키 → SPA 가 `X-XSRF-TOKEN` 헤더). GET 은 상태를 바꾸지 않는다
-- 인증 화면 → SAS 로그인·가입은 `GET csrf` 로 받은 토큰을 넣은 폼 POST(4절). auth-service 의 CSRF 토큰은 세션 ① 에 두고 쿠키로 내보내지 않는다(SCG `XSRF-TOKEN` 과 겹침 방지). 로그인 실패 제한(아이디별 15분 5회)은 지금 로직을 SAS 인증 단계로 옮긴다
+- 인증 화면 → SAS 로그인·가입은 `GET csrf` 로 받은 토큰을 넣은 폼 POST(4절). auth-service 의 CSRF 토큰은 세션 ① 에 두고 쿠키로 내보내지 않는다(SCG `XSRF-TOKEN` 과 겹침 방지). 로그인 실패 제한(아이디 + 클라이언트 IP 15분 5회, 아이디 전체 30회, ADR 0032)은 지금 로직을 SAS 인증 단계로 옮긴다
 - redirect URI·로그아웃 후 주소는 등록된 정확한 값만(와일드카드 없음). `state`·PKCE 사용. `return_to` 는 같은 출처 경로만(7-3)
 - 앞단 프록시는 들어온 `X-Forwarded-Prefix` 를 지우고 `X-Forwarded-Host`·`-Proto`·`-For` 를 덮어쓴다. SCG·auth-service 는 앞단을 거쳐서만 닿는다(7-3)
 - 세션 쿠키: `HttpOnly`, 이름 분리(`GW_SESSION`·`AUTH_SESSION`), 운영은 `Secure`(로컬·compose 는 http 라 끔, 7-3), 호스트별 분리
