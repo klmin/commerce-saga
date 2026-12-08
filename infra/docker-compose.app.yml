@@ -43,7 +43,7 @@ services:
   # auth-service·Gateway 가 같은 볼륨을 개발용 시크릿 디렉터리로 읽는다. 볼륨을 지우면 새 값(두 앱을 다시 띄우면 맞는다).
   # 서명 키 볼륨(auth-jwt)도 앱 사용자(uid 10001)가 쓰게 준비한다: auth-service 가 처음 띄울 때 키를 만들어 두고 재시작해도 쓴다
   oauth-secrets-init:
-    image: alpine:3.24
+    image: alpine:3.24.4
     volumes:
       - oauth-secrets:/secrets
       - auth-jwt:/keys
@@ -269,7 +269,7 @@ services:
 
   # 앞단 프록시: 설계 문서 7-1 표대로 화면·Gateway·SAS 로 나눈다. CADDY_MODE 로 Caddyfile 을 고른다 (caddy/Caddyfile.host·path)
   caddy:
-    image: caddy:2.11-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     depends_on:
       gateway: { condition: service_healthy }
