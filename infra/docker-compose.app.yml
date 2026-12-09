@@ -73,6 +73,8 @@ services:
       REDIS_PORT: 6379
       # Gateway 클라이언트 인증 공개키 (private_key_jwt, ADR 0033)
       GATEWAY_CLIENT_JWKS_URL: http://gateway:8000/bff/jwks
+      # 기기 로그아웃을 알릴 Gateway 내부 주소 (OIDC Back-Channel Logout, ADR 0034)
+      GATEWAY_INTERNAL_URL: http://gateway:8000
       # 고정 클라이언트의 redirect URI·로그아웃 뒤 주소 (시작할 때 DB 에 upsert)
       WEB_HOME: ${PUBLIC_WEB_URL:-http://localhost}/
       WEB_REDIRECT_URI: ${PUBLIC_WEB_URL:-http://localhost}/login/oauth2/code/gateway-web

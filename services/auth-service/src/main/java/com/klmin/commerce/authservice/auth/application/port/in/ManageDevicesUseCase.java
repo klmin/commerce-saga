@@ -1,6 +1,7 @@
 package com.klmin.commerce.authservice.auth.application.port.in;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -24,6 +25,12 @@ public interface ManageDevicesUseCase {
 
     /** 이 기기가 OIDC 로그아웃했다(SSO 세션은 SAS 가 끝낸다): 이 기기의 인가 기록을 지우고 기기를 잊는다 */
     void loggedOut(UUID userId, String deviceId);
+
+    /**
+     * 이 기기의 OIDC {@code sid}(SSO 세션 id 해시, ADR 0034). ID token 에 넣어 Gateway 가 로그인 세션을 기억하고,
+     * 로그아웃 때 같은 값으로 알린다 @return 기기 기록이 없으면 비어 있음
+     */
+    Optional<String> sid(UUID userId, String deviceId);
 
     /** 이 사용자의 새 인가 기록(SSO 로 다른 화면 로그인 등 = 새 refresh token)이 기기에 묶였다: 기기 기록의 보존 기간을 늘린다 */
     void authorized(UUID userId);

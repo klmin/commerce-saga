@@ -41,7 +41,7 @@ auth-service 는 화면 없이 API 만 둔다 (`auth_db` + Redis). 다른 서비
 
 - 클레임: `iss`(`commerce-saga-auth`), `sub`(userId), `roles`(`["USER"]`, `["ADMIN","USER"]`), `iat`, `exp`. 헤더에 `kid`
 - 서명은 RS256(비대칭). 개인키는 auth-service 만 갖고, Gateway·서비스는 JWKS 의 공개키로 검증한다. 공유 비밀(HS256)이면 검증하는 모든 곳이 발급도 할 수 있게 된다
-- **요청마다 auth-service 를 부르지 않는다.** 서명과 만료만 보면 된다. 대가로 이미 나간 access token 은 끊을 수 없어 수명을 짧게(15분) 둔다. 즉시 차단이 필요해지면 사용자별 토큰 버전을 Gateway 에서 확인하는 방식을 검토한다
+- **요청마다 auth-service 를 부르지 않는다.** 서명과 만료만 보면 된다. 대가로 이미 나간 access token 은 끊을 수 없어 수명을 짧게(15분) 둔다. 즉시 차단이 필요해지면 사용자별 토큰 버전을 Gateway 에서 확인하는 방식을 검토한다. → BFF 로 바꾼 뒤(ADR 0017) 토큰이 Gateway 세션 안에만 있어, 로그아웃한 기기의 Gateway 세션을 OIDC Back-Channel Logout 으로 지우는 방식으로 했다([ADR 0034](0034-backchannel-logout.md))
 - 사용자 id 는 `bigint` 그대로 `sub` 에 넣는다. 서비스 테이블·메시지의 `userId: long` 과 맞추기 위해서다. 외부에 노출할 일이 생기면 `public_id uuid` 컬럼을 더한다
 - 권한은 **역할(roles)만** 쓴다 (`users` ↔ `user_roles`). OAuth `scope` 는 외부 앱에 권한 일부를 위임할 때의 개념이라 앱 하나에는 의미가 없다. Gateway 는 경로별 역할(`/api/admin/**` = ADMIN), 서비스는 `@PreAuthorize` + 소유권 검사 (A-2)
 - 키 교체: 새 키로 서명하고, 이전 키는 `auth.jwt.retired-keys` 로 JWKS 에 남겨 그 키로 서명된 토큰이 끝날 때(최대 15분)까지 검증되게 한다

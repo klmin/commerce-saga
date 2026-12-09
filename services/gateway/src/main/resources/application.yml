@@ -153,6 +153,11 @@ gateway:
       lock-ttl: ${GATEWAY_REFRESH_LOCK_TTL:10s}
       wait-timeout: ${GATEWAY_REFRESH_WAIT_TIMEOUT:10s}
       poll-interval: ${GATEWAY_REFRESH_POLL_INTERVAL:100ms}
+    # OIDC Back-Channel Logout (ADR 0034): auth-service 가 기기를 로그아웃하면 POST /logout/connect/back-channel/<클라이언트> 로
+    # logout token 을 보낸다. 어느 Gateway 세션이 어느 SSO 세션(sid)으로 로그인했는지를 Redis(gateway:bff:oidc:*)에 이만큼 둔다
+    # (로그인 최대 수명 = refresh token 14일)
+    backchannel:
+      registry-ttl: ${GATEWAY_BACKCHANNEL_REGISTRY_TTL:14d}
     web:
       redirect-uri: ${WEB_REDIRECT_URI:http://localhost:5173/login/oauth2/code/gateway-web}
     admin:

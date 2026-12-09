@@ -40,13 +40,18 @@ record OAuthClientProperties(Map<String, Client> clients, Duration accessTokenTt
      * @param postLogoutRedirectUris OIDC 로그아웃 뒤 돌아갈 주소(절대 주소, 정확히 일치)
      * @param jwkSetUrl              클라이언트 인증(private_key_jwt) 공개키를 읽을 주소 = Gateway 의 {@code /bff/jwks} 내부 주소
      *                               (ADR 0033). 공유 시크릿이 없다
+     * @param backchannelLogoutUri   로그아웃을 알릴 주소(OIDC Back-Channel Logout, ADR 0034) = Gateway 의 내부 주소.
+     *                               비우면 알리지 않는다
      */
-    record Client(List<String> redirectUris, List<String> postLogoutRedirectUris, String jwkSetUrl) {
+    record Client(List<String> redirectUris, List<String> postLogoutRedirectUris, String jwkSetUrl,
+                  String backchannelLogoutUri) {
 
         Client {
             redirectUris = clean(redirectUris);
             postLogoutRedirectUris = clean(postLogoutRedirectUris);
             jwkSetUrl = jwkSetUrl == null ? null : jwkSetUrl.strip();
+            backchannelLogoutUri = backchannelLogoutUri == null || backchannelLogoutUri.isBlank() ? null
+                    : backchannelLogoutUri.strip();
         }
 
         private static List<String> clean(List<String> values) {
