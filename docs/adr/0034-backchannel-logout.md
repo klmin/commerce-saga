@@ -49,6 +49,7 @@ Gateway 는 로그인할 때 받은 ID token 의 `sid` 로 "이 SSO 세션 = 이
   (Gateway 세션 id 집합). 로그인 때 넣고(세션 id 가 바뀌면 따라 바꾸고), 로그아웃·세션 무효화 때 뺀다. 보존은 로그인 최대 수명(14일)
 - **지우기는 세션 저장소에서 바로 한다**(`ReactiveSessionRepository.deleteById`). Spring 의 기본 처리기는 찾은 세션마다 그 세션 쿠키를 실어
   자기 `/logout` 을 HTTP 로 다시 부르는데, 쿠키 이름(`GW_SESSION`)·주소·CSRF 를 맞춰야 하고 앞단 뒤에서는 자기 주소가 분명하지 않다
+- 모양이 틀린 토큰은 400 이다. Spring Security 7.2 는 `events` 가 없는 토큰에서 검증 오류 대신 예외를 던져 500 이 되므로, 이 경로에서만 그 경우를 400 으로 바꾼다(`BackChannelLogoutErrorFilter`)
 - 일치: `sid` 가 있으면 그 sid 의 세션 중 `sub`·`iss` 가 같은 것, 없으면 그 `sub` 의 세션 모두. 한 SSO 세션의 두 화면(경로 방식은 같은
   Gateway 세션, 호스트 방식은 따로)이 함께 끝난다: 기기 = 브라우저이므로 맞다
 - 앞단에서 이 경로는 보이지 않게 한다. Caddy 는 `/logout` 만 정확히 넘기고, k8s edge 는 `/logout` 을 접두어가 아니라 정확히(Exact) 넘긴다.
