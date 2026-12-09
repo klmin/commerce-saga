@@ -44,7 +44,7 @@ class ClientKeyConfig {
 
     /**
      * @param signingKey 서명용 현재 키 (개인키 포함)
-     * @param publicKeys JWKS 로 내보낼 공개키: 현재 + 은퇴한 키
+     * @param publicKeys JWKS 로 내보낼 공개키: 현재 + 함께 내보낼 키(다음·이전)
      */
     record ClientKeys(RSAKey signingKey, JWKSet publicKeys) {
     }
@@ -55,9 +55,9 @@ class ClientKeyConfig {
         RSAKey signingKey = signingKey(config, resourceLoader);
         List<JWK> publicKeys = new ArrayList<>();
         publicKeys.add(signingKey.toPublicJWK());
-        for (BffProperties.ClientKey.RetiredKey retired : config.retiredKeys()) {
-            RSAPublicKey key = readPublicKey(read(resourceLoader, retired.publicKeyLocation()));
-            publicKeys.add(new RSAKey.Builder(key).keyID(retired.keyId())
+        for (BffProperties.ClientKey.PublishedKey published : config.publishedKeys()) {
+            RSAPublicKey key = readPublicKey(read(resourceLoader, published.publicKeyLocation()));
+            publicKeys.add(new RSAKey.Builder(key).keyID(published.keyId())
                     .keyUse(KeyUse.SIGNATURE).algorithm(JWSAlgorithm.RS256).build());
         }
         log.info("클라이언트 인증 키 kid={} (JWKS 공개키 {}개)", signingKey.getKeyID(), publicKeys.size());

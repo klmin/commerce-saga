@@ -63,8 +63,8 @@ spec:
     spec:
       # 롤아웃 중 내려가는 Pod 로 가는 요청이 실패하지 않게 (values gracefulTermination)
       terminationGracePeriodSeconds: {{ $root.Values.gracefulTermination.terminationGracePeriodSeconds }}
-      {{- if $jwtKey }}
-      # 서명 키 Secret 파일을 앱 사용자(uid 10001, deploy/docker/service.Dockerfile)가 읽게 그룹을 준다
+      {{- if or $jwtKey $clientKey }}
+      # 키 Secret 파일(auth-service 서명 키, Gateway 클라이언트 인증 키)을 앱 사용자(uid 10001, deploy/docker/service.Dockerfile)가 읽게 그룹을 준다
       securityContext:
         fsGroup: 10001
       {{- end }}

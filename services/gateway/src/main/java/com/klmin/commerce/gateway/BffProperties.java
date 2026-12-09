@@ -47,16 +47,17 @@ record BffProperties(String issuer, String internalUrl, String adminClientHost, 
      * @param keyId              kid. client_assertion 헤더와 {@code /bff/jwks} 에 들어가 auth-service 가 키를 고른다
      * @param privateKeyLocation RSA PKCS#8 PEM (예: {@code file:/etc/gateway-client-key/private.pem})
      * @param devKeyFile         로컬 개발용 키 파일 경로
-     * @param retiredKeys        키를 바꾸는 동안 JWKS 에 함께 내보낼 이전 공개키 (옛 Gateway 가 아직 옛 키로 서명할 때)
+     * @param publishedKeys      서명하지 않고 JWKS 에만 함께 내보낼 공개키. 키를 바꿀 때 다음 키를 미리(1단계), 바꾼 뒤에는 이전 키를(2단계)
+     *                           넣어 롤링 중 어느 Pod 의 JWKS 를 읽어도 두 키가 다 보이게 한다 (ADR 0033 "키 교체")
      */
-    record ClientKey(String keyId, String privateKeyLocation, String devKeyFile, List<RetiredKey> retiredKeys) {
+    record ClientKey(String keyId, String privateKeyLocation, String devKeyFile, List<PublishedKey> publishedKeys) {
 
         ClientKey {
-            retiredKeys = retiredKeys == null ? List.of() : List.copyOf(retiredKeys);
+            publishedKeys = publishedKeys == null ? List.of() : List.copyOf(publishedKeys);
         }
 
         /** @param publicKeyLocation RSA 공개키 (X.509 PEM) */
-        record RetiredKey(String keyId, String publicKeyLocation) {
+        record PublishedKey(String keyId, String publicKeyLocation) {
         }
     }
 }

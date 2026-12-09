@@ -39,16 +39,18 @@ public final class ClientAssertions {
 
     /** Gateway 키로 서명한 client_assertion. aud = SAS issuer (Gateway 와 같다) */
     public static RequestPostProcessor clientAssertion(String clientId, String issuer) {
-        return params(sign(KEY, clientId, issuer));
+        return params(clientId, sign(KEY, clientId, issuer));
     }
 
     /** JWKS 에 없는 (같은 kid 의) 다른 키로 서명. 거절돼야 한다 */
     public static RequestPostProcessor forgedClientAssertion(String clientId, String issuer) {
-        return params(sign(OTHER_KEY, clientId, issuer));
+        return params(clientId, sign(OTHER_KEY, clientId, issuer));
     }
 
-    private static RequestPostProcessor params(String assertion) {
+    /** SAS 는 client_assertion 과 함께 client_id 도 요구한다(없으면 400 invalid_request). Gateway(Spring) 도 보낸다 */
+    private static RequestPostProcessor params(String clientId, String assertion) {
         return request -> {
+            request.addParameter("client_id", clientId);
             request.addParameter("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
             request.addParameter("client_assertion", assertion);
             return request;

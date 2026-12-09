@@ -361,7 +361,7 @@ class GatewayBffTest {
         login("/", "localhost:5173");
         String request = TOKEN_REQUESTS.stream().filter(r -> r.contains("grant_type=authorization_code")).findFirst().orElseThrow();
         // 공유 시크릿(Basic)은 보내지 않는다 (ADR 0033)
-        assertThat(request).endsWith(" auth=null")
+        assertThat(request).endsWith(" auth=null").contains("client_id=gateway-web")
                 .contains("client_assertion_type=" + java.net.URLEncoder.encode(
                         "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", StandardCharsets.UTF_8));
         String assertion = URLDecoder.decode(request.replaceAll(".*client_assertion=([^& ]+).*", "$1"), StandardCharsets.UTF_8);

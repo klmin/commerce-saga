@@ -40,11 +40,20 @@ Gateway(BFF)는 SAS 의 confidential 클라이언트(`gateway-web`·`gateway-adm
 
 ### 3. 키 교체
 
-- 새 키를 Secret 에 넣고 Gateway 만 다시 띄운다. auth-service 는 모르는 `kid` 의 assertion 을 받으면 JWKS 를 다시 읽는다(Nimbus
-  원격 JWKS 캐시: 모르는 kid 면 다시 받되 너무 잦으면 막는다). **auth-service 를 다시 띄우지 않는다**
-- 롤링 중에는 옛 Pod 가 옛 키로 서명하는데 JWKS 요청이 새 Pod 로 갈 수 있다. 그 사이 실패를 없애려면 새 Gateway 설정의
-  `gateway.bff.client-key.retired-keys` 에 옛 공개키를 넣어 함께 내보내고, 다 바뀐 뒤 다음 배포에서 뺀다(auth-service 서명 키의
-  `retired-keys` 와 같은 방법). 롤링이 아니면(Secret 을 지워 새로 만들기) 그냥 Gateway 를 다시 띄우면 된다
+auth-service 는 모르는 `kid` 의 assertion 을 받으면 JWKS 를 다시 읽는다(Nimbus 원격 JWKS 캐시: 모르는 kid 면 다시 받되 너무 잦으면
+막는다). 그래서 **auth-service 는 다시 띄우지 않는다.** 다만 JWKS 요청은 Gateway Service 를 거쳐 아무 Pod 로나 가므로, 롤링 중 옛 Pod 와
+새 Pod 가 섞여 있을 때 서명한 키와 읽은 JWKS 의 키가 어긋나지 않게 두 번에 나눠 바꾼다.
+`gateway.bff.client-key.published-keys`(서명하지 않고 JWKS 에만 함께 내보낼 공개키)를 쓴다.
+
+1. 새 키를 만들고 **공개키만** `published-keys` 에 넣어 배포한다. 서명은 여전히 옛 키다. 다 바뀌면 모든 Pod 의 JWKS 에 두 키가 있다
+2. 새 키를 서명 키(Secret)로, 옛 공개키를 `published-keys` 로 바꿔 배포한다. 새 Pod 가 새 키로 서명해도 옛 Pod 의 JWKS 에 이미
+   새 키가 있고, 옛 Pod 가 옛 키로 서명해도 새 Pod 의 JWKS 에 옛 키가 있다
+3. 다음 배포에서 옛 공개키를 뺀다
+
+Secret 을 지워 새로 만드는 식으로 한 번에 바꾸면 롤링 동안(옛 Pod 가 내려갈 때까지) 토큰 교환·갱신 일부가 `invalid_client` 로 실패한다.
+갱신이 실패한 세션은 다시 로그인해야 한다. 키가 새어 급히 바꿀 때만 그렇게 한다.
+auth-service 서명 키의 `retired-keys`(ADR 0008)는 검증하는 쪽(서비스)이 옛 토큰을 받아 주는 용도라 2단계만 있으면 되지만, 여기는
+검증하는 쪽(auth-service)이 매번 서명하는 쪽(Gateway)에서 키를 읽어 1단계가 더 필요하다
 
 ## 대안
 
