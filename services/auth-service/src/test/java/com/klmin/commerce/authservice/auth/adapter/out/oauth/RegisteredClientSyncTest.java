@@ -72,7 +72,7 @@ class RegisteredClientSyncTest {
                 .containsExactly("https://example.com/login/oauth2/code/gateway-web");
 
         sync.sync("gateway-web", new OAuthClientProperties.Client(List.of("https://example.com/login/oauth2/code/gateway-web"),
-                List.of("http://localhost:5173/"), "http://gateway-2:8000/bff/jwks"));
+                List.of("http://localhost:5173/"), "http://gateway-2:8000/bff/jwks", null));
         assertThat(repository.findByClientId("gateway-web").getClientSettings().getJwkSetUrl())
                 .isEqualTo("http://gateway-2:8000/bff/jwks");
         assertThat(repository.saves).isEqualTo(3);
@@ -84,7 +84,7 @@ class RegisteredClientSyncTest {
         assertThatThrownBy(() -> sync.sync("gateway-web", config()))
                 .isInstanceOf(IllegalStateException.class);
         OAuthClientProperties.Client noJwks = new OAuthClientProperties.Client(List.of("http://localhost:5173/cb"),
-                List.of(), " ");
+                List.of(), " ", null);
         assertThatThrownBy(() -> sync.sync("gateway-web", noJwks))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("GATEWAY_CLIENT_JWKS_URL");
     }
@@ -96,7 +96,7 @@ class RegisteredClientSyncTest {
     }
 
     private static OAuthClientProperties.Client config(String... redirectUris) {
-        return new OAuthClientProperties.Client(List.of(redirectUris), List.of("http://localhost:5173/"), JWKS);
+        return new OAuthClientProperties.Client(List.of(redirectUris), List.of("http://localhost:5173/"), JWKS, null);
     }
 
     private static final class InMemoryClients implements RegisteredClientRepository {

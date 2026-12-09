@@ -29,6 +29,10 @@ public class TestcontainersConfiguration {
         return registry -> {
             registry.add("auth.oauth.clients.gateway-web.jwk-set-url", () -> ClientAssertions.JWK_SET_URL);
             registry.add("auth.oauth.clients.gateway-admin.jwk-set-url", () -> ClientAssertions.JWK_SET_URL);
+            registry.add("auth.oauth.clients.gateway-web.backchannel-logout-uri",
+                    () -> ClientAssertions.backChannelLogoutUri("gateway-web"));
+            registry.add("auth.oauth.clients.gateway-admin.backchannel-logout-uri",
+                    () -> ClientAssertions.backChannelLogoutUri("gateway-admin"));
         };
     }
 }

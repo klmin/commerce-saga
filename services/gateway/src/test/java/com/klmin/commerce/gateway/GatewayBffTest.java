@@ -80,6 +80,8 @@ class GatewayBffTest {
     private static final java.util.concurrent.atomic.AtomicInteger STALE_REFRESH_USED = new java.util.concurrent.atomic.AtomicInteger();
     private static final AtomicReference<Long> REFRESH_DELAY_MS = new AtomicReference<>(0L);
     private static final AtomicReference<String> LAST_API = new AtomicReference<>();
+    /** 가짜 SAS 가 ID token 에 넣는 SSO 세션 식별자 (Back-Channel Logout, ADR 0034) */
+    private static final AtomicReference<String> SID = new AtomicReference<>("sid-1");
     private static final HttpServer SAS = fakeAuthorizationServerAndServices();
     private static final String ISSUER = "http://localhost:" + SAS.getAddress().getPort();
 
@@ -123,6 +125,7 @@ class GatewayBffTest {
         STALE_REFRESH_USED.set(0);
         REFRESH_DELAY_MS.set(0L);
         LAST_API.set(null);
+        SID.set("sid-1");
     }
 
     @Test
@@ -353,9 +356,6 @@ class GatewayBffTest {
         assertThat(LAST_API.get()).contains("auth=Bearer " + token);
     }
 
-    // ---- 브라우저 흉내 ----
-
-    /** 로그인 시작 → (SAS 는 건너뛰고) 인가 코드 콜백 → 돌아갈 곳 */
     @Test
     void 토큰_요청은_시크릿_대신_Gateway_키로_서명한_client_assertion_으로_인증한다() throws Exception {
         login("/", "localhost:5173");
@@ -383,6 +383,89 @@ class GatewayBffTest {
         assertThat(claims.getJWTID()).isNotBlank();
     }
 
+    @Test
+    void Back_Channel_로그아웃은_그_SSO_세션으로_로그인한_Gateway_세션만_지운다() throws Exception {
+        SID.set("sid-gone");
+        login("/", "localhost:5173");
+        HttpClient gone = browser;
+        newBrowser();
+        SID.set("sid-stays");
+        login("/", "localhost:5173");
+        HttpClient stays = browser;
+
+        HttpResponse<String> response = backChannel("gateway-web", logoutToken("gateway-web", "sid-gone", USER_ID, KEY));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+
+        browser = gone;
+        assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(401);
+        browser = stays;
+        assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void sid_없이_sub_만_온_Back_Channel_로그아웃은_그_사용자의_Gateway_세션을_모두_지운다() throws Exception {
+        SID.set("sid-a");
+        login("/", "localhost:5173");
+        HttpClient first = browser;
+        newBrowser();
+        SID.set("sid-b");
+        AUDIENCE.set("gateway-admin");
+        login("/", "localhost:5174");
+        HttpClient second = browser;
+
+        assertThat(backChannel("gateway-admin", logoutToken("gateway-admin", null, USER_ID, KEY)).statusCode())
+                .isEqualTo(200);
+
+        browser = first;
+        assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(401);
+        browser = second;
+        assertThat(get("/api/orders/abc", "localhost:5174").statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void auth_service_가_서명하지_않았거나_로그아웃_이벤트가_아닌_토큰은_거절하고_세션을_남긴다() throws Exception {
+        SID.set("sid-kept");
+        login("/", "localhost:5173");
+
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-kept", USER_ID, rsaKey())).statusCode())
+                .isEqualTo(400);
+        // ID token(이벤트 없음)을 logout token 으로 내밀어도 받지 않는다
+        String idToken = jwt(Map.of("sub", USER_ID, "sid", "sid-kept"), 300, "gateway-web", null);
+        assertThat(backChannel("gateway-web", idToken).statusCode()).isEqualTo(400);
+        // 다른 클라이언트에게 보낸 토큰
+        assertThat(backChannel("gateway-web", logoutToken("gateway-admin", "sid-kept", USER_ID, KEY)).statusCode())
+                .isEqualTo(400);
+
+        assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(200);
+    }
+
+    // ---- 브라우저 흉내 ----
+
+    private HttpResponse<String> backChannel(String client, String logoutToken) throws Exception {
+        // auth-service 가 내부 주소로 보낸다: 쿠키도 CSRF 토큰도 없다
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/logout/connect/back-channel/" + client))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("logout_token=" + URLEncoderHolder.encode(logoutToken)))
+                .build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** auth-service 가 보내는 logout token (OIDC Back-Channel Logout, ADR 0034) */
+    private static String logoutToken(String audience, String sid, String subject, RSAKey key) throws Exception {
+        JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder().issuer(ISSUER).audience(audience)
+                .issueTime(new Date()).expirationTime(Date.from(Instant.now().plusSeconds(120)))
+                .jwtID(UUID.randomUUID().toString()).subject(subject)
+                .claim("events", Map.of("http://schemas.openid.net/event/backchannel-logout", Map.of()));
+        if (sid != null) {
+            claims.claim("sid", sid);
+        }
+        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY.getKeyID())
+                .type(new JOSEObjectType("logout+jwt")).build(), claims.build());
+        jwt.sign(new RSASSASigner(key));
+        return jwt.serialize();
+    }
+
+    /** 로그인 시작 → (SAS 는 건너뛰고) 인가 코드 콜백 → 돌아갈 곳 */
     private String login(String returnTo, String host) throws Exception {
         String start = returnTo == null ? "/oauth2/authorization/auto"
                 : UriComponentsBuilder.fromPath("/oauth2/authorization/auto").queryParam("return_to", returnTo)
@@ -497,7 +580,8 @@ class GatewayBffTest {
                         }
                     }
                     String access = jwt(Map.of("sub", USER_ID, "roles", ROLES.get()), ACCESS_TTL.get(), AUDIENCE.get(), null);
-                    String id = jwt(Map.of("sub", USER_ID, "roles", ROLES.get(), "auth_time", Instant.now().getEpochSecond()),
+                    String id = jwt(Map.of("sub", USER_ID, "roles", ROLES.get(), "auth_time", Instant.now().getEpochSecond(),
+                                    "sid", SID.get()),
                             600, AUDIENCE.get(), refresh ? null : NONCE.get());
                     respond(exchange, """
                             {"access_token":"%s","token_type":"Bearer","expires_in":%d,"scope":"openid",

@@ -207,6 +207,9 @@ spec:
             # Gateway(BFF) 클라이언트 인증 공개키 = Gateway 의 /bff/jwks (private_key_jwt, ADR 0033). 공유 시크릿이 없다
             - name: GATEWAY_CLIENT_JWKS_URL
               value: "http://gateway:{{ (index $root.Values.services "gateway").port }}/bff/jwks"
+            # 기기 로그아웃을 알릴 Gateway 내부 주소 (OIDC Back-Channel Logout, ADR 0034)
+            - name: GATEWAY_INTERNAL_URL
+              value: "http://gateway:{{ (index $root.Values.services "gateway").port }}"
             {{- end }}
             {{- if $clientKey }}
             # 클라이언트 인증 키는 Secret 에서 (values gatewayClientKey, ADR 0033). 모든 Gateway Pod 가 같은 키

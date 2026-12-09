@@ -29,6 +29,8 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -101,6 +103,8 @@ class OAuthFlowIntegrationTest {
         Jwt id = decode(tokens.idToken());
         assertThat(id.getSubject()).isEqualTo(userId.toString());
         assertThat(id.getAudience()).containsExactly(CLIENT);
+        // SSO 세션 식별자: 세션 id 의 SHA-256 base64url (ADR 0034). 쿠키 값(세션 id)은 아니다
+        assertThat(id.getClaimAsString("sid")).hasSize(43).doesNotContain("=", "+", "/");
         assertThat(tokens.refreshToken()).isNotBlank();
     }
 
@@ -315,6 +319,10 @@ class OAuthFlowIntegrationTest {
         // 로그아웃된 기기의 SSO 세션도 끝났다: 인가 요청이 로그인 화면으로
         assertThat(location(phone.perform(authorize(new Pkce())))).isEqualTo("/signin");
         assertThat(json(laptop.perform(get("/sessions"))).size()).isEqualTo(1);
+        // 그 기기의 Gateway 세션도 끝나게 두 클라이언트에 그 기기의 sid 로 알렸다 (ADR 0034)
+        String phoneSid = decode(phoneTokens.idToken()).getClaimAsString("sid");
+        assertThat(phoneSid).isNotEqualTo(decode(laptopTokens.idToken()).getClaimAsString("sid"));
+        assertThat(logoutsOfThisUser()).containsExactlyInAnyOrder("gateway-web " + phoneSid, "gateway-admin " + phoneSid);
     }
 
     @Test
@@ -343,6 +351,10 @@ class OAuthFlowIntegrationTest {
         mvc.perform(refresh(other1.refreshToken())).andExpect(status().isBadRequest());
         mvc.perform(refresh(other2.refreshToken())).andExpect(status().isBadRequest());
         mvc.perform(refresh(mineTokens.refreshToken())).andExpect(status().isOk());
+        String sid1 = decode(other1.idToken()).getClaimAsString("sid");
+        String sid2 = decode(other2.idToken()).getClaimAsString("sid");
+        assertThat(logoutsOfThisUser()).containsExactlyInAnyOrder("gateway-web " + sid1, "gateway-admin " + sid1,
+                "gateway-web " + sid2, "gateway-admin " + sid2);
     }
 
     @Test
@@ -369,9 +381,42 @@ class OAuthFlowIntegrationTest {
 
         mvc.perform(refresh(laptopTokens.refreshToken())).andExpect(status().isBadRequest());
         mvc.perform(refresh(phoneTokens.refreshToken())).andExpect(status().isOk());
+        // 우리가 넣은 sid 로도 SAS 가 id_token_hint 를 받았고(위 로그아웃이 됐다), 같은 브라우저의 다른 화면도 끝내게 알렸다
+        String laptopSid = decode(laptopTokens.idToken()).getClaimAsString("sid");
+        assertThat(logoutsOfThisUser()).containsExactlyInAnyOrder("gateway-web " + laptopSid, "gateway-admin " + laptopSid);
+    }
+
+    @Test
+    void refresh_로_받은_ID_token_도_로그인_때와_같은_sid_다() throws Exception {
+        Tokens tokens = loginAndExchange();
+        JsonNode refreshed = json(mvc.perform(refresh(tokens.refreshToken())).andExpect(status().isOk()).andReturn());
+        assertThat(decode(refreshed.get("id_token").asString()).getClaimAsString("sid"))
+                .isEqualTo(decode(tokens.idToken()).getClaimAsString("sid"));
     }
 
     // ---- helpers ----
+
+    /**
+     * 이 테스트 사용자에게 온 Back-Channel Logout 을 "클라이언트 sid" 로. logout token 은 auth-service 키로 검증하고
+     * OIDC Back-Channel Logout 의 필수 클레임을 확인한다 (ADR 0034)
+     */
+    private List<String> logoutsOfThisUser() throws Exception {
+        List<String> result = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> entry : ClientAssertions.logoutTokens()) {
+            Jwt token = decode(entry.getValue());
+            if (!userId.toString().equals(token.getSubject())) {
+                continue;
+            }
+            assertThat(token.getIssuer().toString()).isEqualTo(ISSUER);
+            assertThat(token.getAudience()).containsExactly(entry.getKey());
+            assertThat(token.getClaimAsMap("events")).containsOnlyKeys("http://schemas.openid.net/event/backchannel-logout");
+            assertThat(token.getId()).isNotBlank();
+            assertThat(token.getClaims()).doesNotContainKey("nonce");
+            assertThat(SignedJWT.parse(entry.getValue()).getHeader().getType().getType()).isEqualTo("logout+jwt");
+            result.add(entry.getKey() + " " + token.getClaimAsString("sid"));
+        }
+        return result;
+    }
 
     private Tokens loginAndExchange() throws Exception {
         return new Browser().loginAndExchange(loginId, "password1");
