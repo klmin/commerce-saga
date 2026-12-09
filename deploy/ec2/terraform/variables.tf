@@ -60,6 +60,12 @@ variable "compose_version" {
   default     = "v5.7.0"
 }
 
+variable "buildx_version" {
+  description = "서버에 설치할 Docker Buildx 플러그인. Compose v5 의 build 가 0.17+ 를 요구하는데 Amazon Linux 의 docker 패키지에 든 것은 그보다 낮다"
+  type        = string
+  default     = "v0.39.1"
+}
+
 variable "domain" {
   description = "공개 도메인 (예: shop.example.com). 비우면 ALB 주소(http://xxx.elb.amazonaws.com)로 연다"
   type        = string
