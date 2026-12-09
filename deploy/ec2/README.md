@@ -113,7 +113,7 @@ flowchart LR
 | `terraform/security.tf` | 보안 그룹 체인: 인터넷 → ALB(80·443) → EC2(80, ALB 보안 그룹에서만). 22 없음 |
 | `terraform/alb.tf` | ALB → 대상 그룹(EC2:80, 헬스체크 `/`). 인증서가 있으면 443 + 80→443 |
 | `terraform/compute.tf` | EC2(Amazon Linux 2023, IMDSv2, gp3 암호화), 사이트 설정(Parameter Store) |
-| `terraform/user-data.sh.tftpl` | 첫 부팅: Docker·Compose, `vm.max_map_count`, swap, 저장소 clone 까지만 |
+| `terraform/user-data.sh.tftpl` | 첫 부팅: Docker·Compose·Buildx(서버에서 connect 빌드에 필요), `vm.max_map_count`, swap, 저장소 clone 까지만 |
 | `terraform/iam.tf` | EC2 역할(SSM 연결·사이트 설정 읽기), GitHub OIDC 공급자, 배포 역할(이 인스턴스에만 Run Command) |
 | `docker-compose.ec2.yml` | 로컬 전체 실행(`infra/docker-compose.app.yml`) 위에 얹는 차이: GHCR 이미지·태그, 포트 닫기, 경로 방식, 메모리 한도 |
 | `deploy.sh` | 서버에서 도는 배포: 설정·태그 읽기 → 앱 이미지 pull(인프라는 버전 고정) → 바뀐 앱 서비스만 롤링 → 나머지 `compose up` |
