@@ -70,18 +70,16 @@ auth:
     authorization-retention: ${AUTH_OAUTH_AUTHORIZATION_RETENTION:1d}
     cleanup:
       interval: ${AUTH_OAUTH_CLEANUP_INTERVAL:1h}
-    # 시크릿을 외부에서 주지 않았을 때 쓰는 로컬 개발용 파일 디렉터리 (oauth-client-<id>.secret, Gateway 와 같은 파일).
-    # compose·k8s 는 비운다 → 시크릿이 없으면 기동 실패 (설계 문서 6절)
-    secret-dev-dir: ${OAUTH_CLIENT_SECRET_DEV_DIR:${user.home}/.commerce-saga}
-    # 고정 등록하는 클라이언트 (DCR 아님). 시작할 때 DB 에 upsert 한다. 주소는 정확히 일치해야 한다(쉼표로 여럿)
+    # 고정 등록하는 클라이언트 (DCR 아님). 시작할 때 DB 에 upsert 한다. 주소는 정확히 일치해야 한다(쉼표로 여럿).
+    # Gateway 는 공유 시크릿 없이 private_key_jwt 로 인증한다: 공개키는 Gateway 의 /bff/jwks 내부 주소에서 읽는다 (ADR 0033)
     clients:
       gateway-web:
-        secret: ${GATEWAY_WEB_CLIENT_SECRET:}
+        jwk-set-url: ${GATEWAY_CLIENT_JWKS_URL:http://localhost:8000/bff/jwks}
         redirect-uris: ${WEB_REDIRECT_URI:http://localhost:5173/login/oauth2/code/gateway-web}
         # 경로 방식은 관리자 화면도 이 클라이언트라 /admin/ 도 넣는다 (설계 문서 7-4)
         post-logout-redirect-uris: ${WEB_POST_LOGOUT_REDIRECT_URIS:http://localhost:5173/}
       gateway-admin:
-        secret: ${GATEWAY_ADMIN_CLIENT_SECRET:}
+        jwk-set-url: ${GATEWAY_CLIENT_JWKS_URL:http://localhost:8000/bff/jwks}
         redirect-uris: ${ADMIN_REDIRECT_URI:http://localhost:5174/login/oauth2/code/gateway-admin}
         post-logout-redirect-uris: ${ADMIN_POST_LOGOUT_REDIRECT_URIS:http://localhost:5174/}
     # 시나리오 스크립트(scripts/lib/auth.sh)가 curl 로 사용자 토큰을 받는 공개 클라이언트 (PKCE, 루프백 redirect, 후속 5-3c).

@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -35,8 +34,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 그때 issuer 에 경로가 붙고(…/auth), 로그인 화면 리다이렉트·세션 쿠키 경로에도 {@code /auth} 가 붙어야 한다.
  */
 @SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
-        "auth.oauth.secret-dev-dir=", "auth.oauth.clients.gateway-web.secret=test-web-secret",
-        "auth.oauth.clients.gateway-admin.secret=test-admin-secret",
         "auth.issuer=" + OAuthPathModeIntegrationTest.ISSUER,
         "auth.oauth.clients.gateway-web.redirect-uris=" + OAuthPathModeIntegrationTest.REDIRECT,
         "auth.oauth.clients.gateway-web.post-logout-redirect-uris=http://example.test/,http://example.test/admin/"})
@@ -89,7 +86,7 @@ class OAuthPathModeIntegrationTest {
         assertThat(location(authorized)).startsWith(REDIRECT + "?code=");
         String code = UriComponentsBuilder.fromUriString(location(authorized)).build().getQueryParams().getFirst("code");
 
-        JsonNode token = JSON.readTree(proxied(post("/oauth2/token").with(httpBasic("gateway-web", "test-web-secret"))
+        JsonNode token = JSON.readTree(proxied(post("/oauth2/token").with(ClientAssertions.clientAssertion("gateway-web", ISSUER))
                         .param("grant_type", "authorization_code")
                         .param("code", java.net.URLDecoder.decode(code, StandardCharsets.UTF_8))
                         .param("redirect_uri", REDIRECT)

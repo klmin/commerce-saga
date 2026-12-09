@@ -137,8 +137,13 @@ gateway:
     # 로그인 뒤 return_to 가 없을 때·로그아웃 뒤 갈 곳. 절대 주소 또는 경로(경로 방식: / 와 /admin/)
     web-home: ${WEB_HOME:http://localhost:5173/}
     admin-home: ${ADMIN_HOME:http://localhost:5174/}
-    # 시크릿: 외부 변수 → 로컬 개발용 파일(auth-service 와 같은 파일) → 없으면 기동 실패. compose·k8s 는 디렉터리를 비운다
-    secret-dev-dir: ${OAUTH_CLIENT_SECRET_DEV_DIR:${user.home}/.commerce-saga}
+    # SAS 토큰 요청의 클라이언트 인증 키 (private_key_jwt, ADR 0033). 공개키는 /bff/jwks 로 내보내 auth-service 가 읽는다.
+    # 1. 주입받은 키: private-key-location + key-id (k8s 는 Secret 을 파일로 마운트)
+    # 2. 로컬 개발용 키 파일: 있으면 쓰고 없으면 만든다 (compose 는 볼륨)
+    client-key:
+      key-id: ${GATEWAY_CLIENT_KEY_ID:}
+      private-key-location: ${GATEWAY_CLIENT_PRIVATE_KEY_LOCATION:}
+      dev-key-file: ${GATEWAY_CLIENT_DEV_KEY_FILE:${user.home}/.commerce-saga/gateway-client-dev.pem}
     # BFF 세션 쿠키 Secure. 로컬·compose(http)만 false
     cookie-secure: ${GATEWAY_COOKIE_SECURE:true}
     # access token 갱신 (ADR 0031). refresh token 이 갱신마다 바뀌어 같은 세션의 갱신을 Redis 잠금으로 하나로 묶는다.
@@ -149,10 +154,8 @@ gateway:
       wait-timeout: ${GATEWAY_REFRESH_WAIT_TIMEOUT:10s}
       poll-interval: ${GATEWAY_REFRESH_POLL_INTERVAL:100ms}
     web:
-      secret: ${GATEWAY_WEB_CLIENT_SECRET:}
       redirect-uri: ${WEB_REDIRECT_URI:http://localhost:5173/login/oauth2/code/gateway-web}
     admin:
-      secret: ${GATEWAY_ADMIN_CLIENT_SECRET:}
       redirect-uri: ${ADMIN_REDIRECT_URI:http://localhost:5174/login/oauth2/code/gateway-admin}
 
 management:
