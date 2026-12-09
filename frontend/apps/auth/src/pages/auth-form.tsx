@@ -114,9 +114,7 @@ function AuthAside() {
           ))}
         </ul>
       </div>
-      <p className="text-xs text-violet-200">
-        Orderly 인증 서버 (Spring Authorization Server)
-      </p>
+      <p className="text-xs text-violet-200">Orderly 인증 서버 (Spring Authorization Server)</p>
       {/* 장식용 원 */}
       <div
         aria-hidden="true"
