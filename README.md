@@ -196,7 +196,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 16 | [상품 테이블 CDC: products 변경이 product.cdc.products 로 (키 = 상품 id, 변경 후 행, 헤더 __lsn)](docs/scenarios/16-product-cdc.md) | CI `e2e`·`k8s` |
 | 17 | [상품 검색: 가격 변경·판매 중지가 몇 초 안에 검색에 반영, 옛 변경 무시, ES 중단 중 검색만 503 → 재개 후 따라잡음, 카테고리 필터·이미지 경로](docs/scenarios/17-product-search.md) | CI `e2e`·`k8s` |
 | 18 | [인기 상품 재고 락: 한 상품에 몰린 예약은 약 150건/s 에서 막히고 인스턴스를 늘려도 그대로(락 대기), 상품이 나뉘면 늘어남 → 조건부 UPDATE 를 트랜잭션 끝에 두어(ADR 0023) 인스턴스 3개에서 약 153 → 217건/s → 커맨드를 묶어 한 번에 커밋(ADR 0027) 인스턴스 하나에서 약 145 → 433 ~ 637건/s, 인기 상품 한 행은 인스턴스를 늘려도 그대로](docs/scenarios/18-hot-stock-lock.md) | 측정 (로컬) |
-| 19 | [SSO·로그아웃(이 기기만)·로그인 기기(다른 기기 로그아웃 → 그 기기 refresh 거절·로그인 화면)·클라이언트 시크릿 교체](docs/scenarios/19-sso-logout-devices.md) | CI `browser-e2e`·`compose`·`k8s`, 통합 테스트 |
+| 19 | [SSO·로그아웃(이 기기만)·로그인 기기(다른 기기 로그아웃 → 그 기기 refresh 거절·로그인 화면)·클라이언트 인증 키 교체](docs/scenarios/19-sso-logout-devices.md) | CI `browser-e2e`·`compose`·`k8s`, 통합 테스트 |
 | 20 | [주문 취소: 완료된 주문은 결제 환불 → 포인트 환불 → 재고 반환, 결제 중 취소는 승인 응답을 기다렸다 보상, 남의 주문 404](docs/scenarios/20-order-cancel.md) | CI `e2e`(두 relay 모드), 단위·통합 테스트 |
 | 21 | [부분 취소·반품: 완료된 주문의 줄 단위 취소가 결제 부분 환불 → 포인트 부분 환불 → 재고 줄 반환으로, 현금 먼저, 늦은 앞 취소 건 응답 무시, 마지막 줄까지 취소하면 주문 취소, 완료 후 7일 기한](docs/scenarios/21-partial-cancel.md) | 단위·통합 테스트, CI `browser-e2e` |
 | 22 | [품절 검색 읽기 모델: 재고 전환(0 ↔ 1 이상)이 inventory.events 로 몇 초 안에 검색 `inStock` 에 반영, `inStockOnly` 로 품절 제외, 옛 이벤트 무시](docs/scenarios/22-stock-availability-search.md) | CI `e2e`·`k8s` |
@@ -241,6 +241,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0030 주문 전 쿠폰 확인: order 가 사용자 토큰으로 coupon 에 묻고, 쓸 수 없으면 409 (확인 실패면 Saga 로)](docs/adr/0030-order-coupon-precheck.md)
 - [0031 refresh token 회전: SAS 가 갱신마다 바꾸고 옛 토큰이 오면 그 로그인을 끊는다, Gateway 는 세션마다 갱신을 하나로 묶는다](docs/adr/0031-refresh-token-rotation.md)
 - [0032 로그인 잠금을 아이디 + 클라이언트 IP 단위로: 남이 내 계정을 잠그지 못하게](docs/adr/0032-login-lock-per-client.md)
+- [0033 Gateway 클라이언트 인증을 공유 시크릿에서 private_key_jwt 로](docs/adr/0033-gateway-private-key-jwt.md)
 
 ## 구성
 

@@ -9,6 +9,7 @@
 {{- end }}
 {{- range $name, $svc := .Values.services }}
 {{- $jwtKey := and (eq $name "auth-service") $root.Values.authJwtKey.enabled }}
+{{- $clientKey := eq $name "gateway" }}
 {{- $labels := include "commerce.labels" (dict "name" $name "root" $root) }}
 {{- if $svc.db }}
 ---
@@ -202,15 +203,19 @@ spec:
             - name: AUTH_JWT_DEV_KEY_FILE
               value: ""
             {{- end }}
-            {{- if or (eq $name "auth-service") (eq $name "gateway") }}
-            # OAuth 클라이언트(Gateway BFF) 시크릿은 Secret 에서 (values oauthClientSecrets, ADR 0017). auth-service 와 Gateway 가 같은 값을 읽는다.
-            # 로컬 개발용 파일을 끈다: 시크릿이 없으면 두 앱 모두 기동 실패한다(조용히 만들면 서로 값이 어긋난다)
-            {{- range $client := list "gateway-web" "gateway-admin" }}
-            - name: {{ $client | replace "-" "_" | upper }}_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef: { name: {{ $root.Values.oauthClientSecrets.secretName }}, key: {{ $client }} }
+            {{- if eq $name "auth-service" }}
+            # Gateway(BFF) 클라이언트 인증 공개키 = Gateway 의 /bff/jwks (private_key_jwt, ADR 0033). 공유 시크릿이 없다
+            - name: GATEWAY_CLIENT_JWKS_URL
+              value: "http://gateway:{{ (index $root.Values.services "gateway").port }}/bff/jwks"
             {{- end }}
-            - name: OAUTH_CLIENT_SECRET_DEV_DIR
+            {{- if $clientKey }}
+            # 클라이언트 인증 키는 Secret 에서 (values gatewayClientKey, ADR 0033). 모든 Gateway Pod 가 같은 키
+            - name: GATEWAY_CLIENT_PRIVATE_KEY_LOCATION
+              value: file:/etc/gateway-client-key/private.pem
+            - name: GATEWAY_CLIENT_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: {{ $root.Values.gatewayClientKey.secretName }}, key: kid }
+            - name: GATEWAY_CLIENT_DEV_KEY_FILE
               value: ""
             {{- end }}
             {{- if $svc.images }}
@@ -241,15 +246,17 @@ spec:
             httpGet: { path: /actuator/health/readiness, port: http }
             periodSeconds: 5
           resources: {{- toYaml $root.Values.serviceResources | nindent 12 }}
-          {{- if $jwtKey }}
+          {{- if or $jwtKey $clientKey }}
+          {{- $mount := ternary (dict "volume" "auth-jwt-key" "path" "/etc/auth-jwt" "secret" $root.Values.authJwtKey.secretName)
+                (dict "volume" "gateway-client-key" "path" "/etc/gateway-client-key" "secret" $root.Values.gatewayClientKey.secretName) $jwtKey }}
           volumeMounts:
-            - name: auth-jwt-key
-              mountPath: /etc/auth-jwt
+            - name: {{ $mount.volume }}
+              mountPath: {{ $mount.path }}
               readOnly: true
       volumes:
-        - name: auth-jwt-key
+        - name: {{ $mount.volume }}
           secret:
-            secretName: {{ $root.Values.authJwtKey.secretName }}
+            secretName: {{ $mount.secret }}
             # 개인키만 파일로. kid 는 env 로 받는다. 0440 + fsGroup 이라 앱 사용자만 읽는다
             defaultMode: 0440
             items:

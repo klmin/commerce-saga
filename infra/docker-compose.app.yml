@@ -39,27 +39,17 @@ x-build: &build
   dockerfile: deploy/docker/service.Dockerfile
 
 services:
-  # OAuth 클라이언트 시크릿(gateway-web·gateway-admin)을 없을 때만 만든다 (설계 문서 6절: 앱 밖에서 생성).
-  # auth-service·Gateway 가 같은 볼륨을 개발용 시크릿 디렉터리로 읽는다. 볼륨을 지우면 새 값(두 앱을 다시 띄우면 맞는다).
-  # 서명 키 볼륨(auth-jwt)도 앱 사용자(uid 10001)가 쓰게 준비한다: auth-service 가 처음 띄울 때 키를 만들어 두고 재시작해도 쓴다
-  oauth-secrets-init:
+  # 키 볼륨을 앱 사용자(uid 10001)가 쓰게 준비한다. 키는 앱이 처음 띄울 때 만들어 두고 재시작해도 쓴다:
+  # auth-jwt = auth-service 토큰 서명 키(ADR 0008), gateway-client-key = Gateway 클라이언트 인증 키(private_key_jwt, ADR 0033).
+  # 공유 시크릿은 없다: auth-service 는 Gateway 공개키를 /bff/jwks 에서 읽는다
+  keys-init:
     image: alpine:3.24.4
     volumes:
-      - oauth-secrets:/secrets
-      - auth-jwt:/keys
+      - auth-jwt:/keys/auth-jwt
+      - gateway-client-key:/keys/gateway-client
     entrypoint: ["/bin/sh", "-c"]
     command:
-      - |
-        set -eu
-        for id in gateway-web gateway-admin; do
-          f=/secrets/oauth-client-$$id.secret
-          if [ ! -s "$$f" ]; then
-            head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$$f"
-            echo "만듦: $$f"
-          fi
-        done
-        chown -R 10001:10001 /secrets /keys
-        chmod 600 /secrets/*
+      - chown -R 10001:10001 /keys/auth-jwt /keys/gateway-client
     restart: "no"
 
   auth-service:
@@ -70,9 +60,8 @@ services:
       postgres-init: { condition: service_completed_successfully }
       kafka-init: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-      oauth-secrets-init: { condition: service_completed_successfully }
+      keys-init: { condition: service_completed_successfully }
     volumes:
-      - oauth-secrets:/secrets:ro
       - auth-jwt:/keys
     environment:
       <<: *env
@@ -82,7 +71,8 @@ services:
       AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      OAUTH_CLIENT_SECRET_DEV_DIR: /secrets
+      # Gateway 클라이언트 인증 공개키 (private_key_jwt, ADR 0033)
+      GATEWAY_CLIENT_JWKS_URL: http://gateway:8000/bff/jwks
       # 고정 클라이언트의 redirect URI·로그아웃 뒤 주소 (시작할 때 DB 에 upsert)
       WEB_HOME: ${PUBLIC_WEB_URL:-http://localhost}/
       WEB_REDIRECT_URI: ${PUBLIC_WEB_URL:-http://localhost}/login/oauth2/code/gateway-web
@@ -216,16 +206,17 @@ services:
     image: commerce-saga/gateway:local
     depends_on:
       redis: { condition: service_healthy }
-      oauth-secrets-init: { condition: service_completed_successfully }
+      keys-init: { condition: service_completed_successfully }
       auth-service: { condition: service_healthy }
     volumes:
-      - oauth-secrets:/secrets:ro
+      - gateway-client-key:/keys
     environment:
       <<: *env
       SERVER_PORT: 8000
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      OAUTH_CLIENT_SECRET_DEV_DIR: /secrets
+      # 클라이언트 인증 키: 없으면 만들어 저장 (EC2 롤링 중 둘이 떠도 같은 파일)
+      GATEWAY_CLIENT_DEV_KEY_FILE: /keys/gateway-client-dev.pem
       ORDER_SERVICE_URL: http://order-service:8081
       INVENTORY_SERVICE_URL: http://inventory-service:8082
       POINT_SERVICE_URL: http://point-service:8083
@@ -286,5 +277,5 @@ services:
       - ./caddy:/etc/caddy:ro
 
 volumes:
-  oauth-secrets:
   auth-jwt:
+  gateway-client-key:

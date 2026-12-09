@@ -64,7 +64,7 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
      302 ↓ (저장해 둔 ②로)
 ⑤ auth.example.com/oauth2/authorize                 → SAS 가 인가 코드 발급
      302 ↓
-⑥ example.com/login/oauth2/code/gateway-web?code=…  → SCG          (client_id + client_secret 으로 토큰 교환, 세션 ② 생성)
+⑥ example.com/login/oauth2/code/gateway-web?code=…  → SCG          (client_id + client_assertion(private_key_jwt, ADR 0033)으로 토큰 교환, 세션 ② 생성)
      302 ↓
 ⑦ example.com/                                      → 사용자 SPA
 ```
@@ -96,6 +96,8 @@ ADR 0008 의 refresh family·재사용 탐지·유예(20초)·single-flight 는 
 
 ## 6. 클라이언트 등록과 시크릿
 
+> **2026-12-09 [ADR 0033](adr/0033-gateway-private-key-jwt.md)**: 공유 시크릿을 없애고 `private_key_jwt` 로 바꿨다. Gateway 가 자기 키로 서명한 client_assertion 을 보내고, auth-service 는 Gateway 의 `/bff/jwks` 에서 공개키를 읽는다. 아래 시크릿 순서·init 컨테이너·해시 비교는 그 전 기록이다(등록이 설정 기반 고정 등록이고 시작할 때 upsert 한다는 것은 그대로).
+
 **등록은 DCR 이 아니라 설정 기반 고정 등록.** 클라이언트(SCG 의 `gateway-web`, `gateway-admin`)는 미리 알고 수가 적다. DCR 은 초기 액세스 토큰이라는 또 다른 비밀이 필요하고, SCG 파드마다 중복 등록되며, 시크릿 전달 문제를 옮길 뿐이다. 외부 앱을 받게 되면 그때 켠다.
 
 | 값 | 비밀 | 맞추는 법 |
@@ -118,7 +120,7 @@ ADR 0008 의 refresh family·재사용 탐지·유예(20초)·single-flight 는 
 - 인스턴스 여럿이 동시에 처음 뜨면 둘 다 INSERT 할 수 있다 → 유니크 충돌이면 다시 읽고 위 규칙을 한 번 더 적용(또는 advisory lock)
 - **앱이 시크릿을 만들어 DB 에만 넣지 않는다.** DB 에는 해시만 있어 SCG 가 원문을 알 방법이 없고, SCG 가 `auth_db` 를 읽는 것은 서비스 DB 경계 위반이다
 
-나중에 시크릿 공유 자체를 없애려면 `private_key_jwt`(SCG 가 자기 개인키로 서명한 JWT 로 인증, SAS 에는 공개키만 등록)로 바꾼다.
+시크릿 공유 자체를 없애려면 `private_key_jwt`(SCG 가 자기 개인키로 서명한 JWT 로 인증, SAS 에는 공개키만 등록)로 바꾼다 → 후속 21-1 에서 바꿨다([ADR 0033](adr/0033-gateway-private-key-jwt.md)).
 
 ## 7. 도메인과 라우팅
 
@@ -223,8 +225,8 @@ server: { port: 5173, proxy: { "/api": scg, "/oauth2/authorization": scg, "/logi
 ```java
 // SCG: 클라이언트 등록을 코드로 (gateway-admin 도 같은 모양, redirect URI 만 다름)
 ClientRegistration.withRegistrationId("gateway-web")
-    .clientId("gateway-web").clientSecret(secret)               // 6절 시크릿 순서
-    .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+    .clientId("gateway-web")
+    .clientAuthenticationMethod(ClientAuthenticationMethod.PRIVATE_KEY_JWT)   // ADR 0033 (처음엔 client_secret_basic)
     .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
     .redirectUri(WEB_REDIRECT_URI)                               // 설정값 그대로 (5-2: 요청 주소로 만들지 않음, 아래)
     .scope("openid")
@@ -364,7 +366,7 @@ k8s 는 Envoy `HTTPRoute` 에서 같은 규칙: 경로 매칭 + `URLRewrite`(`Re
 - 요청이 SCG 세션(Redis)에 묶인다. Redis 장애면 로그인된 사용자도 다시 로그인
 - refresh 재사용 탐지(ADR 0008)를 들고 오지 않는다(5절)
 - 이미 나간 access token 은 최대 15분 유효(지금과 같음)
-- 시크릿 공유(client_secret)는 교체할 때 두 앱 재시작이 필요하다 → 나중 `private_key_jwt`
+- ~~시크릿 공유(client_secret)는 교체할 때 두 앱 재시작이 필요하다~~ → `private_key_jwt` 로 바꿔 Gateway 만 다시 띄운다([ADR 0033](adr/0033-gateway-private-key-jwt.md))
 - 화면이 세 개라 배포 단위·이미지가 늘어난다
 - 경로 방식(같은 도메인)에서는 사용자·관리자 화면이 BFF 세션을 공유하고 로그인 클라이언트도 하나라, 관리자 세션만 따로 끝내거나 수명을 다르게 둘 수 없다(7-4)
 - 두 방식을 모두 지원하는 만큼 프록시 규칙·설정값이 두 벌이다. 7-1 표를 원본으로 두고 같이 고친다

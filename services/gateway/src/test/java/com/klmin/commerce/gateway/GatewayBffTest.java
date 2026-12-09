@@ -89,6 +89,8 @@ class GatewayBffTest {
     private HttpClient browser;
     private CookieManager cookies;
 
+    private static final java.nio.file.Path CLIENT_KEY_FILE = tempKeyFile();
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         for (String service : List.of("AUTH", "ORDER", "INVENTORY", "POINT", "PAYMENT", "NOTIFICATION", "PRODUCT", "SEARCH")) {
@@ -96,9 +98,8 @@ class GatewayBffTest {
         }
         registry.add("AUTH_ISSUER", () -> ISSUER);
         registry.add("AUTH_INTERNAL_URL", () -> ISSUER);
-        registry.add("gateway.bff.secret-dev-dir", () -> "");
-        registry.add("gateway.bff.web.secret", () -> "test-web-secret");
-        registry.add("gateway.bff.admin.secret", () -> "test-admin-secret");
+        // 클라이언트 인증 키는 임시 디렉터리에 만든다 (홈의 로컬 개발용 파일을 건드리지 않게, ADR 0033)
+        registry.add("gateway.bff.client-key.dev-key-file", () -> CLIENT_KEY_FILE.toString());
         registry.add("gateway.bff.cookie-secure", () -> "false");
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
@@ -355,6 +356,33 @@ class GatewayBffTest {
     // ---- 브라우저 흉내 ----
 
     /** 로그인 시작 → (SAS 는 건너뛰고) 인가 코드 콜백 → 돌아갈 곳 */
+    @Test
+    void 토큰_요청은_시크릿_대신_Gateway_키로_서명한_client_assertion_으로_인증한다() throws Exception {
+        login("/", "localhost:5173");
+        String request = TOKEN_REQUESTS.stream().filter(r -> r.contains("grant_type=authorization_code")).findFirst().orElseThrow();
+        // 공유 시크릿(Basic)은 보내지 않는다 (ADR 0033)
+        assertThat(request).endsWith(" auth=null")
+                .contains("client_assertion_type=" + java.net.URLEncoder.encode(
+                        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", StandardCharsets.UTF_8));
+        String assertion = URLDecoder.decode(request.replaceAll(".*client_assertion=([^& ]+).*", "$1"), StandardCharsets.UTF_8);
+
+        // auth-service 처럼 Gateway 의 /bff/jwks 에서 공개키를 받아 검증한다
+        HttpResponse<String> jwks = browser.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/bff/jwks"))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(jwks.statusCode()).isEqualTo(200);
+        JWKSet keys = JWKSet.parse(jwks.body());
+        assertThat(keys.getKeys()).allSatisfy(k -> assertThat(k.isPrivate()).isFalse());
+        SignedJWT jwt = SignedJWT.parse(assertion);
+        RSAKey key = (RSAKey) keys.getKeyByKeyId(jwt.getHeader().getKeyID());
+        assertThat(jwt.verify(new com.nimbusds.jose.crypto.RSASSAVerifier(key))).isTrue();
+        JWTClaimsSet claims = jwt.getJWTClaimsSet();
+        assertThat(claims.getIssuer()).isEqualTo("gateway-web");
+        assertThat(claims.getSubject()).isEqualTo("gateway-web");
+        // SAS 는 자기 issuer(공개 주소) 기준 aud 만 받는다. 내부 토큰 주소가 아니다
+        assertThat(claims.getAudience()).containsExactly(ISSUER);
+        assertThat(claims.getJWTID()).isNotBlank();
+    }
+
     private String login(String returnTo, String host) throws Exception {
         String start = returnTo == null ? "/oauth2/authorization/auto"
                 : UriComponentsBuilder.fromPath("/oauth2/authorization/auto").queryParam("return_to", returnTo)
@@ -516,6 +544,14 @@ class GatewayBffTest {
             return new RSAKeyGenerator(2048).keyID("bff-test-key").generate();
         } catch (Exception e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    private static java.nio.file.Path tempKeyFile() {
+        try {
+            return java.nio.file.Files.createTempDirectory("gateway-client-key").resolve("client.pem");
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 }
