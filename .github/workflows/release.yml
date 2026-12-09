@@ -48,8 +48,9 @@ env:
 
 jobs:
   # 마지막 배포 이후 main 커밋들의 CI 가 모두 끝나고 통과해야 배포한다. 실패·취소가 있으면 여기서 멈춘다(이미지도 만들지 않음).
-  # 판정 방법은 scripts/release-ci-gate.sh (커밋 하나하나의 CI). 일시 실패는 그 CI 를 다시 돌려 통과시킨 뒤 이 실행을 다시 돌린다
-  # (Re-run failed jobs). 뒤 커밋이 고쳤다면 수동 실행에서 ci_from = 고친 커밋
+  # 판정 방법은 scripts/release-ci-gate.sh: 워크플로마다 범위 안 가장 최근 커밋의 실행(뒤 커밋에서 통과하면 앞 커밋 실패는 지나감),
+  # backend(바뀐 모듈만 빌드)는 커밋 하나하나. 마지막 실행이 일시 실패면 그 CI 를 다시 돌려 통과시킨 뒤 이 실행을 다시 돌린다
+  # (Re-run failed jobs). backend 를 뒤 커밋이 고쳤다면 수동 실행에서 ci_from = 고친 커밋
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 60

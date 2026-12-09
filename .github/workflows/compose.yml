@@ -6,7 +6,7 @@ name: compose
 on:
   push:
     branches: [main]
-    paths: ['infra/**', 'frontend/**', 'services/**', 'libs/**', 'build-logic/**', 'deploy/docker/**', 'scripts/smoke-bff-login.sh', '.github/workflows/compose.yml']
+    paths: ['infra/**', 'frontend/**', 'services/**', 'libs/**', 'build-logic/**', 'deploy/docker/**', 'scripts/smoke-bff-login.sh', 'scripts/lib/smoke-check.sh', '.github/workflows/compose.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -39,22 +39,23 @@ jobs:
 
       - name: 경로 방식 화면·SAS·로그인
         run: |
+          # 확인마다 준비될 때까지 다시 시도하고, 실패하면 어느 확인인지 출력한다 (healthy 직후 앞단이 아직 못 잡는 일시 실패)
+          source scripts/lib/smoke-check.sh
           # 사용자 / , 관리자 /admin/, 인증 화면 /auth/ (<base href> 가 앞 경로), /admin → /admin/, SAS issuer 에 /auth
-          curl -sf http://localhost/orders/1 | grep -q '<base href="/" />'
-          curl -sf http://localhost/admin/products/01900000-0000-7000-8000-000000000001 | grep -q '<base href="/admin/" />'
-          curl -sf http://localhost/auth/signin | grep -q '<base href="/auth/" />'
+          page_has http://localhost/orders/1 '<base href="/" />'
+          page_has http://localhost/admin/products/01900000-0000-7000-8000-000000000001 '<base href="/admin/" />'
+          page_has http://localhost/auth/signin '<base href="/auth/" />'
           # 로그인 기기 API 는 auth-service 로(로그인 안 했으면 401), 기기 화면은 인증 화면
-          [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://localhost/auth/sessions)" = 401 ]
-          curl -sf http://localhost/auth/devices | grep -q '<base href="/auth/" />'
-          [ "$(curl -s -o /dev/null -w '%{redirect_url}' http://localhost/auth)" = http://localhost/auth/ ]
-          [ "$(curl -s -o /dev/null -w '%{redirect_url}' http://localhost/admin)" = http://localhost/admin/ ]
-          curl -sf http://localhost/auth/.well-known/openid-configuration | grep -q '"issuer":"http://localhost/auth"'
+          status_is http://localhost/auth/sessions 401 -H 'Accept: application/json'
+          page_has http://localhost/auth/devices '<base href="/auth/" />'
+          redirect_is http://localhost/auth http://localhost/auth/
+          redirect_is http://localhost/admin http://localhost/admin/
+          page_has http://localhost/auth/.well-known/openid-configuration '"issuer":"http://localhost/auth"'
           # SAS·로그인 경로만 auth-service 로: 관리 엔드포인트는 밖에서 열리지 않는다(인증 화면의 SPA fallback)
           if curl -s http://localhost/auth/actuator/prometheus | grep -q jvm_; then echo "관리 엔드포인트가 밖에 열림: http://localhost/auth/actuator/prometheus" >&2; exit 1; fi
           # 브라우저가 보낸 X-Forwarded-Prefix 는 버린다 (로그인 화면 주소가 위조한 앞 경로로 바뀌지 않는다)
-          loc=$(curl -s -o /dev/null -w '%{redirect_url}' -H 'X-Forwarded-Prefix: /evil' 'http://localhost/auth/oauth2/authorize?response_type=code&client_id=gateway-web&scope=openid&redirect_uri=http://localhost/login/oauth2/code/gateway-web&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256')
-          echo "authorize → $loc"
-          [ "$loc" = http://localhost/auth/signin ]
+          redirect_is 'http://localhost/auth/oauth2/authorize?response_type=code&client_id=gateway-web&scope=openid&redirect_uri=http://localhost/login/oauth2/code/gateway-web&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256' \
+            http://localhost/auth/signin -H 'X-Forwarded-Prefix: /evil'
           BASE_URL=http://localhost bash scripts/smoke-bff-login.sh
 
       - name: 상품 CDC 커넥터·검색 색인
@@ -74,14 +75,15 @@ jobs:
 
       - name: 호스트 방식 화면·SAS·로그인
         run: |
-          curl -sf http://localhost/orders/1 | grep -q '<base href="/" />'
-          curl -sf http://admin.localhost/products/01900000-0000-7000-8000-000000000001 | grep -q '<base href="/" />'
-          curl -sf http://auth.localhost/.well-known/openid-configuration | grep -q '"issuer":"http://auth.localhost"'
-          curl -sf http://auth.localhost/signin | grep -q '<base href="/" />'
-          [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://auth.localhost/sessions)" = 401 ]
+          source scripts/lib/smoke-check.sh
+          page_has http://localhost/orders/1 '<base href="/" />'
+          page_has http://admin.localhost/products/01900000-0000-7000-8000-000000000001 '<base href="/" />'
+          page_has http://auth.localhost/.well-known/openid-configuration '"issuer":"http://auth.localhost"'
+          page_has http://auth.localhost/signin '<base href="/" />'
+          status_is http://auth.localhost/sessions 401 -H 'Accept: application/json'
           if curl -s http://auth.localhost/actuator/prometheus | grep -q jvm_; then echo "관리 엔드포인트가 밖에 열림: http://auth.localhost/actuator/prometheus" >&2; exit 1; fi
           # 관리자 호스트에서 로그인을 시작하면 gateway-admin
-          curl -s -o /dev/null -w '%{redirect_url}' http://admin.localhost/oauth2/authorization/auto | grep -q 'client_id=gateway-admin'
+          redirect_has http://admin.localhost/oauth2/authorization/auto client_id=gateway-admin
           BASE_URL=http://localhost bash scripts/smoke-bff-login.sh
 
       - name: 상태·로그
