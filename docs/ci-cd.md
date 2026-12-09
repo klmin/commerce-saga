@@ -47,7 +47,7 @@ main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 �
 - **필수 status check 는 `ci-passed` 하나**(출처 GitHub Actions, "브랜치 최신 상태 요구"는 끔). CI 가 통과하기 전에는 머지 버튼이 막힌다. 판정은 알림(`notify`)과 떨어져 있어 Discord 가 실패해도 머지에 영향이 없다
 - 머지 조건 중 **마지막 커밋에 Codex 지적 없음은 체크가 아니라 사람이 확인한다** ([PROGRESS 0절](PROGRESS.md))
 - `ci-passed` 이름을 바꾸면 ruleset 도 같이 바꾼다. 다른 워크플로에 같은 이름의 잡을 두지 않는다(필수 체크는 이름으로 매칭되고, 건너뛴 잡도 통과로 친다)
-- **배포는 main CI 가 통과한 커밋만 한다.** squash 머지라 PR 이 main 최신이 아니었으면 합친 결과는 머지 뒤 main CI 에서야 처음 돈다. 그래서 `release` 의 첫 잡(`ci`, `scripts/release-ci-gate.sh`)이 **마지막 배포 이후의 main 커밋들**의 CI(위 표의 CI 워크플로)가 끝나길 기다리고, **커밋 하나하나**의 실행(다시 돌렸으면 마지막 실행)이 모두 통과해야 다음으로 간다. 실패·취소면 이미지도 만들지 않고 멈춘다. 이번 커밋만 보면 부족하다: CI 는 경로로 골라 돌고 backend 는 바뀐 모듈만 빌드해서, A 에서 깨진 모듈이 B 에서는 다시 검증되지 않는다. 같은 이유로 B 의 통과가 A 의 실패를 대신하지 않는다. 실행이 아직 API 에 안 보이는 경우를 놓치지 않으려고, 문서만 바꾼 게 아닌 커밋은 codeql 실행(그런 push 마다 항상 돈다)이 보일 때까지 기다린다. PR 의 `ci-passed` 는 PR 을 main 과 합친 merge 커밋 기준이지만 "브랜치 최신 상태 요구"를 꺼 두어, 머지 사이에 main 이 바뀌면 합친 결과는 main CI 에서 처음 검증된다
+- **배포는 main CI 가 통과한 커밋만 한다.** squash 머지라 PR 이 main 최신이 아니었으면 합친 결과는 머지 뒤 main CI 에서야 처음 돈다. 그래서 `release` 의 첫 잡(`ci`, `scripts/release-ci-gate.sh`)이 **마지막 배포 이후의 main 커밋들**의 CI(위 표의 CI 워크플로)가 끝나길 기다리고, 통과해야 다음으로 간다. 실패·취소면 이미지도 만들지 않고 멈춘다. 워크플로마다 범위 안 **가장 최근 커밋의 실행**(다시 돌렸으면 마지막 실행)으로 판정한다: 뒤 커밋에서 통과하면 앞 커밋의 일시 실패는 지나가고, 이번 커밋에서 경로 필터로 안 돌았으면 마지막으로 돈 커밋의 결과다. backend 만 **커밋 하나하나**가 통과해야 한다: 바뀐 모듈만 빌드해서 A 에서 깨진 모듈이 B 에서는 다시 검증되지 않으므로 B 의 통과가 A 의 실패를 대신하지 않는다(ADR 0014 보완 2026-12-09). 실행이 아직 API 에 안 보이는 경우를 놓치지 않으려고, 문서만 바꾼 게 아닌 커밋은 codeql 실행(그런 push 마다 항상 돈다)이 보일 때까지 기다린다. PR 의 `ci-passed` 는 PR 을 main 과 합친 merge 커밋 기준이지만 "브랜치 최신 상태 요구"를 꺼 두어, 머지 사이에 main 이 바뀌면 합친 결과는 main CI 에서 처음 검증된다
 
 ## 배포 (`release`)
 
@@ -78,7 +78,7 @@ main 머지 → ci: 마지막 배포 이후 main 커밋들의 CI 가 끝나고 �
 - release 커밋은 부모가 (이전 release 커밋, 이번 main 커밋)이라 `release/eks` 는 force push 없이 앞으로만 간다. `git log --first-parent origin/release/eks` 가 배포 이력이다
 - EKS 의 ArgoCD 는 `release/eks` 를 본다(`deploy/argocd/eks/root.yaml`). `release-tags.yaml` 은 apps 차트(`templates/commerce-saga.yaml`)가 `.Files` 로 직접 읽어서 이미 등록된 root 를 다시 apply 하지 않아도 된다. CI 에는 클러스터 권한이 없다
 - 머지가 몰리면 한 번에 하나씩 돈다. 대기 중인 실행은 GitHub 가 최신 것 하나만 남긴다(건너뛴 커밋의 변경은 다음 실행에 포함된다)
-- main CI 가 실패하면 그 뒤 머지의 release 도 멈춘다(실패한 커밋이 범위에 남아 있다). 일시 실패면 그 CI 를 다시 돌려 통과시킨 뒤 release 를 다시 돌린다(Re-run failed jobs). 뒤 커밋이 고쳤다면 고친 커밋의 CI 통과를 확인하고 Actions 에서 release 를 수동 실행하며 `ci_from` = 고친 커밋(그 커밋부터만 판정)
+- main CI 가 실패하면 같은 워크플로가 뒤 커밋에서 통과할 때까지 release 가 멈춘다(backend 는 실패한 커밋이 범위에 남아 있는 동안). 일시 실패면 그 CI 를 다시 돌려 통과시킨 뒤 release 를 다시 돌린다(Re-run failed jobs). backend 를 뒤 커밋이 고쳤다면 고친 커밋의 CI 통과를 확인하고 Actions 에서 release 를 수동 실행하며 `ci_from` = 고친 커밋(그 커밋부터만 판정)
 - 로컬·CI 검증용 ArgoCD(`deploy/argocd/root.yaml`)는 `main` 을 보고 `image.tags` 없이 공통 태그를 쓴다. 자세한 구성은 [deploy/README.md](../deploy/README.md), 결정은 [ADR 0014](adr/0014-k8s-deployment.md)
 
 **롤백**: 옛 release 커밋으로 브랜치를 되돌린다. 그 커밋의 `release-tags.yaml` 이 가리키는 이미지가 GHCR 에 남아 있다.

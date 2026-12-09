@@ -6,13 +6,17 @@
 #   SHA           이번에 배포할 main 커밋
 #   PREV_RELEASE  release/eks 의 현재 커밋 (없으면 비움 = 처음 배포)
 #   WORKFLOWS     배포 전에 통과해야 하는 워크플로 이름 JSON 배열
+#   PER_COMMIT    (선택) 커밋마다 따로 봐야 하는 워크플로 JSON 배열 (기본 ["backend"])
 #   CI_FROM       (선택) 이 커밋부터 SHA 까지만 본다. 앞 커밋의 실패를 뒤 커밋이 고쳤을 때 수동 실행으로 넘긴다
 #   INTERVAL      대기 간격(초, 기본 30)
 #
-# 판정: 마지막 배포 커밋 이후의 main 커밋(SHA 포함) **하나하나**의 CI 실행(같은 커밋을 다시 돌렸으면 마지막 실행)이
-# 모두 통과해야 한다. 이번 커밋만 보면 부족하다: CI 는 경로 필터로 돌고 backend 는 바뀐 모듈만 빌드하므로,
-# 앞 커밋에서 깨진 워크플로·모듈이 이번 커밋에서는 다시 검증되지 않을 수 있다. 같은 이유로 뒤 커밋의 통과가
-# 앞 커밋의 실패를 대신하지 않는다. 뒤 커밋이 고쳤다면 사람이 확인하고 CI_FROM(수동 실행 입력 ci_from)으로 넘긴다.
+# 판정: 마지막 배포 커밋 이후의 main 커밋(SHA 포함)에서 돈 CI 실행(같은 커밋을 다시 돌렸으면 마지막 실행)을 본다.
+# 이번 커밋만 보면 부족하다: CI 는 경로 필터로 돌아서 이번 커밋에서 안 돈 워크플로가 있다.
+# - 워크플로 대부분은 돌 때마다 전체를 검증하므로 범위 안에서 **가장 최근 커밋의 실행** 하나로 판정한다. 뒤 커밋에서
+#   통과했으면 같은 워크플로의 앞 커밋 실패(일시 실패 포함)는 지나간 것으로 본다. 이번 커밋에서 안 돌았으면 마지막으로
+#   돈 커밋의 결과다.
+# - PER_COMMIT 워크플로(backend: 바뀐 모듈만 빌드)는 앞 커밋에서 깨진 모듈이 뒤 커밋에서 다시 빌드되지 않을 수 있어
+#   커밋 **하나하나**가 통과해야 한다. 뒤 커밋이 고쳤다면 사람이 확인하고 CI_FROM(수동 실행 입력 ci_from)으로 넘긴다.
 #
 # 실행이 아직 API 에 안 보이는 것과 경로 필터로 안 도는 것을 구분하려고, 문서만 바꾸지 않은 커밋은 codeql 실행
 # (문서만 바뀐 경우 말고는 항상 돈다)이 보일 때까지 기다린다. 같은 push 의 워크플로 실행은 함께 만들어진다.
@@ -21,6 +25,7 @@ set -euo pipefail
 
 : "${REPO:?}" "${SHA:?}" "${WORKFLOWS:?}"
 INTERVAL=${INTERVAL:-30}
+PER_COMMIT=${PER_COMMIT:-'["backend"]'}
 ALWAYS=codeql
 
 # 마지막 배포 커밋: release-tags.yaml 의 releasedCommit. 옛 형식(파일 없음)이면 release/eks 커밋 자체가 main 커밋
@@ -43,6 +48,7 @@ else
 fi
 [ "${#commits[@]}" -gt 0 ] || { echo "새 커밋 없음"; exit 0; }
 echo "확인할 main 커밋 ${#commits[@]}개: ${commits[*]:0:10}"
+order=$(printf '%s\n' "${commits[@]}" | jq -R . | jq -sc .)   # 새 것부터
 
 # codeql 이 돌아야 하는 커밋 (문서만 바꾼 커밋 제외. codeql 의 paths-ignore 와 같다)
 needs_always=()
@@ -63,16 +69,25 @@ while true; do
   done
 
   # (커밋, 워크플로)마다 마지막 실행
-  picked=$(printf '%s' "$runs" | jq -Rr --argjson w "$WORKFLOWS" '
+  latest=$(printf '%s' "$runs" | jq -Rr --argjson w "$WORKFLOWS" '
     [inputs | select(length > 0) | split("\t") | select(.[1] as $n | $w | index($n))]
     | group_by([.[0], .[1]]) | map(max_by(.[4])) | .[] | @tsv' -n)
+  # 판정할 실행: PER_COMMIT 워크플로는 커밋마다, 나머지는 워크플로마다 가장 최근 커밋(order 의 앞쪽) 하나
+  picked=$(printf '%s\n' "$latest" | jq -Rr --argjson p "$PER_COMMIT" --argjson o "$order" '
+    [inputs | select(length > 0) | split("\t")]
+    | group_by(.[1])
+    | map(if (.[0][1] as $n | $p | index($n)) then .[] else min_by(.[0] as $c | $o | index($c)) end)
+    | .[] | @tsv' -n)
 
   pending=$(printf '%s\n' "$picked" | awk -F'\t' 'NF && $3 != "completed" {printf "%s@%s ", $2, substr($1, 1, 7)}')
+  # 아직 안 만들어진 실행을 가리지 않으려면 커밋마다 codeql 이 보여야 한다 (latest 로 본다)
   for c in "${needs_always[@]}"; do
-    printf '%s\n' "$picked" | awk -F'\t' -v c="$c" -v n="$ALWAYS" '$1 == c && $2 == n {f=1} END {exit !f}' \
+    printf '%s\n' "$latest" | awk -F'\t' -v c="$c" -v n="$ALWAYS" '$1 == c && $2 == n {f=1} END {exit !f}' \
       || pending+="$ALWAYS@${c:0:7}(아직 안 보임) "
   done
-  bad=$(printf '%s\n' "$picked" | awk -F'\t' 'NF && $3 == "completed" && $4 !~ /^(success|skipped|neutral)$/ {print $2 "@" substr($1, 1, 7), $4, $6}')
+  # shellcheck disable=SC2016  # awk 프로그램
+  failed='NF && $3 == "completed" && $4 !~ /^(success|skipped|neutral)$/ {print $2 "@" substr($1, 1, 7), $4, $6}'
+  bad=$(printf '%s\n' "$picked" | awk -F'\t' "$failed")
   total=$(printf '%s\n' "$picked" | awk 'NF' | wc -l)
 
   if [ -n "$bad" ]; then
@@ -81,6 +96,11 @@ while true; do
     exit 1
   fi
   if [ -z "$pending" ]; then
+    passed=$(printf '%s\n' "$latest" | awk -F'\t' "$failed")
+    if [ -n "$passed" ]; then
+      echo "::notice::뒤 커밋에서 같은 워크플로가 통과해 지나간 앞 커밋 실패"
+      printf '%s\n' "$passed"
+    fi
     echo "main CI 실행 $total 개 통과"
     exit 0
   fi
