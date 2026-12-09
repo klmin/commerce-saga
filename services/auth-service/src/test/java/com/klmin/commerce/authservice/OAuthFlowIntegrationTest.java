@@ -6,6 +6,7 @@ import com.klmin.commerce.authservice.auth.application.port.in.SignUpCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpUseCase;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -403,17 +404,23 @@ class OAuthFlowIntegrationTest {
     private List<String> logoutsOfThisUser() throws Exception {
         List<String> result = new java.util.ArrayList<>();
         for (Map.Entry<String, String> entry : ClientAssertions.logoutTokens()) {
-            Jwt token = decode(entry.getValue());
+            // typ 가 logout+jwt 라 Spring 의 JWT 디코더(typ JWT 만)가 아니라 Nimbus 로 서명을 확인한다
+            SignedJWT jwt = SignedJWT.parse(entry.getValue());
+            JWTClaimsSet token = jwt.getJWTClaimsSet();
             if (!userId.toString().equals(token.getSubject())) {
                 continue;
             }
-            assertThat(token.getIssuer().toString()).isEqualTo(ISSUER);
+            JWKSet keys = JWKSet.parse(mvc.perform(get("/oauth2/jwks")).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            RSAKey key = (RSAKey) keys.getKeyByKeyId(jwt.getHeader().getKeyID());
+            assertThat(jwt.verify(new com.nimbusds.jose.crypto.RSASSAVerifier(key.toRSAPublicKey()))).isTrue();
+            assertThat(jwt.getHeader().getType().getType()).isEqualTo("logout+jwt");
+            assertThat(token.getIssuer()).isEqualTo(ISSUER);
             assertThat(token.getAudience()).containsExactly(entry.getKey());
-            assertThat(token.getClaimAsMap("events")).containsOnlyKeys("http://schemas.openid.net/event/backchannel-logout");
-            assertThat(token.getId()).isNotBlank();
+            assertThat(token.getJSONObjectClaim("events")).containsOnlyKeys("http://schemas.openid.net/event/backchannel-logout");
+            assertThat(token.getJWTID()).isNotBlank();
             assertThat(token.getClaims()).doesNotContainKey("nonce");
-            assertThat(SignedJWT.parse(entry.getValue()).getHeader().getType().getType()).isEqualTo("logout+jwt");
-            result.add(entry.getKey() + " " + token.getClaimAsString("sid"));
+            result.add(entry.getKey() + " " + token.getStringClaim("sid"));
         }
         return result;
     }
