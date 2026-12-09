@@ -3,6 +3,7 @@ package com.klmin.commerce.authservice.auth.application.service;
 import com.klmin.commerce.authservice.auth.application.DeviceNotFoundException;
 import com.klmin.commerce.authservice.auth.application.port.in.DeviceResult;
 import com.klmin.commerce.authservice.auth.application.port.out.AuthorizationRecordPort;
+import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogoutPort;
 import com.klmin.commerce.authservice.auth.application.port.out.DevicePort;
 import com.klmin.commerce.authservice.auth.application.port.out.SsoSessionPort;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
@@ -37,6 +38,8 @@ class DeviceServiceTest {
     final Map<String, Instant> liveTokens = new HashMap<>();
     final List<String> revokedDevices = new ArrayList<>();
     final List<UUID> extended = new ArrayList<>();
+    /** Gateway 에 보낸 Back-Channel Logout: "userId sid" (ADR 0034) */
+    final List<String> backChannel = new ArrayList<>();
     /** 이 기기의 인가 기록 삭제가 실패한다 (DB 장애) */
     String failRevokeOf;
 
@@ -103,7 +106,8 @@ class DeviceServiceTest {
                 return 0;
             }
         };
-        service = new DeviceService(devices, sessions, authorizations, Clock.fixed(NOW, ZoneOffset.UTC));
+        BackChannelLogoutPort logouts = (userId, sid) -> backChannel.add(userId + " " + sid);
+        service = new DeviceService(devices, sessions, authorizations, logouts, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private String login(String sessionId, String userAgent) {
@@ -148,6 +152,8 @@ class DeviceServiceTest {
         assertThat(deletedSessions).containsExactly("s-other");
         assertThat(revokedDevices).containsExactly(other);
         assertThat(service.devices(USER, mine)).extracting(DeviceResult::id).containsExactly(mine);
+        // 그 기기의 Gateway 세션도 바로 끝나게 그 SSO 세션의 sid 로 알린다 (ADR 0034)
+        assertThat(backChannel).containsExactly(USER + " " + DeviceService.sid("s-other"));
     }
 
     @Test
@@ -155,6 +161,7 @@ class DeviceServiceTest {
         String mine = login("s-mine", "A");
         assertThatThrownBy(() -> service.logout(USER, mine, mine)).isInstanceOf(DomainValidationException.class);
         assertThat(deletedSessions).isEmpty();
+        assertThat(backChannel).isEmpty();
     }
 
     @Test
@@ -164,6 +171,7 @@ class DeviceServiceTest {
 
         assertThatThrownBy(() -> service.logout(USER, someoneElse, mine)).isInstanceOf(DeviceNotFoundException.class);
         assertThat(deletedSessions).isEmpty();
+        assertThat(backChannel).isEmpty();
     }
 
     @Test
@@ -174,6 +182,8 @@ class DeviceServiceTest {
 
         assertThat(service.logoutOthers(USER, mine)).isEqualTo(2);
         assertThat(deletedSessions).containsExactlyInAnyOrder("s-2", "s-3");
+        assertThat(backChannel).containsExactlyInAnyOrder(USER + " " + DeviceService.sid("s-2"),
+                USER + " " + DeviceService.sid("s-3"));
         assertThat(service.devices(USER, mine)).extracting(DeviceResult::id).containsExactly(mine);
     }
 
@@ -190,6 +200,8 @@ class DeviceServiceTest {
         // 이미 끝낸 기기는 지웠고, 실패한 기기는 기록이 남아 refresh token 을 다시 지울 수 있다
         assertThat(deviceStore.get(USER)).containsKeys(mine, broken).doesNotContainKey(first);
         assertThat(liveSessions).containsKey("s-2");
+        // 알림은 refresh token 까지 지운 기기만 (못 지운 기기를 알리면 Gateway 가 갱신으로 되살린다)
+        assertThat(backChannel).containsExactly(USER + " " + DeviceService.sid("s-1"));
 
         failRevokeOf = null;
         assertThat(service.logoutOthers(USER, mine)).isEqualTo(1);
@@ -212,6 +224,17 @@ class DeviceServiceTest {
 
         assertThat(revokedDevices).containsExactly(mine);
         assertThat(deviceStore.get(USER)).isEmpty();
+        // 같은 브라우저의 다른 화면(호스트 방식의 관리자 화면) Gateway 세션도 끝낸다
+        assertThat(backChannel).containsExactly(USER + " " + DeviceService.sid("s-mine"));
+    }
+
+    @Test
+    void 기기의_sid_는_SSO_세션_id_의_SHA_256_base64url_이고_기기가_없으면_비어_있다() {
+        String mine = login("s-mine", "A");
+        // SAS 가 ID token 에 넣는 값과 같은 식: SHA-256 → base64url(패딩 없음)
+        assertThat(service.sid(USER, mine)).contains("G4pMH68ZLHy2YfC3ljXYhiWHknbncaCbonxPUvM_kc4");
+        assertThat(service.sid(USER, "01900000-0000-7000-8001-0000000000ff")).isEmpty();
+        assertThat(service.sid(OTHER_USER, mine)).isEmpty();
     }
 
     @Test

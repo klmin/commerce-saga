@@ -53,7 +53,7 @@ test("가입하면 바로 로그인되고 가입 축하 포인트 1,000P 가 생
   }).toPass({ timeout: 20_000 });
 });
 
-test("로그인 기기: 다른 브라우저를 로그아웃하면 그 브라우저의 SSO 세션이 끝난다 (후속 5-6)", async ({
+test("로그인 기기: 다른 브라우저를 로그아웃하면 그 브라우저의 SSO 세션과 Gateway 세션이 바로 끝난다 (후속 5-6, ADR 0034)", async ({
   page,
   browser,
 }) => {
@@ -61,6 +61,8 @@ test("로그인 기기: 다른 브라우저를 로그아웃하면 그 브라우�
   const loginId = await signUpFresh(page);
   const other = await (await browser.newContext()).newPage();
   await login(other, "/", loginId, "e2e-password");
+  // 로그아웃 전: 다른 브라우저는 자기 Gateway 세션으로 API 를 부른다
+  expect((await other.request.get("/api/me")).status()).toBe(200);
 
   // 사용자 화면 헤더의 내 정보 메뉴 → 인증 화면의 기기 목록 (SSO 세션이 있어 로그인 화면 없이)
   await page.getByRole("button", { name: "내 정보" }).click();
@@ -73,7 +75,9 @@ test("로그인 기기: 다른 브라우저를 로그아웃하면 그 브라우�
   await page.getByRole("button", { name: "다른 기기 모두 로그아웃" }).click();
   await expect(devices.getByRole("listitem")).toHaveCount(1);
 
-  // 로그아웃된 브라우저: SSO 세션이 없어 기기 화면을 열면 로그인 화면으로
+  // 로그아웃된 브라우저: access token 이 아직 남았어도 Gateway 세션이 바로 끝나 API 는 401 (Back-Channel Logout, ADR 0034)
+  expect((await other.request.get("/api/me")).status()).toBe(401);
+  // SSO 세션도 없어 기기 화면을 열면 로그인 화면으로
   await other.getByRole("button", { name: "내 정보" }).click();
   await other.getByRole("menuitem", { name: "로그인 기기" }).click();
   await expect(other).toHaveURL(/\/signin/);

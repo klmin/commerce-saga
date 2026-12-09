@@ -2,6 +2,7 @@ package com.klmin.commerce.authservice.auth.adapter.in.oauth;
 
 import com.klmin.commerce.authservice.auth.application.InvalidCredentialsException;
 import com.klmin.commerce.authservice.auth.application.port.in.AuthenticatedUserResult;
+import com.klmin.commerce.authservice.auth.application.port.in.ManageDevicesUseCase;
 import com.klmin.commerce.authservice.auth.application.port.in.TokenClaimsUseCase;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
@@ -21,14 +22,20 @@ import java.util.UUID;
  * <p>
  * 역할은 로그인 때 값이 아니라 <b>토큰을 만들 때마다 DB 에서</b> 읽는다. refresh 로 새 토큰을 받을 때 역할 변경이 반영되고,
  * 정지·삭제된 사용자는 {@code invalid_grant} 로 갱신이 거절된다.
+ * <p>
+ * ID token 의 {@code sid} 는 인가 기록의 기기({@code device_id})로 찾은 SSO 세션 id 의 해시로 늘 넣는다 (ADR 0034).
+ * SAS 도 같은 식으로 넣지만 세션 목록을 Pod 메모리에서 찾아 다른 Pod·재시작 뒤면 빠진다. Gateway 는 이 값으로 로그인 세션을 기억해
+ * Back-Channel Logout 을 받는다. 기기 기록이 없으면(예전 세션) SAS 값 그대로
  */
 @Component
 class UserClaimsTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingContext> {
 
     private final TokenClaimsUseCase useCase;
+    private final ManageDevicesUseCase devices;
 
-    UserClaimsTokenCustomizer(TokenClaimsUseCase useCase) {
+    UserClaimsTokenCustomizer(TokenClaimsUseCase useCase, ManageDevicesUseCase devices) {
         this.useCase = useCase;
+        this.devices = devices;
     }
 
     @Override
@@ -51,5 +58,11 @@ class UserClaimsTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCont
         // 변경 가능한 ArrayList 로: SAS 는 토큰 클레임을 인가 기록(JSON)에 저장하고 다시 읽는데, 역직렬화 허용 목록에
         // List.of 계열(ImmutableCollections)은 없다
         context.getClaims().claim("roles", new ArrayList<>(user.roles().stream().sorted().toList()));
+        if (idToken && context.getAuthorization() != null) {
+            String deviceId = context.getAuthorization().getAttribute(DeviceTaggingAuthorizationService.ATTRIBUTE);
+            if (deviceId != null) {
+                devices.sid(userId, deviceId).ifPresent(sid -> context.getClaims().claim("sid", sid));
+            }
+        }
     }
 }

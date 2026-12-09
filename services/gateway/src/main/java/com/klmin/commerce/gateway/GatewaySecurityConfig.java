@@ -1,14 +1,17 @@
 package com.klmin.commerce.gateway;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.oauth2.client.oidc.server.session.ReactiveOidcSessionRegistry;
 import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
@@ -23,10 +26,13 @@ import org.springframework.security.web.server.csrf.CookieServerCsrfTokenReposit
 import org.springframework.security.web.server.csrf.CsrfToken;
 import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
+import org.springframework.session.ReactiveSessionRepository;
+import org.springframework.session.Session;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.util.Set;
 
 /**
@@ -46,6 +52,9 @@ import java.util.Set;
  * </ul>
  * <b>CSRF</b>: 쿠키가 실린 상태 변경 요청만 검사한다(Bearer 만 쓰는 요청은 브라우저가 자동으로 싣는 자격 증명이 없다).
  * 토큰은 쿠키 {@code XSRF-TOKEN}(JS 가 읽음) → SPA 가 헤더 {@code X-XSRF-TOKEN} 또는 폼 {@code _csrf} 로 돌려보낸다.
+ * <p>
+ * <b>Back-Channel Logout</b>(ADR 0034): auth-service 가 기기를 로그아웃하면 {@code POST /logout/connect/back-channel/{클라이언트}} 로
+ * logout token 을 보낸다. 그 SSO 세션({@code sid})으로 로그인한 Gateway 세션을 지운다(쿠키 없는 요청이라 CSRF 검사 대상이 아니다)
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
@@ -59,9 +68,18 @@ class GatewaySecurityConfig {
         return new BffLoginFlow(properties, registrations);
     }
 
+    /** SSO 세션 ↔ Gateway 세션 목록 (ADR 0034). 보존은 로그인 최대 수명(refresh token 14일) */
+    @Bean
+    ReactiveOidcSessionRegistry oidcSessionRegistry(ReactiveStringRedisTemplate redis,
+                                                    @Value("${gateway.bff.backchannel.registry-ttl:14d}") Duration ttl) {
+        return new RedisOidcSessionRegistry(redis, ttl);
+    }
+
     @Bean
     SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, BffLoginFlow flow,
-                                                  ServerOAuth2AuthorizedClientRepository authorizedClients) {
+                                                  ServerOAuth2AuthorizedClientRepository authorizedClients,
+                                                  ReactiveOidcSessionRegistry oidcSessions,
+                                                  ReactiveSessionRepository<? extends Session> sessions) {
         CookieServerCsrfTokenRepository csrfTokens = CookieServerCsrfTokenRepository.withHttpOnlyFalse();
         csrfTokens.setCookiePath("/");
         return http
@@ -84,6 +102,7 @@ class GatewaySecurityConfig {
                 .oauth2Login(login -> login
                         .authorizationRequestResolver(flow.authorizationRequestResolver())
                         .authorizedClientRepository(authorizedClients)
+                        .oidcSessionRegistry(oidcSessions)
                         .authenticationSuccessHandler(flow.successHandler())
                         .authenticationFailureHandler(flow.failureHandler()))
                 .logout(logout -> logout
@@ -91,6 +110,9 @@ class GatewaySecurityConfig {
                         .logoutHandler(new DelegatingServerLogoutHandler(new SecurityContextServerLogoutHandler(),
                                 new WebSessionServerLogoutHandler()))
                         .logoutSuccessHandler(flow.logoutSuccessHandler()))
+                .oidcLogout(oidc -> oidc
+                        .oidcSessionRegistry(oidcSessions)
+                        .backChannel(back -> back.logoutHandler(new BackChannelSessionDeleter(oidcSessions, sessions))))
                 .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.jwtAuthenticationConverter(rolesConverter())))
                 // 화면이 아니라 API 라 로그인 화면으로 보내지 않는다
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusServerEntryPoint(HttpStatus.UNAUTHORIZED)))
