@@ -10,9 +10,9 @@ export function Brand({ label, labelClassName }: { label?: string; labelClassNam
         aria-hidden="true"
         className="flex size-7 items-center justify-center rounded-md bg-primary text-sm text-primary-foreground"
       >
-        cs
+        O
       </span>
-      commerce-saga
+      Orderly
       {label && (
         <span
           className={`rounded-full px-2 py-0.5 text-xs font-medium ${labelClassName ?? "bg-secondary text-secondary-foreground"}`}

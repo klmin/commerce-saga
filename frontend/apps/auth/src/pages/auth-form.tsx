@@ -94,9 +94,9 @@ function AuthAside() {
           aria-hidden="true"
           className="flex size-7 items-center justify-center rounded-md bg-white text-sm text-violet-700"
         >
-          cs
+          O
         </span>
-        commerce-saga
+        Orderly
         <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs font-medium">계정</span>
       </span>
       <div className="flex flex-col gap-6">
@@ -114,9 +114,7 @@ function AuthAside() {
           ))}
         </ul>
       </div>
-      <p className="text-xs text-violet-200">
-        commerce-saga 인증 서버 (Spring Authorization Server)
-      </p>
+      <p className="text-xs text-violet-200">Orderly 인증 서버 (Spring Authorization Server)</p>
       {/* 장식용 원 */}
       <div
         aria-hidden="true"
