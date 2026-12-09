@@ -2,6 +2,7 @@ package com.klmin.commerce.gateway;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -15,11 +16,11 @@ import java.util.Locale;
  * @param adminHome          관리자 화면. 절대 주소 또는 경로({@code /admin/})
  * @param web                {@code gateway-web} 클라이언트
  * @param admin              {@code gateway-admin} 클라이언트
- * @param secretDevDir       시크릿을 외부에서 주지 않았을 때 읽는 로컬 개발용 파일 디렉터리(auth-service 와 같은 파일)
+ * @param clientKey          SAS 토큰 요청에 붙이는 클라이언트 인증(private_key_jwt) 서명 키 (ADR 0033)
  */
 @ConfigurationProperties("gateway.bff")
 record BffProperties(String issuer, String internalUrl, String adminClientHost, String webHome, String adminHome,
-                     Client web, Client admin, String secretDevDir) {
+                     Client web, Client admin, ClientKey clientKey) {
 
     static final String WEB = "gateway-web";
     static final String ADMIN = "gateway-admin";
@@ -28,18 +29,35 @@ record BffProperties(String issuer, String internalUrl, String adminClientHost, 
         if (issuer == null || issuer.isBlank() || issuer.endsWith("/")) {
             throw new IllegalStateException("gateway.bff.issuer(AUTH_ISSUER) 가 필요하고 / 로 끝나면 안 된다: " + issuer);
         }
+        clientKey = clientKey == null ? new ClientKey(null, null, null, null) : clientKey;
         adminClientHost = adminClientHost == null ? "" : adminClientHost.strip().toLowerCase(Locale.ROOT);
     }
 
     /**
-     * @param secret      외부에서 주는 시크릿({@code GATEWAY_WEB_CLIENT_SECRET} 등). 비면 개발용 파일
      * @param redirectUri 인가 코드 콜백. auth-service 에 등록된 값과 정확히 같아야 한다
      */
-    record Client(String secret, String redirectUri) {
+    record Client(String redirectUri) {
+    }
 
-        @Override
-        public String toString() {
-            return "Client[secret=***, redirectUri=" + redirectUri + "]";
+    /**
+     * Gateway 의 클라이언트 인증 키 (ADR 0033). 고르는 순서는 auth-service 서명 키(ADR 0008)와 같다:
+     * 1. 주입받은 키(privateKeyLocation + keyId, k8s Secret)  2. 로컬 개발용 키 파일(있으면 쓰고 없으면 만든다).
+     * 둘 다 없으면 기동 실패(Gateway 가 여럿이면 같은 키여야 해서 임시 키는 쓰지 않는다)
+     *
+     * @param keyId              kid. client_assertion 헤더와 {@code /bff/jwks} 에 들어가 auth-service 가 키를 고른다
+     * @param privateKeyLocation RSA PKCS#8 PEM (예: {@code file:/etc/gateway-client-key/private.pem})
+     * @param devKeyFile         로컬 개발용 키 파일 경로
+     * @param publishedKeys      서명하지 않고 JWKS 에만 함께 내보낼 공개키. 키를 바꿀 때 다음 키를 미리(1단계), 바꾼 뒤에는 이전 키를(2단계)
+     *                           넣어 롤링 중 어느 Pod 의 JWKS 를 읽어도 두 키가 다 보이게 한다 (ADR 0033 "키 교체")
+     */
+    record ClientKey(String keyId, String privateKeyLocation, String devKeyFile, List<PublishedKey> publishedKeys) {
+
+        ClientKey {
+            publishedKeys = publishedKeys == null ? List.of() : List.copyOf(publishedKeys);
+        }
+
+        /** @param publicKeyLocation RSA 공개키 (X.509 PEM) */
+        record PublishedKey(String keyId, String publicKeyLocation) {
         }
     }
 }

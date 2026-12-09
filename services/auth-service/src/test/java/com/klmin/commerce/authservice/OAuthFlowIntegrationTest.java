@@ -43,9 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Gateway(BFF)가 할 일을 테스트가 대신한다: 인가 요청(PKCE) → 로그인 화면 → 폼 로그인 → 인가 코드 → 토큰 교환 → refresh.
  */
 // AuthIntegrationTest 와 같은 설정이라 스프링 컨텍스트(컨테이너 포함)를 같이 쓴다
-@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
-        "auth.oauth.secret-dev-dir=", "auth.oauth.clients.gateway-web.secret=test-web-secret",
-        "auth.oauth.clients.gateway-admin.secret=test-admin-secret"})
+@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file="})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
@@ -53,7 +51,6 @@ class OAuthFlowIntegrationTest {
 
     static final String ISSUER = "http://localhost:5175";
     static final String CLIENT = "gateway-web";
-    static final String SECRET = "test-web-secret";
     static final String REDIRECT = "http://localhost:5173/login/oauth2/code/gateway-web";
     static final String SESSION = "AUTH_SESSION";
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -245,8 +242,16 @@ class OAuthFlowIntegrationTest {
     }
 
     @Test
-    void 틀린_client_secret_으로는_토큰을_받을_수_없다() throws Exception {
-        mvc.perform(post("/oauth2/token").with(httpBasic(CLIENT, "wrong"))
+    void Gateway_키가_아닌_키로_서명한_client_assertion_이나_시크릿으로는_토큰을_받을_수_없다() throws Exception {
+        mvc.perform(post("/oauth2/token").with(ClientAssertions.forgedClientAssertion(CLIENT, ISSUER))
+                        .param("grant_type", "refresh_token").param("refresh_token", "x"))
+                .andExpect(status().isUnauthorized());
+        // 공유 시크릿(client_secret_basic)은 더 받지 않는다 (ADR 0033)
+        mvc.perform(post("/oauth2/token").with(httpBasic(CLIENT, "test-web-secret"))
+                        .param("grant_type", "refresh_token").param("refresh_token", "x"))
+                .andExpect(status().isUnauthorized());
+        // aud 가 SAS issuer 가 아니면(내부 토큰 주소 등) 거절
+        mvc.perform(post("/oauth2/token").with(ClientAssertions.clientAssertion(CLIENT, "http://auth-service:8086/oauth2/token"))
                         .param("grant_type", "refresh_token").param("refresh_token", "x"))
                 .andExpect(status().isUnauthorized());
     }
@@ -398,7 +403,7 @@ class OAuthFlowIntegrationTest {
     }
 
     static MockHttpServletRequestBuilder refresh(String refreshToken) {
-        return post("/oauth2/token").with(httpBasic(CLIENT, SECRET))
+        return post("/oauth2/token").with(ClientAssertions.clientAssertion(CLIENT, ISSUER))
                 .param("grant_type", "refresh_token").param("refresh_token", refreshToken);
     }
 
@@ -492,7 +497,7 @@ class OAuthFlowIntegrationTest {
             assertThat(callback).startsWith(REDIRECT + "?code=");
             String code = UriComponentsBuilder.fromUriString(callback).build().getQueryParams().getFirst("code");
 
-            JsonNode token = json(mvc.perform(post("/oauth2/token").with(httpBasic(CLIENT, SECRET))
+            JsonNode token = json(mvc.perform(post("/oauth2/token").with(ClientAssertions.clientAssertion(CLIENT, ISSUER))
                             .param("grant_type", "authorization_code")
                             .param("code", java.net.URLDecoder.decode(code, StandardCharsets.UTF_8))
                             .param("redirect_uri", REDIRECT)

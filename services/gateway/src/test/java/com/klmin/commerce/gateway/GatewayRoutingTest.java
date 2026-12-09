@@ -59,6 +59,8 @@ class GatewayRoutingTest {
 
     private final HttpClient http = HttpClient.newHttpClient();
 
+    private static final java.nio.file.Path CLIENT_KEY_FILE = tempKeyFile();
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         String base = "http://localhost:" + DOWNSTREAM.getAddress().getPort();
@@ -67,10 +69,8 @@ class GatewayRoutingTest {
         }
         registry.add("AUTH_INTERNAL_URL", () -> base);
         registry.add("AUTH_ISSUER", () -> ISSUER);
-        // BFF 클라이언트 시크릿은 테스트용 값 (로컬 개발용 파일을 만들지 않게)
-        registry.add("gateway.bff.secret-dev-dir", () -> "");
-        registry.add("gateway.bff.web.secret", () -> "test-web-secret");
-        registry.add("gateway.bff.admin.secret", () -> "test-admin-secret");
+        // 클라이언트 인증 키는 임시 디렉터리에 만든다 (홈의 로컬 개발용 파일을 건드리지 않게, ADR 0033)
+        registry.add("gateway.bff.client-key.dev-key-file", () -> CLIENT_KEY_FILE.toString());
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
     }
@@ -254,6 +254,14 @@ class GatewayRoutingTest {
             return server;
         } catch (IOException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    private static java.nio.file.Path tempKeyFile() {
+        try {
+            return java.nio.file.Files.createTempDirectory("gateway-client-key").resolve("client.pem");
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 }

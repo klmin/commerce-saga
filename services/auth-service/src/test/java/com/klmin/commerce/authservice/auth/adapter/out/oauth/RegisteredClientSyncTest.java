@@ -1,16 +1,15 @@
 package com.klmin.commerce.authservice.auth.adapter.out.oauth;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.security.crypto.factory.PasswordEncoderFactories;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,88 +17,86 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** 클라이언트 시크릿 찾는 순서와 시작할 때 DB 에 맞추는 규칙 (설계 문서 6절) */
+/** 시작할 때 설정의 클라이언트를 DB 에 맞추는 규칙 (설계 문서 6절, private_key_jwt 는 ADR 0033) */
 class RegisteredClientSyncTest {
 
+    private static final String JWKS = "http://gateway:8000/bff/jwks";
+
     private final InMemoryClients repository = new InMemoryClients();
-    private final PasswordEncoder encoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
-
-    @TempDir
-    Path dir;
 
     @Test
-    void 외부에서_준_시크릿이_있으면_그_값() {
-        assertThat(ClientSecretSource.resolve("gateway-web", " given ", dir.toString())).isEqualTo("given");
-        assertThat(dir.resolve("oauth-client-gateway-web.secret")).doesNotExist();
-    }
-
-    @Test
-    void 없으면_개발용_파일을_만들고_다음에는_같은_값을_읽는다() throws Exception {
-        String first = ClientSecretSource.resolve("gateway-web", "", dir.toString());
-        String second = ClientSecretSource.resolve("gateway-web", null, dir.toString());
-        assertThat(first).hasSizeGreaterThanOrEqualTo(43).isEqualTo(second);
-        assertThat(Files.readString(dir.resolve("oauth-client-gateway-web.secret")).strip()).isEqualTo(first);
-    }
-
-    @Test
-    void 외부_값도_개발용_디렉터리도_없으면_기동_실패() {
-        assertThatThrownBy(() -> ClientSecretSource.resolve("gateway-admin", "", ""))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("GATEWAY_ADMIN_CLIENT_SECRET");
-    }
-
-    @Test
-    void 없으면_해시로_등록하고_같은_설정으로_다시_돌면_바꾸지_않는다() {
+    void 없으면_시크릿_없이_private_key_jwt_로_등록하고_같은_설정으로_다시_돌면_바꾸지_않는다() {
         RegisteredClientSync sync = sync(config("http://localhost:5173/login/oauth2/code/gateway-web"));
 
-        sync.sync("gateway-web", config("http://localhost:5173/login/oauth2/code/gateway-web"), "secret-1");
+        sync.sync("gateway-web", config("http://localhost:5173/login/oauth2/code/gateway-web"));
         RegisteredClient saved = repository.findByClientId("gateway-web");
         assertThat(saved.getId()).isEqualTo("gateway-web");
-        assertThat(saved.getClientSecret()).startsWith("{bcrypt}").doesNotContain("secret-1");
-        assertThat(encoder.matches("secret-1", saved.getClientSecret())).isTrue();
+        assertThat(saved.getClientSecret()).isNull();
+        assertThat(saved.getClientAuthenticationMethods()).containsExactly(ClientAuthenticationMethod.PRIVATE_KEY_JWT);
+        assertThat(saved.getClientSettings().getJwkSetUrl()).isEqualTo(JWKS);
+        assertThat(saved.getClientSettings().getTokenEndpointAuthenticationSigningAlgorithm())
+                .isEqualTo(SignatureAlgorithm.RS256);
         assertThat(saved.getClientSettings().isRequireProofKey()).isTrue();
         assertThat(saved.getClientSettings().isRequireAuthorizationConsent()).isFalse();
         // refresh token 은 갱신마다 바꾼다 (ADR 0031)
         assertThat(saved.getTokenSettings().isReuseRefreshTokens()).isFalse();
 
-        sync.sync("gateway-web", config("http://localhost:5173/login/oauth2/code/gateway-web"), "secret-1");
+        sync.sync("gateway-web", config("http://localhost:5173/login/oauth2/code/gateway-web"));
         assertThat(repository.saves).isEqualTo(1);
-        assertThat(repository.findByClientId("gateway-web").getClientSecret()).isEqualTo(saved.getClientSecret());
     }
 
     @Test
-    void 시크릿이_바뀌면_해시를_바꾸고_redirect_URI_가_바뀌면_갱신한다() {
+    void 예전_시크릿_방식으로_저장된_클라이언트는_시크릿을_지우고_private_key_jwt_로_바꾼다() {
+        repository.save(RegisteredClient.withId("gateway-web").clientId("gateway-web")
+                .clientSecret("{bcrypt}old-hash")
+                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("http://localhost:5173/cb")
+                .build());
+        Instant issuedAt = repository.findByClientId("gateway-web").getClientIdIssuedAt();
+
+        sync(config("http://localhost:5173/cb")).sync("gateway-web", config("http://localhost:5173/cb"));
+        RegisteredClient migrated = repository.findByClientId("gateway-web");
+        assertThat(migrated.getClientSecret()).isNull();
+        assertThat(migrated.getClientAuthenticationMethods()).containsExactly(ClientAuthenticationMethod.PRIVATE_KEY_JWT);
+        assertThat(migrated.getClientIdIssuedAt()).isEqualTo(issuedAt);
+    }
+
+    @Test
+    void redirect_URI_나_JWKS_주소가_바뀌면_갱신한다() {
         RegisteredClientSync sync = sync(config("http://localhost:5173/cb"));
-        sync.sync("gateway-web", config("http://localhost:5173/cb"), "secret-1");
+        sync.sync("gateway-web", config("http://localhost:5173/cb"));
 
-        sync.sync("gateway-web", config("http://localhost:5173/cb"), "secret-2");
-        RegisteredClient rotated = repository.findByClientId("gateway-web");
-        assertThat(encoder.matches("secret-2", rotated.getClientSecret())).isTrue();
-        assertThat(encoder.matches("secret-1", rotated.getClientSecret())).isFalse();
+        sync.sync("gateway-web", config("https://example.com/login/oauth2/code/gateway-web"));
+        assertThat(repository.findByClientId("gateway-web").getRedirectUris())
+                .containsExactly("https://example.com/login/oauth2/code/gateway-web");
 
-        sync.sync("gateway-web", config("https://example.com/login/oauth2/code/gateway-web"), "secret-2");
-        RegisteredClient moved = repository.findByClientId("gateway-web");
-        assertThat(moved.getRedirectUris()).containsExactly("https://example.com/login/oauth2/code/gateway-web");
-        assertThat(moved.getClientSecret()).isEqualTo(rotated.getClientSecret());
-        assertThat(moved.getClientIdIssuedAt()).isEqualTo(rotated.getClientIdIssuedAt());
+        sync.sync("gateway-web", new OAuthClientProperties.Client(List.of("https://example.com/login/oauth2/code/gateway-web"),
+                List.of("http://localhost:5173/"), "http://gateway-2:8000/bff/jwks"));
+        assertThat(repository.findByClientId("gateway-web").getClientSettings().getJwkSetUrl())
+                .isEqualTo("http://gateway-2:8000/bff/jwks");
         assertThat(repository.saves).isEqualTo(3);
     }
 
     @Test
-    void redirect_URI_가_없으면_기동_실패() {
+    void redirect_URI_나_JWKS_주소가_없으면_기동_실패() {
         RegisteredClientSync sync = sync(config());
-        assertThatThrownBy(() -> sync.sync("gateway-web", config(), "secret-1"))
+        assertThatThrownBy(() -> sync.sync("gateway-web", config()))
                 .isInstanceOf(IllegalStateException.class);
+        OAuthClientProperties.Client noJwks = new OAuthClientProperties.Client(List.of("http://localhost:5173/cb"),
+                List.of(), " ");
+        assertThatThrownBy(() -> sync.sync("gateway-web", noJwks))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("GATEWAY_CLIENT_JWKS_URL");
     }
 
     private RegisteredClientSync sync(OAuthClientProperties.Client client) {
-        OAuthClientProperties properties = new OAuthClientProperties(Map.of("gateway-web", client), dir.toString(),
+        OAuthClientProperties properties = new OAuthClientProperties(Map.of("gateway-web", client),
                 Duration.ofMinutes(15), Duration.ofDays(14), null);
-        return new RegisteredClientSync(repository, encoder, properties, Clock.systemUTC());
+        return new RegisteredClientSync(repository, properties, Clock.systemUTC());
     }
 
     private static OAuthClientProperties.Client config(String... redirectUris) {
-        return new OAuthClientProperties.Client(null, List.of(redirectUris), List.of("http://localhost:5173/"));
+        return new OAuthClientProperties.Client(List.of(redirectUris), List.of("http://localhost:5173/"), JWKS);
     }
 
     private static final class InMemoryClients implements RegisteredClientRepository {

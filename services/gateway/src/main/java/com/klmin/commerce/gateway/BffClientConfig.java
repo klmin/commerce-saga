@@ -12,6 +12,12 @@ import org.springframework.security.oauth2.client.RefreshOidcUserReactiveOAuth2A
 import org.springframework.security.oauth2.client.RefreshTokenReactiveOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcReactiveOAuth2UserService;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
+import org.springframework.security.oauth2.client.endpoint.AbstractOAuth2AuthorizationGrantRequest;
+import org.springframework.security.oauth2.client.endpoint.NimbusJwtClientAuthenticationParametersConverter;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.endpoint.ReactiveOAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.WebClientReactiveAuthorizationCodeTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.WebClientReactiveRefreshTokenTokenResponseClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.InMemoryReactiveClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
@@ -60,11 +66,10 @@ class BffClientConfig {
     }
 
     private static ClientRegistration registration(String id, BffProperties.Client client, BffProperties properties) {
-        String secret = ClientSecretSource.resolve(id, client.secret(), properties.secretDevDir());
         return ClientRegistration.withRegistrationId(id)
                 .clientId(id)
-                .clientSecret(secret)
-                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                // 공유 시크릿 대신 Gateway 키로 서명한 client_assertion (ADR 0033, accessTokenResponseClient 가 붙인다)
+                .clientAuthenticationMethod(ClientAuthenticationMethod.PRIVATE_KEY_JWT)
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 // 설정값 그대로 (auth-service 에 등록된 값과 정확히 같다). 요청 주소로 만들면 전달 헤더를 믿어야 한다
                 .redirectUri(client.redirectUri())
@@ -78,6 +83,29 @@ class BffClientConfig {
                 // 브라우저가 가는 주소라 공개 주소
                 .providerConfigurationMetadata(Map.of("end_session_endpoint", properties.issuer() + "/connect/logout"))
                 .build();
+    }
+
+    /**
+     * 토큰 요청(인가 코드 교환·refresh)에 client_assertion 을 붙인다 (private_key_jwt, RFC 7523, ADR 0033).
+     * {@code aud} 는 SAS 공개 issuer 로 바꾼다: 기본값은 요청을 보내는 토큰 주소인데, Gateway 는 내부 주소로 보내고
+     * SAS 는 자기 issuer(공개 주소) 기준 값만 받는다
+     */
+    private static <T extends AbstractOAuth2AuthorizationGrantRequest> NimbusJwtClientAuthenticationParametersConverter<T>
+            clientAssertion(ClientKeyConfig.ClientKeys keys, String issuer) {
+        NimbusJwtClientAuthenticationParametersConverter<T> converter = new NimbusJwtClientAuthenticationParametersConverter<>(
+                registration -> ClientAuthenticationMethod.PRIVATE_KEY_JWT.equals(registration.getClientAuthenticationMethod())
+                        ? keys.signingKey() : null);
+        converter.setJwtClientAssertionCustomizer(context -> context.getClaims().audience(List.of(issuer)));
+        return converter;
+    }
+
+    /** 로그인(oauth2Login)의 인가 코드 교환. 이 타입의 빈이 있으면 ServerHttpSecurity 가 쓴다 */
+    @Bean
+    ReactiveOAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> authorizationCodeTokenResponseClient(
+            ClientKeyConfig.ClientKeys keys, BffProperties properties) {
+        WebClientReactiveAuthorizationCodeTokenResponseClient client = new WebClientReactiveAuthorizationCodeTokenResponseClient();
+        client.addParametersConverter(clientAssertion(keys, properties.issuer()));
+        return client;
     }
 
     @Bean
@@ -99,6 +127,8 @@ class BffClientConfig {
             ReactiveSessionRepository<? extends Session> sessions,
             ReactiveStringRedisTemplate redis,
             MeterRegistry meters,
+            ClientKeyConfig.ClientKeys keys,
+            BffProperties properties,
             @Value("${gateway.bff.refresh.clock-skew:60s}") Duration clockSkew,
             @Value("${gateway.bff.refresh.lock-ttl:10s}") Duration lockTtl,
             @Value("${gateway.bff.refresh.wait-timeout:10s}") Duration waitTimeout,
@@ -111,6 +141,9 @@ class BffClientConfig {
         RefreshTokenReactiveOAuth2AuthorizedClientProvider refresh = new RefreshTokenReactiveOAuth2AuthorizedClientProvider();
         refresh.setAuthorizationSuccessHandler(refreshedUser);
         refresh.setClockSkew(clockSkew);
+        WebClientReactiveRefreshTokenTokenResponseClient refreshClient = new WebClientReactiveRefreshTokenTokenResponseClient();
+        refreshClient.addParametersConverter(clientAssertion(keys, properties.issuer()));
+        refresh.setAccessTokenResponseClient(refreshClient);
 
         DefaultReactiveOAuth2AuthorizedClientManager manager =
                 new DefaultReactiveOAuth2AuthorizedClientManager(registrations, authorizedClients);

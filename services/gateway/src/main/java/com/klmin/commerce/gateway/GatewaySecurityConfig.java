@@ -75,6 +75,8 @@ class GatewaySecurityConfig {
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .pathMatchers("/oauth2/authorization/**", "/login/oauth2/code/**").permitAll()
+                        // 클라이언트 인증 공개키 (ADR 0033). auth-service 가 내부 주소로 읽는다
+                        .pathMatchers(HttpMethod.GET, ClientJwksController.PATH).permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/stocks/**", "/api/products", "/api/products/**", "/api/search/**").permitAll()
                         .pathMatchers("/api/admin/**").hasRole("ADMIN")
                         .pathMatchers("/api/**").authenticated()

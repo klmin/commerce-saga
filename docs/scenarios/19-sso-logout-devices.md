@@ -8,7 +8,7 @@
 | 19b | SSO: 사용자 화면에서 로그인한 브라우저는 관리자 화면(`gateway-admin`)에 로그인 화면 없이 들어간다(SSO 세션 `AUTH_SESSION`) |
 | 19c | 로그아웃: Gateway 세션 삭제 → SAS OIDC 로그아웃(`/connect/logout`) → 이 브라우저의 SSO 세션과 **이 기기의** 인가 기록(refresh token) 삭제 → 다시 열면 로그인 화면. 다른 기기는 그대로 |
 | 19d | 로그인 기기: 기기 = 브라우저 하나의 SSO 세션. 목록(지금 기기 표시), 다른 기기 하나·모두 로그아웃 → 그 브라우저의 SSO 세션과 refresh token 삭제(그 기기의 refresh `invalid_grant`, 다시 열면 로그인 화면). 지금 기기는 기기 화면에서 지우지 않는다(400), 남의·없는 기기 404, CSRF 헤더 없으면 403, 로그인 안 했으면 401 |
-| 19e | 클라이언트 시크릿 교체: Gateway·auth-service 가 같은 출처(외부 변수 → 시크릿 파일)에서 읽고, auth-service 는 시작할 때 해시를 비교해 바뀌었으면 갱신한다. 둘 다 새 값으로 다시 띄우면 로그인이 된다 |
+| 19e | 클라이언트 인증 키 교체(ADR 0033, 예전엔 공유 시크릿): Gateway 만 새 키로 다시 띄우면 auth-service 는 모르는 kid 를 보고 Gateway 의 `/bff/jwks` 를 다시 읽어 로그인이 된다. auth-service 는 Gateway 의 비밀을 갖지 않는다 |
 
 ## 재현·근거
 
@@ -20,14 +20,14 @@
 | 19c·19d | `services/auth-service` `OAuthFlowIntegrationTest` (Postgres + Redis) | SSO 로그아웃은 이 기기의 refresh 만 막는다, 기기 목록·다른 기기 로그아웃(그 기기 refresh `400`, 지금 기기 `200`, 그 기기 인가 요청은 로그인 화면), 다른 기기 모두 로그아웃, 지금 기기 400·없는 기기 404·CSRF 없음 403, 로그인 안 함 401·`/sessions/login` 은 로그인 화면을 거쳐 `/devices` 로 |
 | 19d | `DeviceServiceTest` | SSO 세션이 끝나도 refresh token 이 살아 있으면 기기가 보이고(화면은 refresh 로 로그인을 이어간다) 둘 다 끝나면 사라진다, 정렬(지금 기기 → 최근 사용) |
 | 19c | `services/gateway` `GatewayBffTest` | Gateway 로그아웃이 세션을 지우고 SAS OIDC 로그아웃으로 보낸다, refresh 가 거절되면 세션을 끝내고 API 401 |
-| 19e | `RegisteredClientSyncTest` | 시크릿이 바뀌면 해시를 바꾼다(BCrypt 는 매번 해시가 달라 `matches` 로 비교), 같으면 그대로, 외부 값도 개발용 디렉터리도 없으면 기동 실패 |
+| 19e | `RegisteredClientSyncTest`·`GatewayBffTest`·`OAuthFlowIntegrationTest` | 시크릿 없이 `private_key_jwt` 로 등록(예전 시크릿 행은 지움), JWKS 주소가 없으면 기동 실패. 토큰 요청에 Basic 이 없고 client_assertion 이 Gateway `/bff/jwks` 키로 검증되며 `aud` = issuer. Gateway 키가 아닌 키·시크릿·`aud` 가 내부 주소면 401 |
 
 로컬에서 손으로: 인프라 + 서비스 + Gateway + 화면 셋(`pnpm dev:web`·`dev:admin`·`dev:auth`, [frontend/README](../../frontend/README.md)).
 
 1. 크롬 창 하나(일반)와 시크릿 창 하나에서 http://localhost:5173 → 로그인(`user1` / `local-dev-pass`)
 2. 일반 창 헤더의 "로그인 기기" → http://localhost:5175/devices 에 기기 둘, 일반 창이 "이 기기"
 3. 시크릿 창 기기를 "로그아웃" → 시크릿 창에서 "로그인 기기"를 누르면 로그인 화면. 화면 API 는 이미 받은 access token 이 끝날 때까지(최대 15분) 동작하고, 그 뒤 Gateway 의 갱신이 거절되어 401 → 로그인 화면
-4. 시크릿 교체(19e): `~/.commerce-saga/oauth-client-gateway-web.secret` 을 지우고 auth-service·Gateway 를 다시 띄운다 → 새 값이 만들어지고 auth-service 가 해시를 바꾼다 → 로그인 된다. 한쪽만 다시 띄우면 토큰 교환이 `invalid_client` 로 실패한다(설계 문서 6절: 둘이 같은 출처를 읽어야 한다)
+4. 키 교체(19e, ADR 0033): `~/.commerce-saga/gateway-client-dev.pem` 을 지우고 Gateway 만 다시 띄운다 → 새 키(새 kid)가 만들어지고, auth-service 는 처음 보는 kid 라 Gateway 의 `/bff/jwks` 를 다시 읽는다 → 다시 띄우지 않아도 로그인 된다
 
 ## 설계 메모
 

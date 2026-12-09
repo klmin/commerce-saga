@@ -90,7 +90,7 @@ jobs:
         if: always()
         run: |
           $COMPOSE ps -a || true
-          for s in oauth-secrets-init auth-service gateway caddy web admin auth order-service; do
+          for s in keys-init auth-service gateway caddy web admin auth order-service; do
             echo "===== $s"
             $COMPOSE logs --no-color --tail=80 $s || true
           done

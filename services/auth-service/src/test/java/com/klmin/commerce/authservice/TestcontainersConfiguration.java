@@ -3,6 +3,7 @@ package com.klmin.commerce.authservice;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -20,5 +21,14 @@ public class TestcontainersConfiguration {
     @ServiceConnection(name = "redis")
     GenericContainer<?> redisContainer() {
         return new GenericContainer<>(DockerImageName.parse("redis:8.4-alpine")).withExposedPorts(6379);
+    }
+
+    /** Gateway 클라이언트의 공개키 주소 = 테스트용 JWKS 서버 (private_key_jwt, ADR 0033) */
+    @Bean
+    DynamicPropertyRegistrar gatewayClientJwks() {
+        return registry -> {
+            registry.add("auth.oauth.clients.gateway-web.jwk-set-url", () -> ClientAssertions.JWK_SET_URL);
+            registry.add("auth.oauth.clients.gateway-admin.jwk-set-url", () -> ClientAssertions.JWK_SET_URL);
+        };
     }
 }
