@@ -20,7 +20,7 @@ function SiteHeader() {
     // 사용자 화면(흰 헤더)과 한눈에 구분되게 어두운 헤더 + 주황 띠 (관리자 화면은 늘 이 색)
     <header className="sticky top-0 z-40 border-t-4 border-t-primary bg-zinc-900 text-zinc-50">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
-        <Link to="/" aria-label="commerce-saga 관리자 홈">
+        <Link to="/" aria-label="Orderly 관리자 홈">
           <Brand label="관리자" labelClassName="bg-primary text-primary-foreground" />
         </Link>
         {me.data && (
@@ -82,7 +82,7 @@ function Layout() {
       </div>
       <footer className="border-t bg-background">
         <p className="mx-auto w-full max-w-6xl px-4 py-4 text-xs text-muted-foreground">
-          commerce-saga 관리자 · 바꾼 내용은 관리 이력에 남습니다.
+          Orderly 관리자 · 바꾼 내용은 관리 이력에 남습니다.
         </p>
       </footer>
     </div>
