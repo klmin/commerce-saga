@@ -44,7 +44,8 @@ import java.util.UUID;
  *       삭제 표시가 있는 문서(옛 문서)만 처음 쓸 때 {@code _version} 을 {@code product_version} 으로 옮겨 적는다</li>
  *   <li>검색에는 상품 필드({@code name})가 있고 삭제 표시가 없는 문서만 나온다(재고 이벤트가 먼저 만든 재고 전용 문서는 빠짐).
  *       재고 정보({@code in_stock})가 없으면 품절로 본다</li>
- *   <li>별칭 {@code products} 가 없으면 {@code products-v1} 을 만들고 별칭을 건다(처음 한 번, 여러 인스턴스가 겹쳐도 됨)</li>
+ *   <li>별칭 {@code products} 가 없으면 {@code products-v1} 을 만들고 별칭을 건다(처음 한 번, 여러 인스턴스가 겹쳐도 됨). 쓰기는 {@code require_alias=true} 라
+ *       별칭이 없을 때 색인을 자동으로 만들지 않는다(재시도)</li>
  *   <li>연결 실패·5xx 는 예외 그대로(색인은 리스너가 제자리 재시도) 또는 {@link SearchStoreUnavailableException}(검색 503).
  *       문서 거절(400)은 {@link ProductDocumentRejectedException} → DLT</li>
  * </ul>
@@ -200,6 +201,10 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
 
     /**
      * 스크립트 업데이트. 문서가 없으면 빈 문서에서 스크립트를 돌려 만든다(scripted_upsert).
+     * <p>
+     * {@code require_alias=true}: 별칭이 없으면 색인을 자동으로 만들지 않고 404(재시도)로 끝낸다. 붙이지 않으면 ES 가 막 떠서
+     * 별칭을 아직 모를 때 별칭 이름의 색인을 만들려다, 별칭이 살아난 뒤 "이미 별칭인 이름"으로 400 을 돌려줘 그 변경이 DLT 로 갈 수
+     * 있고, 매핑 없는 색인이 생길 수도 있다
      *
      * @return 바꿨으면 true, 버전이 같거나 옛 것이라 스크립트가 건너뛰었으면(noop) false
      */
@@ -210,7 +215,7 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
         body.put("script", Map.of("lang", "painless", "source", script, "params", params));
         body.put("upsert", Map.of());
         Response response = call(HttpMethod.POST,
-                "/" + alias + "/_update/" + productId + "?retry_on_conflict=" + RETRY_ON_CONFLICT, body);
+                "/" + alias + "/_update/" + productId + "?retry_on_conflict=" + RETRY_ON_CONFLICT + "&require_alias=true", body);
         if (response.status == 200 || response.status == 201) {
             return !"noop".equals(json.readTree(response.body).path("result").asString());
         }
