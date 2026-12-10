@@ -92,7 +92,7 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
 - `roles`: 지금 클레임 그대로. 역할 변경은 토큰 갱신 때 반영(지금과 같음)
 - access 15분 유지. refresh 는 후속 19 에서 다시 회전한다(`reuseRefreshTokens=false` + Gateway 세션 단위 Redis 잠금 + 재사용 감지, [ADR 0031](adr/0031-refresh-token-rotation.md)). 아래는 5-2 에서 끈 이유다: refresh 는 회전하지 않는다(`reuseRefreshTokens=true`, 5-2. 처음 설계는 SAS 기본 회전이었다). refresh token 이 브라우저에 나가지 않아 회전으로 탐지할 것이 없고, 회전하면 같은 BFF 세션의 동시 갱신 중 늦은 쪽이 `invalid_grant` 로 세션을 끝낸다(Gateway 여러 대면 프로세스 안 잠금으로도 못 막는다). 로그인부터 14일이 절대 상한이 된다
 
-ADR 0008 의 refresh family·재사용 탐지·유예(20초)·single-flight 는 **들고 오지 않는다.** refresh token 이 브라우저에 나가지 않고 SCG 세션(서버)에만 있어 탈취 경로가 크게 줄었고, 동시 refresh 도 SCG 한 곳에서 일어난다. 필요해지면 SAS 커스터마이징으로 다시 더한다(한계에 적음).
+5-2 ~ 후속 18 에서는 ADR 0008 의 refresh family·재사용 탐지·유예(20초)·single-flight 를 **들고 오지 않았다.** refresh token 이 브라우저에 나가지 않고 SCG 세션(서버)에만 있어 탈취 경로가 크게 줄었고, 동시 refresh 도 SCG 한 곳에서 일어난다. 후속 19 에서 회전·재사용 감지·갱신 묶기(Gateway 세션 단위 Redis 잠금)를 다시 더했다([ADR 0031](adr/0031-refresh-token-rotation.md)). family·유예는 들고 오지 않는다: 같은 세션의 갱신이 하나로 묶여 늦은 갱신이 옛 토큰을 쓸 일이 없다.
 
 ## 6. 클라이언트 등록과 시크릿
 
@@ -364,7 +364,7 @@ k8s 는 Envoy `HTTPRoute` 에서 같은 규칙: 경로 매칭 + `URLRewrite`(`Re
 ## 12. 한계 (지금 적어 둘 것)
 
 - 요청이 SCG 세션(Redis)에 묶인다. Redis 장애면 로그인된 사용자도 다시 로그인
-- refresh 재사용 탐지(ADR 0008)를 들고 오지 않는다(5절)
+- ~~refresh 재사용 탐지(ADR 0008)를 들고 오지 않는다(5절)~~ → 후속 19 에서 refresh 회전과 옛 토큰 재사용 감지(그 로그인을 끊음)를 다시 더했다([ADR 0031](adr/0031-refresh-token-rotation.md)). 감지해도 Gateway 에 따로 알리지 않는다: 그 Gateway 세션의 다음 갱신이 거절되어 끝나고, 그때까지 이미 나간 access token 은 최대 15분 유효([ADR 0034](adr/0034-backchannel-logout.md))
 - ~~이미 나간 access token 은 최대 15분 유효(지금과 같음)~~ → 기기를 로그아웃하면 OIDC Back-Channel Logout 으로 그 기기의 Gateway 세션(안의 access token)을 바로 끝낸다([ADR 0034](adr/0034-backchannel-logout.md)). Bearer 로 직접 받은 토큰(시나리오 스크립트)과 알림이 실패한 경우는 여전히 최대 15분
 - ~~시크릿 공유(client_secret)는 교체할 때 두 앱 재시작이 필요하다~~ → `private_key_jwt` 로 바꿔 Gateway 만 다시 띄운다([ADR 0033](adr/0033-gateway-private-key-jwt.md))
 - 화면이 세 개라 배포 단위·이미지가 늘어난다
