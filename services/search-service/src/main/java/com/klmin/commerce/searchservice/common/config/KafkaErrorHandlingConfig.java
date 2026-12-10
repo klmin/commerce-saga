@@ -3,6 +3,8 @@ package com.klmin.commerce.searchservice.common.config;
 import com.klmin.commerce.searchservice.common.error.DomainValidationException;
 import com.klmin.commerce.searchservice.common.error.NonRetryableMessageException;
 import org.apache.kafka.common.TopicPartition;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -26,6 +28,8 @@ import tools.jackson.core.JacksonException;
 @Configuration(proxyBeanMethods = false)
 class KafkaErrorHandlingConfig {
 
+    private static final Logger log = LoggerFactory.getLogger(KafkaErrorHandlingConfig.class);
+
     static final String DLT_SUFFIX = ".DLT";
 
     @Bean
@@ -35,7 +39,12 @@ class KafkaErrorHandlingConfig {
                 (record, ex) -> new TopicPartition(record.topic() + DLT_SUFFIX, -1));
         ExponentialBackOff backOff = new ExponentialBackOff(500L, 2.0);
         backOff.setMaxInterval(30_000L);
-        DefaultErrorHandler handler = new DefaultErrorHandler(recoverer, backOff);
+        // DLT 로 옮길 때 어느 메시지가 왜 갔는지 남긴다 (DLT 헤더에도 있지만 서비스 로그만으로 알 수 있게)
+        DefaultErrorHandler handler = new DefaultErrorHandler((record, ex) -> {
+            log.warn("재시도하지 않을 오류라 DLT 로 옮김: {}-{}@{} key={}", record.topic(), record.partition(),
+                    record.offset(), record.key(), ex);
+            recoverer.accept(record, ex);
+        }, backOff);
         // DomainValidationException: CDC 행이 검색 읽기 모델 규칙에 맞지 않음 (다시 받아도 같다)
         handler.addNotRetryableExceptions(JacksonException.class, NonRetryableMessageException.class,
                 DomainValidationException.class);
