@@ -35,6 +35,7 @@
 | 후속 18 | 주문 전 쿠폰 확인(쓸 수 없는 쿠폰이면 바로 409, 확인 실패면 Saga 쿠폰 단계로) | |
 | 후속 19 | refresh token 회전·재사용 감지, Gateway 가 같은 세션의 갱신을 Redis 잠금으로 하나로 | `v0.19-refresh-rotation` |
 | 후속 20 | 로그인 잠금을 아이디 + 클라이언트 IP 로(남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱) | `v0.20-login-lock` |
+| 후속 21 | 인증 보강: Gateway 클라이언트 인증을 공유 시크릿에서 `private_key_jwt` 로, 기기 로그아웃 때 OIDC Back-Channel Logout 으로 그 기기의 Gateway 세션을 바로 끝냄 | `v0.21-auth-hardening` |
 
 ## 화면
 
