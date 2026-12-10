@@ -1,6 +1,7 @@
 package com.klmin.commerce.searchservice.product.adapter.out.elasticsearch;
 
 import com.klmin.commerce.searchservice.TestcontainersConfiguration;
+import com.klmin.commerce.searchservice.product.application.ProductDocumentRejectedException;
 import com.klmin.commerce.searchservice.product.application.SearchStoreUnavailableException;
 import com.klmin.commerce.searchservice.product.domain.SearchCriteria;
 import com.klmin.commerce.searchservice.product.domain.SearchPage;
@@ -155,6 +156,24 @@ class ElasticsearchProductAdapterTest {
         refresh("legacy");
         assertThat(legacy.search(new SearchCriteria(null, null, null, true, null, 0, 20, "kitchen")).items())
                 .extracting(SearchableProduct::id).containsExactly(id(6));
+    }
+
+    /**
+     * 별칭이 없을 때(ES 가 막 떠서 아직 모를 때 등) 쓰기는 별칭 이름의 색인을 자동으로 만들지 않고 재시도할 오류로 끝난다.
+     * 만들어 버리면 별칭이 살아난 뒤 400(이미 별칭인 이름) → DLT 로 갈 수 있다
+     */
+    @Test
+    void missingAlias_isRetriable_andDoesNotAutoCreateIndex() {
+        ElasticsearchProductAdapter vanish = adapter("http://" + ES.getHttpHostAddress(), "vanish");
+        assertThat(vanish.save(product(7, "사라질 색인", "", 1_000, true, "2026-11-25T00:00:00Z"), 1)).isTrue();
+        RestClient es = RestClient.create("http://" + ES.getHttpHostAddress());
+        es.delete().uri("/vanish-v1").retrieve().toBodilessEntity();
+
+        assertThatThrownBy(() -> vanish.save(product(7, "사라질 색인", "", 2_000, true, "2026-11-25T00:00:01Z"), 2))
+                .isInstanceOf(IllegalStateException.class)
+                .isNotInstanceOf(ProductDocumentRejectedException.class);
+        int status = es.head().uri("/vanish").exchange((request, response) -> response.getStatusCode().value());
+        assertThat(status).isEqualTo(404);
     }
 
     @Test

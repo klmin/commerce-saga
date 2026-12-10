@@ -115,7 +115,19 @@ else
   caught_up() { [ "$(price_in "마우")" = "$during" ]; }
   # ES 기동(약 20초) + 소비자 재시도 간격(최대 30초)
   TIMEOUT_SECONDS=120
-  wait_until "ES 재개 뒤 멈춘 동안의 변경($during)을 따라잡지 못함" caught_up
+  # 못 따라잡으면 그 변경이 DLT 로 갔는지, 갔다면 어떤 예외였는지 남긴다 (DLT 헤더 kafka_dlt-exception-*, 스택은 뺌)
+  deadline=$(( $(date +%s) + TIMEOUT_SECONDS ))
+  until caught_up; do
+    if [ "$(date +%s)" -gt "$deadline" ]; then
+      echo "-- product.cdc.products.DLT (키·헤더)" >&2
+      $KAFKA_EXEC /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server "$KAFKA_BOOTSTRAP" \
+        --topic product.cdc.products.DLT --from-beginning --timeout-ms 5000 \
+        --property print.headers=true --property print.key=true --property print.value=false 2>/dev/null \
+        | sed -E 's/kafka_dlt-exception-stacktrace:[^,]*,?//' >&2 || true
+      fail "${TIMEOUT_SECONDS}초 안에 ES 재개 뒤 멈춘 동안의 변경($during)을 따라잡지 못함"
+    fi
+    sleep 1
+  done
   ok "재개 뒤 가격 $during 반영 (색인 소비자가 제자리 재시도로 기다렸다가 처리)"
 fi
 

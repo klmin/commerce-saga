@@ -58,6 +58,8 @@ k8s(kind): `KAFKA_EXEC="kubectl -n commerce exec -i commerce-dual-role-0 --" KAF
 
 (CI e2e scheduler 모드 로그, 17a~17e 는 PR #89, 17f 는 후속 9-3. k8s kind 는 17e 를 빼고 통과)
 
+17e 가 가끔 실패한 일 (PR #215 CI 에서 두 번): ES 를 다시 띄우고 약 16초 뒤 search-service 가 멈춘 동안의 가격 변경을 DLT 로 보냈다. 예외는 로그에 남지 않아 원인은 추정이다. ES 가 기동 중 아직 별칭을 모를 때 별칭 `products` 로 쓰면 같은 이름의 색인을 자동으로 만들려 하고, 별칭이 살아난 뒤 "이미 별칭인 이름"으로 400 을 돌려줘 DLT 로 간 것으로 본다. 그래서 문서 쓰기(`_update`)에 `require_alias=true` 를 붙여 별칭이 없으면 404(재시도)로 끝나게 했다. 다시 실패하면 17e 가 DLT 의 예외 헤더를 출력하고, search-service 도 DLT 로 옮길 때 WARN 로그를 남긴다 (PR #219)
+
 화면: 홈 상품 목록의 검색 폼(4-2c). 검색 저장소가 멈추면 전체 목록으로 대신 보여 준다
 
 ## 한계
