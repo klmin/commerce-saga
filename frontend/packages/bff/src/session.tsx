@@ -2,7 +2,7 @@ import { Button } from "@commerce/ui/button";
 import { LoadError, Page } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
 import { QueryClient, useQuery } from "@tanstack/react-query";
-import type { FormEvent, ReactNode } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 
 import { ApiError, LoginFailedError, startLogin, xsrfToken } from "./api";
 import { basePath } from "./base";
@@ -24,9 +24,34 @@ export function createQueryClient(): QueryClient {
   });
 }
 
-/** 지금 로그인한 사용자 (Gateway /api/me). 세션이 없으면 api() 가 로그인을 시작한다 */
+/**
+ * 지금 로그인한 사용자 (Gateway /api/me). 세션이 없으면 api() 가 로그인을 시작한다.
+ * 실패한 조회를 화면 조각이 마운트될 때마다 다시 하지 않는다(retryOnMount: false): 다시 하면 데이터가 없어 pending 으로 돌아가
+ * SessionReady 가 화면을 지웠다 다시 그리는 반복이 생기고, 오류 안내도 자리를 잡지 못한다. 다시 시도는 SessionGate 의 버튼(refetch)으로
+ */
 export function useMe() {
-  return useQuery({ queryKey: ["me"], queryFn: getMe, staleTime: 5 * 60_000 });
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: getMe,
+    staleTime: 5 * 60_000,
+    retryOnMount: false,
+  });
+}
+
+/**
+ * 세션을 확인하기 전(/api/me 응답 전)에는 아무것도 그리지 않는다. 로그인이 필요하면 api() 가 곧 인증 화면으로 넘기는데,
+ * 그 사이 화면 틀(헤더·스켈레톤·푸터)이 잠깐 보였다 사라지지 않게 한다. 넘어가는 동안 요청은 끝나지 않으므로 계속 빈 화면이다.
+ * 확인이 끝나면(성공·실패 모두) children 을 그리고, 실패 안내·다시 로그인은 안쪽 SessionGate 가 맡는다.
+ * 헤더처럼 세션 확인 전에 API 를 부르는 부분도 이 안에 둬야 401 로 로그인이 두 번 시작되지 않는다
+ */
+export function SessionReady({ children }: { children: ReactNode }) {
+  const me = useMe();
+  // 한 번 확인이 끝나면 계속 그린다: 다시 조회(다시 시도 등)로 pending 이 되어도 화면을 지우지 않고 안쪽 SessionGate 가 로딩을 보인다
+  const [settled, setSettled] = useState(false);
+  if (!me.isPending && !settled) {
+    setSettled(true);
+  }
+  return settled || !me.isPending ? children : null;
 }
 
 /**
