@@ -7,7 +7,7 @@
 # - 앱·화면 이미지를 빌드하지 않고 GHCR 에서 받는다(release 워크플로가 올린 것). 태그는 release-tags.yaml 의 이미지별 태그(release.env)
 #   connect 만 서버에서 빌드한다(infra/connect: apache/kafka + Debezium. GHCR 의 connect 는 EKS 용 Strimzi 이미지라 다르다)
 # - 밖으로는 Caddy :80 하나 (앞에 ALB). 인프라·관측성 포트는 호스트에 열지 않고, Grafana 만 127.0.0.1 (SSM 포트 포워딩으로 본다)
-# - 경로 방식. 공개 주소·쿠키 Secure 는 Terraform 이 Parameter Store 에 둔 사이트 설정(site.env)
+# - 도메인이 있으면 호스트 방식, 없으면 경로 방식(ADR 0037). 방식·공개 주소·쿠키 Secure 는 Parameter Store 의 사이트 설정(site.env)
 # - 개발용 시드 사용자 없음(EKS 와 같다), JVM 마다 메모리 한도(없으면 힙이 호스트 메모리의 75% 까지 잡힌다)
 # 비밀번호는 로컬과 같은 개발용 값이다. DB·Kafka·Redis 는 compose 네트워크 밖으로 열리지 않는다
 
@@ -98,11 +98,15 @@ services:
     <<: *ui
     image: ${REGISTRY:?}/auth:${AUTH_TAG:?}
 
-  # ALB → Caddy. 경로 방식만 쓴다(infra/caddy/Caddyfile.path 머리 주석의 환경변수)
+  # ALB → Caddy. 방식은 사이트 설정의 CADDY_MODE (ADR 0037: 도메인이 있으면 host, 없으면 path).
+  # 환경변수는 infra/caddy/Caddyfile.host·path 머리 주석. 어느 방식이든 :80 으로 받고 관리자·인증이 아닌 요청(헬스체크 포함)은 사용자 화면
   caddy:
-    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.path", "--adapter", "caddyfile"]
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.${CADDY_MODE:?}", "--adapter", "caddyfile"]
     environment:
       CADDY_SITE: ":80"
+      CADDY_WEB_SITE: ":80"
+      CADDY_ADMIN_SITE: ${CADDY_ADMIN_SITE:-http://admin.localhost}
+      CADDY_AUTH_SITE: ${CADDY_AUTH_SITE:-http://auth.localhost}
       CADDY_TRUSTED_PROXIES: ${VPC_CIDR:?}
       CADDY_LB_TRY_DURATION: 5s
     ports: !override
