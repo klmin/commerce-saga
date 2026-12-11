@@ -30,6 +30,17 @@ export function useMe() {
 }
 
 /**
+ * 세션을 확인하기 전(/api/me 응답 전)에는 아무것도 그리지 않는다. 로그인이 필요하면 api() 가 곧 인증 화면으로 넘기는데,
+ * 그 사이 화면 틀(헤더·스켈레톤·푸터)이 잠깐 보였다 사라지지 않게 한다. 넘어가는 동안 요청은 끝나지 않으므로 계속 빈 화면이다.
+ * 확인이 끝나면(성공·실패 모두) children 을 그리고, 실패 안내·다시 로그인은 안쪽 SessionGate 가 맡는다.
+ * 헤더처럼 세션 확인 전에 API 를 부르는 부분도 이 안에 둬야 401 로 로그인이 두 번 시작되지 않는다
+ */
+export function SessionReady({ children }: { children: ReactNode }) {
+  const me = useMe();
+  return me.isPending ? null : children;
+}
+
+/**
  * 로그인해야 보이는 화면. 처음에 /api/me 로 세션을 확인하고, 없으면(401) api() 가 이 주소로 돌아오게 로그인을 시작한다.
  * 로그인이 실패해 돌아왔으면(?login_error) 자동으로 다시 가지 않고 "다시 로그인" 을 보여 준다.
  * allow 가 false 면(예: 관리자 화면에 관리자가 아닌 사용자) denied 를 그린다. 권한 검사는 Gateway·서비스가 토큰으로 한다

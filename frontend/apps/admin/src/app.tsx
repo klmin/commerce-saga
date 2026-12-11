@@ -1,5 +1,11 @@
 import { routerBasename } from "@commerce/bff/base";
-import { createQueryClient, LogoutForm, SessionGate, useMe } from "@commerce/bff/session";
+import {
+  createQueryClient,
+  LogoutForm,
+  SessionGate,
+  SessionReady,
+  useMe,
+} from "@commerce/bff/session";
 import { shortId } from "@commerce/bff/short-id";
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
@@ -70,22 +76,27 @@ function NotAdmin() {
   );
 }
 
-/** 모든 화면은 ADMIN 역할로 로그인해야 한다(지금 사용자를 /api/me 로 확인, 없으면 로그인 시작) */
+/**
+ * 모든 화면은 ADMIN 역할로 로그인해야 한다(지금 사용자를 /api/me 로 확인, 없으면 로그인 시작).
+ * 확인 전에는 화면 틀도 그리지 않는다(SessionReady): 로그인 화면으로 넘어갈 때 헤더·푸터가 잠깐 보이지 않게
+ */
 function Layout() {
   return (
-    <div className="flex min-h-svh flex-col bg-muted/30">
-      <SiteHeader />
-      <div className="flex flex-1 flex-col">
-        <SessionGate allow={(me) => me.roles.includes("ADMIN")} denied={<NotAdmin />}>
-          <Outlet />
-        </SessionGate>
+    <SessionReady>
+      <div className="flex min-h-svh flex-col bg-muted/30">
+        <SiteHeader />
+        <div className="flex flex-1 flex-col">
+          <SessionGate allow={(me) => me.roles.includes("ADMIN")} denied={<NotAdmin />}>
+            <Outlet />
+          </SessionGate>
+        </div>
+        <footer className="border-t bg-background">
+          <p className="mx-auto w-full max-w-6xl px-4 py-4 text-xs text-muted-foreground">
+            Orderly 관리자 · 바꾼 내용은 관리 이력에 남습니다.
+          </p>
+        </footer>
       </div>
-      <footer className="border-t bg-background">
-        <p className="mx-auto w-full max-w-6xl px-4 py-4 text-xs text-muted-foreground">
-          Orderly 관리자 · 바꾼 내용은 관리 이력에 남습니다.
-        </p>
-      </footer>
-    </div>
+    </SessionReady>
   );
 }
 
