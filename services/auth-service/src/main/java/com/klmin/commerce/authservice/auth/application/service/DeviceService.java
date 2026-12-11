@@ -4,7 +4,6 @@ import com.klmin.commerce.authservice.auth.application.DeviceNotFoundException;
 import com.klmin.commerce.authservice.auth.application.port.in.DeviceResult;
 import com.klmin.commerce.authservice.auth.application.port.in.ManageDevicesUseCase;
 import com.klmin.commerce.authservice.auth.application.port.out.AuthorizationRecordPort;
-import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogoutPort;
 import com.klmin.commerce.authservice.auth.application.port.out.DevicePort;
 import com.klmin.commerce.authservice.auth.application.port.out.DevicePort.DeviceRecord;
 import com.klmin.commerce.authservice.auth.application.port.out.SsoSessionPort;
@@ -29,7 +28,8 @@ import java.util.UUID;
 /**
  * 로그인 기기 (후속 5-6). 기기 = SSO 세션. 기기의 인가 기록은 SAS 인가 기록의 {@code device_id} 속성으로 찾는다.
  * 기기를 로그아웃하면 그 브라우저는 SSO 세션과 refresh token 을 잃고, Gateway 에 OIDC Back-Channel Logout 을 보내 그 기기의
- * Gateway 세션(안의 access token)도 바로 끝나게 한다 (ADR 0034). 알림이 실패하면 access token 이 끝날 때(최대 15분) 끝난다
+ * Gateway 세션(안의 access token)도 바로 끝나게 한다 (ADR 0034). 알림이 실패하면 다시 보내고(ADR 0035), 끝내 못 가도
+ * access token 이 끝날 때(최대 15분) 끝난다
  */
 @Service
 public class DeviceService implements ManageDevicesUseCase {
@@ -40,11 +40,11 @@ public class DeviceService implements ManageDevicesUseCase {
     private final DevicePort devices;
     private final SsoSessionPort sessions;
     private final AuthorizationRecordPort authorizations;
-    private final BackChannelLogoutPort backChannel;
+    private final BackChannelLogoutService backChannel;
     private final Clock clock;
 
     public DeviceService(DevicePort devices, SsoSessionPort sessions, AuthorizationRecordPort authorizations,
-                         BackChannelLogoutPort backChannel, Clock clock) {
+                         BackChannelLogoutService backChannel, Clock clock) {
         this.devices = devices;
         this.sessions = sessions;
         this.authorizations = authorizations;

@@ -244,6 +244,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0032 로그인 잠금을 아이디 + 클라이언트 IP 단위로: 남이 내 계정을 잠그지 못하게](docs/adr/0032-login-lock-per-client.md)
 - [0033 Gateway 클라이언트 인증을 공유 시크릿에서 private_key_jwt 로](docs/adr/0033-gateway-private-key-jwt.md)
 - [0034 로그아웃한 기기의 Gateway 세션을 OIDC Back-Channel Logout 으로 바로 끝낸다](docs/adr/0034-backchannel-logout.md)
+- [0035 전달에 실패한 Back-Channel Logout 을 access token 수명 안에서 다시 보낸다](docs/adr/0035-backchannel-logout-retry.md)
 
 ## 구성
 

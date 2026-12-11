@@ -395,6 +395,9 @@ class GatewayBffTest {
 
         HttpResponse<String> response = backChannel("gateway-web", logoutToken("gateway-web", "sid-gone", USER_ID, KEY));
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        // auth-service 가 다시 보낸 알림(ADR 0035): 지울 세션이 없어도 200 이라 다시 보내기를 멈춘다
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-gone", USER_ID, KEY)).statusCode())
+                .isEqualTo(200);
 
         browser = gone;
         assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(401);

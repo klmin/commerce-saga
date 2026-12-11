@@ -1,6 +1,6 @@
 # ADR 0034. 로그아웃한 기기의 Gateway 세션을 OIDC Back-Channel Logout 으로 바로 끝낸다
 
-- 상태: 채택 (2026-12-10, 후속 21-2)
+- 상태: 채택 (2026-12-10, 후속 21-2). 실패한 전달을 다시 보내기는 [ADR 0035](0035-backchannel-logout-retry.md)(후속 22)
 - 날짜: 2026-12-10
 - 보완: [ADR 0017](0017-auth-sas-gateway-bff-spa.md) "SSO 로그아웃", [인증 재구성 설계](../auth-sas-bff-design.md) 12절 "이미 나간 access token 은 최대 15분 유효", [시나리오 19](../scenarios/19-sso-logout-devices.md) 설계 메모 "다른 기기 로그아웃의 한계"
 
@@ -70,7 +70,7 @@ Gateway 는 로그인할 때 받은 ID token 의 `sid` 로 "이 SSO 세션 = 이
 - Gateway 에 세션 목록 키가 세션마다 3개 는다(14일 보존, 세션을 지울 때 함께 뺀다)
 - 남는 한계
   - Bearer 로 직접 받은 access token(시나리오 스크립트·나중 외부 앱)은 Gateway 세션이 없어 끝날 때까지 쓰인다(최대 15분)
-  - Back-Channel 전달이 실패하면 예전처럼 최대 15분
+  - Back-Channel 전달이 실패하면 예전처럼 최대 15분 → 후속 22 에서 access token 수명 안에서 다시 보낸다([ADR 0035](0035-backchannel-logout-retry.md))
   - Gateway 세션을 지우는 순간 그 세션으로 처리 중이던 요청은 끝까지 간다(이미 붙인 토큰으로). 그 요청이 끝에 세션을 저장하면 지운
     세션이 바뀐 속성만으로 다시 생길 수 있는데, 로그인 정보가 없으면 다음 요청이 401 이고, 갱신 직후라 로그인 정보까지 다시 쓰였다면
     refresh token 은 이미 지워져 그 access token 이 끝날 때(최대 15분) 끝난다
