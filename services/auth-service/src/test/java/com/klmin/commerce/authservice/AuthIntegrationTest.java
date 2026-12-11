@@ -3,6 +3,8 @@ package com.klmin.commerce.authservice;
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpUseCase;
+import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogoutRetryPort;
+import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogoutRetryPort.PendingLogout;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +13,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,7 +27,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 // outbox relay 는 켜 두되 돌지 않게 (Kafka 없이 outbox 행을 확인한다)
 // 로컬 개발용 키 파일(사용자 홈)을 만들지 않게 임시 키로
-@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file="})
+// Back-Channel Logout 다시 보내기 스케줄러는 끈다 (목록 행을 직접 확인한다)
+@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
+        "auth.oauth.backchannel-logout.retry.enabled=false"})
 @Import(TestcontainersConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
 class AuthIntegrationTest {
@@ -117,5 +123,42 @@ class AuthIntegrationTest {
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst()).startsWith("auth.events|UserRegistered|")
                 .contains("\"userId\": \"" + userId + "\"").contains("\"registeredAt\": \"20");
+    }
+
+    @Autowired
+    BackChannelLogoutRetryPort logoutRetries;
+
+    /** 다시 보낼 Back-Channel Logout 목록 (ADR 0035): 때가 된 행만 하나씩, lease 동안 다시 안 집고, 다시 집힌 행은 앞 작업자가 못 건드린다 */
+    @Test
+    void 다시_보낼_로그아웃은_때가_된_것만_집고_lease_동안_다시_집지_않는다() {
+        jdbc.sql("delete from backchannel_logout_retry").update();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        UUID user = UUID.fromString("01900000-0000-7000-8001-000000000007");
+        logoutRetries.save("gateway-web", user, "sid-due", now.minusSeconds(1), now.plusSeconds(900), now);
+        logoutRetries.save("gateway-admin", user, "sid-later", now.plusSeconds(60), now.plusSeconds(900), now);
+
+        PendingLogout claimed = logoutRetries.claimNext(now, now.plusSeconds(30)).orElseThrow();
+
+        assertThat(claimed.clientId()).isEqualTo("gateway-web");
+        assertThat(claimed.userId()).isEqualTo(user);
+        assertThat(claimed.sid()).isEqualTo("sid-due");
+        assertThat(claimed.attempts()).isEqualTo(1);
+        assertThat(claimed.deadline()).isEqualTo(now.plusSeconds(900));
+        assertThat(logoutRetries.claimNext(now.plusSeconds(29), now.plusSeconds(60))).isEmpty();
+
+        // lease 가 지나 다른 인스턴스가 다시 집었다: 앞 작업자의 미루기·지우기는 아무것도 바꾸지 않는다
+        PendingLogout again = logoutRetries.claimNext(now.plusSeconds(30), now.plusSeconds(60)).orElseThrow();
+        assertThat(again.attempts()).isEqualTo(2);
+        logoutRetries.reschedule(claimed.id(), claimed.attempts(), now);
+        logoutRetries.delete(claimed.id(), claimed.attempts());
+        assertThat(logoutRetries.claimNext(now.plusSeconds(59), now.plusSeconds(90))).isEmpty();
+
+        logoutRetries.reschedule(again.id(), again.attempts(), now.plusSeconds(34));
+        assertThat(logoutRetries.claimNext(now.plusSeconds(34), now.plusSeconds(64))).map(PendingLogout::attempts)
+                .contains(3);
+
+        logoutRetries.delete(again.id(), 3);
+        assertThat(logoutRetries.claimNext(now.plusSeconds(3600), now.plusSeconds(3630))).map(PendingLogout::sid)
+                .contains("sid-later");
     }
 }

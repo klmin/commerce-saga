@@ -67,7 +67,10 @@ class BackChannelLogoutClientTest {
                 "gateway-admin", config(base + "gateway-admin"),
                 "no-backchannel", config(null)));
 
-        client.loggedOut(USER, "sid-1");
+        assertThat(client.clients()).containsExactlyInAnyOrder("gateway-web", "gateway-admin");
+        for (String clientId : client.clients()) {
+            assertThat(client.send(clientId, USER, "sid-1")).isTrue();
+        }
 
         assertThat(received).hasSize(2);
         for (String request : received) {
@@ -97,7 +100,7 @@ class BackChannelLogoutClientTest {
     @Test
     void sid_가_없으면_sub_만_보낸다() throws Exception {
         String uri = "http://localhost:" + gateway.getAddress().getPort() + "/logout/connect/back-channel/gateway-web";
-        client(Map.of("gateway-web", config(uri))).loggedOut(USER, null);
+        client(Map.of("gateway-web", config(uri))).send("gateway-web", USER, null);
 
         String token = URLDecoder.decode(received.getFirst().replaceAll(".*logout_token=", ""), StandardCharsets.UTF_8);
         JWTClaimsSet claims = SignedJWT.parse(token).getJWTClaimsSet();
@@ -110,10 +113,16 @@ class BackChannelLogoutClientTest {
         gateway.stop(0);
         String uri = "http://localhost:" + gateway.getAddress().getPort() + "/logout/connect/back-channel/gateway-web";
 
-        client(Map.of("gateway-web", config(uri))).loggedOut(USER, "sid-1");
+        assertThat(client(Map.of("gateway-web", config(uri))).send("gateway-web", USER, "sid-1")).isFalse();
 
         assertThat(meters.get("auth.backchannel.logout").tag("client", "gateway-web").tag("result", "failed")
                 .counter().count()).isEqualTo(1);
+    }
+
+    @Test
+    void 설정에서_빠진_클라이언트는_보낼_곳이_없으니_끝난_것으로_본다() {
+        assertThat(client(Map.of()).send("gone", USER, "sid-1")).isTrue();
+        assertThat(received).isEmpty();
     }
 
     private BackChannelLogoutClient client(Map<String, OAuthClientProperties.Client> clients) {
