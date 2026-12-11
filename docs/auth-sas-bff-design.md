@@ -363,7 +363,7 @@ k8s 는 Envoy `HTTPRoute` 에서 같은 규칙: 경로 매칭 + `URLRewrite`(`Re
 
 ## 12. 한계 (지금 적어 둘 것)
 
-- 요청이 SCG 세션(Redis)에 묶인다. Redis 장애면 로그인된 사용자도 다시 로그인
+- 요청이 SCG 세션(Redis)에 묶인다. Redis 장애면 로그인된 사용자도 다시 로그인 → 후속 23 에서 Redis 를 AOF 로 영속화해 재시작에도 로그인이 남고, 멈춘 동안은 401 이 아니라 503("잠시 후 다시")으로 답하게 한다([ADR 0036](adr/0036-redis-session-durability.md), 제안)
 - ~~refresh 재사용 탐지(ADR 0008)를 들고 오지 않는다(5절)~~ → 후속 19 에서 refresh 회전과 옛 토큰 재사용 감지(그 로그인을 끊음)를 다시 더했다([ADR 0031](adr/0031-refresh-token-rotation.md)). 감지해도 Gateway 에 따로 알리지 않는다: 그 Gateway 세션의 다음 갱신이 거절되어 끝나고, 그때까지 이미 나간 access token 은 최대 15분 유효([ADR 0034](adr/0034-backchannel-logout.md))
 - ~~이미 나간 access token 은 최대 15분 유효(지금과 같음)~~ → 기기를 로그아웃하면 OIDC Back-Channel Logout 으로 그 기기의 Gateway 세션(안의 access token)을 바로 끝낸다([ADR 0034](adr/0034-backchannel-logout.md)). 알림이 실패하면 15분 안에서 다시 보낸다([ADR 0035](adr/0035-backchannel-logout-retry.md)). Bearer 로 직접 받은 토큰(시나리오 스크립트)은 여전히 최대 15분
 - ~~시크릿 공유(client_secret)는 교체할 때 두 앱 재시작이 필요하다~~ → `private_key_jwt` 로 바꿔 Gateway 만 다시 띄운다([ADR 0033](adr/0033-gateway-private-key-jwt.md))
