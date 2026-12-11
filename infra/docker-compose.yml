@@ -36,10 +36,17 @@ services:
       timeout: 3s
       retries: 30
 
-  # auth-service 의 refresh token family·로그인 실패 횟수 (ADR 0008). 잃어도 다시 로그인하면 되므로 영속화하지 않는다
+  # 로그인 상태: Gateway BFF 세션·auth-service SSO 세션·로그인 실패 횟수·회전한 refresh token 표시, Gateway rate limit.
+  # 잃어도 데이터 불일치는 없지만 모두 다시 로그인해야 하므로 AOF 로 볼륨에 남겨 재시작에도 로그인이 남게 한다 (ADR 0036).
+  # 매초 fsync(재시작 때 최대 1초 손실), RDB 스냅샷은 끈다. 메모리가 차면 세션을 몰래 지우지 않고 쓰기를 거절한다(noeviction),
+  # maxmemory 는 컨테이너 한도보다 낮게(AOF 재작성 fork 여유). 지우려면 docker compose down -v
   redis:
     image: redis:8.12.1-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec",
+              "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 320m
+    volumes:
+      - redis-data:/data
     ports:
       - "${REDIS_PORT:-6380}:6379"
     healthcheck:
@@ -317,3 +324,4 @@ volumes:
   kafka-data:
   elasticsearch-data:
   rustfs-data:
+  redis-data:

@@ -5,6 +5,9 @@
 #   BASE_URL=http://localhost:18080 bash scripts/smoke-bff-login.sh          (경로 방식: / 와 /auth/ 가 한 주소)
 #   BASE_URL=http://localhost bash scripts/smoke-bff-login.sh                (호스트 방식: SAS 는 리다이렉트를 따라 auth 호스트로)
 #
+# REDIS_RESTART 에 Redis 를 다시 띄우는 명령을 주면 끝에 다시 띄우고 같은 세션 쿠키로 로그인이 남는지 본다 (AOF, ADR 0036)
+#   REDIS_RESTART="docker compose -f infra/docker-compose.yml restart redis" BASE_URL=http://localhost bash scripts/smoke-bff-login.sh
+#
 # 개발용 시드 사용자(auth-service db/dev-seed). 로컬 개발용 값이다
 set -euo pipefail
 
@@ -72,5 +75,21 @@ for round in 1 2; do
   [ "$code" = 200 ] || fail "동시 요청 뒤 /api/me → $code (기대 200, 세션이 끝났다)"
   echo "   $round 회: 8개 모두 200"
 done
+
+if [ -n "${REDIS_RESTART:-}" ]; then
+  echo "== Redis 를 다시 띄워도 같은 세션으로 /api/me (ADR 0036)"
+  bash -c "$REDIS_RESTART"
+  # 다시 붙는 동안은 5xx 일 수 있다. 401 이면 세션을 잃은 것(AOF 가 남지 않음)
+  for i in $(seq 1 30); do
+    code=$(c -o /dev/null -w "%{http_code}" "$BASE_URL/api/me")
+    [ "$code" = 200 ] && break
+    [ "$code" = 401 ] && fail "Redis 재시작 뒤 /api/me → 401 (세션을 잃었다)"
+    sleep 2
+  done
+  [ "$code" = 200 ] || fail "Redis 재시작 뒤 /api/me → $code (기대 200)"
+  code=$(c -o /dev/null -w "%{http_code}" "$BASE_URL/api/points/me")
+  [ "$code" = 200 ] || fail "Redis 재시작 뒤 /api/points/me → $code (기대 200)"
+  echo "   세션이 남았다"
+fi
 
 echo "OK: BFF 로그인"
