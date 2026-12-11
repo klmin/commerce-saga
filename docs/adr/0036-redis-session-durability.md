@@ -27,7 +27,7 @@
    올릴 때마다), k8s 노드 비우기·Pod 이동, 메모리 한도(128Mi)를 넘은 OOMKill, EC2 재부팅. 가장 흔한 경우이고, 재시작은 몇 초인데 그 대가가
    "전원 재로그인 + 로그인 실패 횟수 초기화"다
 2. **Redis 가 멈춘 동안의 응답이 정해져 있지 않다.** Gateway·auth-service 모두 세션 저장소 오류를 따로 처리하지 않아 쿠키가 있는 요청은 기본 오류(5xx)로
-   끝난다고 본다(23-2 에서 실제 응답을 확인한다). 화면은 그것을 일반 오류로 보여 주고, 401 이 섞이면 로그인을 시작하는데 auth-service 도 SSO 세션을
+   끝난다(23-2 에서 확인: Gateway 는 쿠키가 있는 API·로그인 시작 모두 500, auth-service 도 500). 화면은 그것을 일반 오류로 보여 주고, 401 이 섞이면 로그인을 시작하는데 auth-service 도 SSO 세션을
    만들 수 없어 로그인 화면이 또 실패한다. refresh token 회전도 옛 토큰 표시를 Redis 에 먼저 남기므로(ADR 0031) 갱신도 실패한다
 
 ## 검토한 선택지
@@ -97,6 +97,20 @@ StatefulSet 만 쓴다. EC2 는 Docker 볼륨이 루트 EBS 에 있고 그 디�
 | 23-1 | 영속화: compose·EC2 볼륨, helm StatefulSet + PVC, `maxmemory`·`noeviction`. compose CI·k8s kind CI 에서 Redis 재시작 뒤 로그인 유지 확인 |
 | 23-2 | 멈춘 동안 503: Gateway 세션 저장소 오류 → 503, auth-service 로그인·authorize·기기 API 503(잠금 fail-closed), 화면 안내, 지표·경보 |
 | 23-3 | 시나리오 27: (a) Redis 재시작 뒤 `/api/me` 200 그대로 (b) 멈춘 동안 로그인 사용자 `/api/me` 503·쿠키 그대로, 비로그인 검색 200 (c) 복구 뒤 같은 쿠키로 200 (d) 멈춘 동안 로그인 시도 503, 잠금 횟수가 재시작 뒤에도 남음 |
+
+### 23-2 구현 메모
+
+- "Redis 를 쓸 수 없음"의 판단(두 서비스에 같은 `RedisUnavailable`): 연결 실패·끊김·명령 시간 초과, 그리고 Redis 가 명령을 거절한 응답 중 일시 상태인
+  `OOM`(noeviction)·`LOADING`(다시 뜨며 AOF 를 읽는 중)·`MISCONF`·`READONLY`·`MASTERDOWN`·`BUSY`. 그 밖의 명령 오류(`WRONGTYPE` 등)는 코드 문제라 500 그대로
+- Gateway: 오류 처리기(`SessionStoreUnavailableHandler`, Boot 처리기보다 앞)가 503 을 쓴다. 세션은 응답을 내보낼 때 저장되는데, 본문 없이 끝나는
+  응답(로그인 시작의 리다이렉트)은 Spring 이 오류 처리기를 다 지난 뒤에 내보내 저장 실패가 500 으로 새어 나갔다. 필터 체인 안에서 먼저 내보내게
+  해(`CommitResponseFilter`) 그 실패도 503 이 된다
+- auth-service: Spring Session 필터보다 바깥 필터(`SessionStoreUnavailable`)가 잡고, 컨트롤러 안의 오류(기기 API)는 `GlobalExceptionHandler` 가 같은 응답을 쓴다
+- 본문: fetch(`Accept: application/json`)면 Problem Details(`type` = `urn:commerce-saga:problem:session-store-unavailable`), 브라우저가 화면으로 연
+  주소(`Accept: text/html`: 로그인 시작·콜백, 로그인 폼 제출)면 짧은 안내 HTML. 둘 다 `Retry-After: 5`·`Cache-Control: no-store`, 쿠키를 지우지 않는다
+- 화면: `packages/bff` 는 이 `type` 의 503 이면 로그인을 시작하지 않고 문구를 보여 주며, 조회는 5초 간격으로 세 번까지 다시 한다(다른 5xx 는 지금처럼 한 번).
+  인증 화면은 CSRF·기기 API 가 이 503 이면 "잠시 후 다시"를 보여 준다
+- 지표 `gateway_session_store_unavailable_total`·`auth_session_store_unavailable_total`, 경보 `SessionStoreUnavailable`(1분 동안 늘고 1분 더 이어지면, critical)
 
 ## 결과
 

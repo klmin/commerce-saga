@@ -4,20 +4,34 @@ import { ListSkeleton } from "@commerce/ui/skeletons";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import type { FormEvent, ReactNode } from "react";
 
-import { ApiError, LoginFailedError, startLogin, xsrfToken } from "./api";
+import {
+  ApiError,
+  isSessionStoreUnavailable,
+  LoginFailedError,
+  startLogin,
+  xsrfToken,
+} from "./api";
 import { basePath } from "./base";
 import { getMe, type Me } from "./me";
+
+/** 세션 저장소가 멈춘 503 을 다시 시도하는 간격 (Gateway 의 Retry-After) */
+export const SESSION_STORE_RETRY_MS = 5_000;
 
 /** 화면들의 TanStack Query 기본값 */
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        // 4xx·로그인 실패는 다시 해도 같다. 5xx·네트워크 오류만 한 번 더
+        // 4xx·로그인 실패는 다시 해도 같다. 5xx·네트워크 오류만 한 번 더.
+        // 세션 저장소(Redis)가 잠시 멈춘 503 은 재시작(몇 초)을 기다려 Retry-After(5초) 간격으로 세 번까지 (ADR 0036)
         retry: (count, error) =>
-          count < 1 &&
+          count < (isSessionStoreUnavailable(error) ? 3 : 1) &&
           !(error instanceof LoginFailedError) &&
           !(error instanceof ApiError && error.status >= 400 && error.status < 500),
+        retryDelay: (count, error) =>
+          isSessionStoreUnavailable(error)
+            ? SESSION_STORE_RETRY_MS
+            : Math.min(1000 * 2 ** count, 30_000),
         refetchOnWindowFocus: false,
       },
     },
