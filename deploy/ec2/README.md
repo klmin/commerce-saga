@@ -25,20 +25,20 @@ flowchart TB
     subgraph PRIV["private 서브넷 (AZ a)"]
       subgraph SG_EC2["보안 그룹: EC2 SG"]
         subgraph EC2["EC2 · docker compose"]
-          caddy["Caddy :80 (경로로 나눔)"]
+          caddy["Caddy :80 (호스트 또는 경로로 나눔)"]
           subgraph UI["화면 3개 · 각자 nginx"]
-            web["web<br/>/"]
-            admin["admin<br/>/admin/"]
-            authui["auth<br/>/auth/ 로그인·가입 화면"]
+            web["web<br/>도메인 · /"]
+            admin["admin<br/>admin.도메인 · /admin/"]
+            authui["auth<br/>auth.도메인 · /auth/ 로그인·가입 화면"]
           end
           gw["Gateway (SCG · BFF)<br/>/api/* · 로그인 콜백 · /logout"]
-          sas["auth-service (SAS)<br/>/auth/oauth2/* · /login · /signup 등"]
+          sas["auth-service (SAS)<br/>oauth2/* · /login · /signup 등"]
           svcs["서비스 7개<br/>product · search · order · inventory<br/>point · payment · notification"]
           infra["인프라<br/>Postgres · Kafka · Connect · Redis · ES · RustFS"]
           obs["관측성<br/>Alloy · Tempo · Loki · Prometheus · Grafana(127.0.0.1)"]
           caddy --> web & admin & authui
           caddy -->|"/api/* 등"| gw
-          caddy -->|"/auth/ 의 SAS 경로"| sas
+          caddy -->|"인증 쪽 SAS 경로"| sas
           gw -->|"서비스 이름:포트"| svcs
           gw -->|"토큰 교환 · JWKS"| sas
           gw --> infra
@@ -115,7 +115,7 @@ flowchart LR
 | `terraform/compute.tf` | EC2(Amazon Linux 2023, IMDSv2, gp3 암호화), 사이트 설정(Parameter Store) |
 | `terraform/user-data.sh.tftpl` | 첫 부팅: Docker·Compose·Buildx(서버에서 connect 빌드에 필요), `vm.max_map_count`, swap, 저장소 clone 까지만 |
 | `terraform/iam.tf` | EC2 역할(SSM 연결·사이트 설정 읽기), GitHub OIDC 공급자, 배포 역할(이 인스턴스에만 Run Command) |
-| `docker-compose.ec2.yml` | 로컬 전체 실행(`infra/docker-compose.app.yml`) 위에 얹는 차이: GHCR 이미지·태그, 포트 닫기, 경로 방식, 메모리 한도 |
+| `docker-compose.ec2.yml` | 로컬 전체 실행(`infra/docker-compose.app.yml`) 위에 얹는 차이: GHCR 이미지·태그, 포트 닫기, Caddy 방식(사이트 설정의 `CADDY_MODE`), 메모리 한도 |
 | `deploy.sh` | 서버에서 도는 배포: 설정·태그 읽기 → 앱 이미지 pull(인프라는 버전 고정) → 바뀐 앱 서비스만 롤링 → 나머지 `compose up` |
 | `.github/workflows/deploy-ec2.yml` | release 가 끝나면(또는 수동) 같은 release 커밋을 SSM 으로 배포 |
 
@@ -156,9 +156,12 @@ flowchart LR
 
 ## 도메인 붙이기 (Cloudflare 등 어디서 산 도메인이든)
 
-1. ACM(서울 리전)에서 `shop.example.com` 인증서를 요청 → ACM 이 주는 검증용 CNAME 을 도메인 DNS 에 추가 → 발급됨
-2. `terraform.tfvars` 에 `domain`, `certificate_arn` 을 넣고 `terraform apply` (443 리스너, 80→443, 사이트 설정의 공개 주소가 https 로)
-3. 도메인 DNS 에 `CNAME shop → <terraform output alb_dns_name>`
+화면마다 도메인을 두는 **호스트 방식**(`shop.example.com`·`admin.example.com`·`auth.example.com`)을 쓴다. EKS·로컬과 같은 방식이다([ADR 0037](../../docs/adr/0037-ec2-host-mode.md)).
+도메인을 하나만 주면 경로 방식(`/`·`/admin/`·`/auth/`)으로 남는다.
+
+1. ACM(서울 리전)에서 `*.example.com` 인증서를 요청(세 도메인을 모두 덮게) → ACM 이 주는 검증용 CNAME 을 도메인 DNS 에 추가 → 발급됨
+2. `terraform.tfvars` 에 `domain`·`admin_domain`·`auth_domain`, `certificate_arn` 을 넣고 `terraform apply` (443 리스너, 80→443, 사이트 설정이 호스트 방식·https 공개 주소로). ALB 규칙은 호스트를 보지 않는다(Caddy 가 나눈다)
+3. 도메인 DNS 에 세 도메인 모두 `CNAME → <terraform output alb_dns_name>`. 앞에 CloudFront 를 두면 세 도메인을 배포의 대체 도메인으로 넣고 DNS 는 CloudFront 로(원본 요청 정책은 Host 를 넘기는 AllViewer)
 4. deploy-ec2 를 다시 실행 (공개 주소가 바뀌어 auth-service·Gateway 가 새 설정으로 롤링된다. 로그인 issuer·redirect URI 가 이 주소다)
 
 Cloudflare 프록시(주황 구름)를 켜면: SSL/TLS 모드는 Full(strict), `alb_ingress_cidrs` 를 [Cloudflare IP 대역](https://www.cloudflare.com/ips/)으로 좁혀 ALB 주소로 직접 들어오는 길을 막는다. 사용자 IP 제한은 Cloudflare(WAF·Access)에서 건다(ALB 에는 Cloudflare IP 만 보인다).
@@ -190,6 +193,6 @@ $(terraform output -raw ssm_grafana)
 - **무중단 범위**: 앱·화면 12개는 롤링(같은 서비스를 하나 더 띄워 healthy → 옛 것 `stop -t 40`, Spring graceful shutdown). Caddy 는 서비스 이름으로 붙고 연결 실패를 5초 다시 시도한다(`CADDY_LB_TRY_DURATION`). Docker DNS 는 TTL 이 600초라, 서비스를 부르는 쪽의 DNS 캐시를 줄여 두었다(Gateway `GATEWAY_DNS_CACHE_MAX_TTL` 2초, 서비스 JVM `sun.net.inetaddr.ttl` 1초). 새 컨테이너는 포트를 열기 전부터 서비스 이름에 들어가는데, Gateway 는 연결이 거절된 주소를 건너 다음 주소로 붙는다. 서비스끼리 JDK HttpClient 로 부르는 곳(order → product 상품 조회)은 주소를 하나만 쓰므로, 연결이 거절됐을 때만 1.1초 간격으로 2번까지 이름을 다시 풀어 붙는다(`PRODUCT_CATALOG_CONNECT_RETRIES`·`PRODUCT_CATALOG_CONNECT_RETRY_INTERVAL`, ADR 0016). 타임아웃·5xx 는 다시 시도하지 않는다. 남는 틈: 옛 컨테이너가 내려가는 몇 초 동안 Gateway 가 옛 주소로 보낸 요청, 그리고 product 롤링 중 다시 시도해도 계속 새 주소가 잡히면(드묾) 그 주문·장바구니 조회는 503 이다. Caddyfile 만 바뀐 배포도 반영되도록 끝에 늘 `caddy reload` 한다. 상시 인프라는 `restart: unless-stopped` 라 재부팅·중지 후 시작하면 Docker 가 다시 띄운다. Kafka 컨슈머는 잠깐 둘이 되어 리밸런스가 일어난다(at-least-once·멱등이라 안전, ADR 0006). **인프라(Postgres·Kafka·ES·관측성) 설정이 바뀌면 재생성이라 끊긴다.** 인스턴스가 하나라 인스턴스 장애·교체는 전체 중단(SPOF, 이중화는 EKS 쪽)
 - **데이터는 루트 EBS**: Postgres·Kafka 등이 Docker 볼륨에 있다. 인스턴스가 교체되면 데이터가 사라지므로 Terraform 이 AMI·user-data 변경으로 인스턴스를 교체하지 않게 했다. 백업은 EBS 스냅샷(Data Lifecycle Manager)을 붙일 자리, 운영이면 RDS 등 관리형으로
 - **NAT 는 선택**(`private_app`): EC2 가 밖으로 나가야 하는 곳(GHCR·GitHub·SSM·Debezium 플러그인)이 있어 private 이면 NAT 가 필요하다. 연습·비용 절약이면 public 서브넷 + 보안 그룹(ALB 에서 오는 80 만)
-- **경로 방식만**: 주소 하나(ALB 주소든 도메인이든)로 끝난다. Caddy 는 `:80` 으로 받고(ALB 헬스체크는 Host 가 IP 다), VPC 대역(ALB)이 붙인 `X-Forwarded-Proto` 를 믿어 https 가 SAS·Gateway 까지 간다. 브라우저가 넣은 `X-Forwarded-Host` 는 버린다
+- **도메인이 있으면 호스트 방식, 없으면 경로 방식**([ADR 0037](../../docs/adr/0037-ec2-host-mode.md)): 사이트 설정의 `CADDY_MODE` 로 고른다. 호스트 방식은 Caddy 가 Host 로 관리자·인증을 나누고 나머지는 사용자 화면, 경로 방식은 주소 하나로 끝난다. 어느 쪽이든 Caddy 는 `:80` 으로 받고(ALB 헬스체크는 Host 가 IP 라 사용자 화면으로 간다), VPC 대역(ALB)이 붙인 `X-Forwarded-Proto` 를 믿어 https 가 SAS·Gateway 까지 간다. 브라우저가 넣은 `X-Forwarded-Host` 는 버린다
 - **관측성은 같은 인스턴스**: Grafana 는 익명 관리자라 127.0.0.1 에만 열고 SSM 포트 포워딩으로 본다. Prometheus·Loki·Tempo 는 compose 네트워크 안에만. Discord 경보는 아직 잇지 않았다(웹훅 URL 은 비밀값이라 Parameter Store `SecureString` 에 두고 deploy.sh 가 읽어 `DISCORD_WEBHOOK_URL` 로 넘길 자리)
 - **Terraform 상태는 로컬 파일**: 혼자 쓰는 연습용. 여럿이면 S3 backend(+ 잠금)로

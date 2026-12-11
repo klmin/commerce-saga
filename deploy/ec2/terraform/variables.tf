@@ -72,6 +72,18 @@ variable "domain" {
   default     = ""
 }
 
+variable "admin_domain" {
+  description = "관리자 화면 도메인 (예: admin.example.com). admin_domain·auth_domain 이 둘 다 있으면 호스트 방식, 아니면 경로 방식 (ADR 0037)"
+  type        = string
+  default     = ""
+}
+
+variable "auth_domain" {
+  description = "인증(SAS·로그인 화면) 도메인 (예: auth.example.com). admin_domain 과 함께 쓴다"
+  type        = string
+  default     = ""
+}
+
 variable "certificate_arn" {
   description = "ACM 인증서 ARN (domain 용, 같은 리전). 있으면 443 리스너를 열고 80 은 https 로 돌린다"
   type        = string

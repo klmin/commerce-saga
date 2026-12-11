@@ -117,8 +117,10 @@ log "compose up"
 
 # Caddyfile 은 디렉터리 마운트라 내용만 바뀌면 compose 가 Caddy 를 다시 만들지 않는다. 늘 reload 한다
 # (바뀐 게 없으면 그대로, 연결을 끊지 않는다)
-log "Caddy reload"
-"${DC[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile.path --adapter caddyfile
+# 방식(CADDY_MODE)이 바뀌면 Caddy 명령이 달라져 위 compose up 이 Caddy 를 다시 만든다(몇 초 끊김, ADR 0037)
+CADDY_MODE=$(sed -n 's/^CADDY_MODE=//p' "$STATE/site.env" | tail -1)
+log "Caddy reload (${CADDY_MODE:?site.env 에 CADDY_MODE 가 없다})"
+"${DC[@]}" exec -T caddy caddy reload --config "/etc/caddy/Caddyfile.$CADDY_MODE" --adapter caddyfile
 
 # 일주일 넘게 안 쓴 이미지 정리 (롤백할 최근 이미지는 남는다)
 docker image prune -af --filter "until=168h" > /dev/null || true
