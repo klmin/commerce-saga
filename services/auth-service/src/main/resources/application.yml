@@ -62,6 +62,8 @@ auth:
   issuer: ${AUTH_ISSUER:http://localhost:5175}
   # 로그인·가입 뒤 저장된 인가 요청이 없을 때 갈 사용자 화면
   web-home: ${WEB_HOME:http://localhost:5173/}
+  # 같은 경우 ADMIN 역할이면 갈 관리자 화면 (인증 화면에 바로 들어와 로그인했을 때)
+  admin-home: ${ADMIN_HOME:http://localhost:5174/}
   oauth:
     access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:15m}
     # 로그인부터 이만큼 (갱신마다 refresh token 을 바꾸지만 만료는 늘리지 않는다, ADR 0031)
