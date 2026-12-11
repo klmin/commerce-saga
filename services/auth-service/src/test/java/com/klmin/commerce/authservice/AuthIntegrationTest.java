@@ -128,7 +128,7 @@ class AuthIntegrationTest {
     @Autowired
     BackChannelLogoutRetryPort logoutRetries;
 
-    /** 다시 보낼 Back-Channel Logout 목록 (ADR 0035): 때가 된 행만, 한 번 집은 행은 lease 동안 다시 안 집힌다 */
+    /** 다시 보낼 Back-Channel Logout 목록 (ADR 0035): 때가 된 행만 하나씩, lease 동안 다시 안 집고, 다시 집힌 행은 앞 작업자가 못 건드린다 */
     @Test
     void 다시_보낼_로그아웃은_때가_된_것만_집고_lease_동안_다시_집지_않는다() {
         jdbc.sql("delete from backchannel_logout_retry").update();
@@ -137,23 +137,28 @@ class AuthIntegrationTest {
         logoutRetries.save("gateway-web", user, "sid-due", now.minusSeconds(1), now.plusSeconds(900), now);
         logoutRetries.save("gateway-admin", user, "sid-later", now.plusSeconds(60), now.plusSeconds(900), now);
 
-        List<PendingLogout> claimed = logoutRetries.claimDue(now, 10, now.plusSeconds(30));
+        PendingLogout claimed = logoutRetries.claimNext(now, now.plusSeconds(30)).orElseThrow();
 
-        assertThat(claimed).singleElement().satisfies(p -> {
-            assertThat(p.clientId()).isEqualTo("gateway-web");
-            assertThat(p.userId()).isEqualTo(user);
-            assertThat(p.sid()).isEqualTo("sid-due");
-            assertThat(p.attempts()).isEqualTo(1);
-            assertThat(p.deadline()).isEqualTo(now.plusSeconds(900));
-        });
-        assertThat(logoutRetries.claimDue(now.plusSeconds(29), 10, now.plusSeconds(60))).isEmpty();
+        assertThat(claimed.clientId()).isEqualTo("gateway-web");
+        assertThat(claimed.userId()).isEqualTo(user);
+        assertThat(claimed.sid()).isEqualTo("sid-due");
+        assertThat(claimed.attempts()).isEqualTo(1);
+        assertThat(claimed.deadline()).isEqualTo(now.plusSeconds(900));
+        assertThat(logoutRetries.claimNext(now.plusSeconds(29), now.plusSeconds(60))).isEmpty();
 
-        logoutRetries.reschedule(claimed.getFirst().id(), now.plusSeconds(4));
-        assertThat(logoutRetries.claimDue(now.plusSeconds(4), 10, now.plusSeconds(34)))
-                .extracting(PendingLogout::attempts).containsExactly(2);
+        // lease 가 지나 다른 인스턴스가 다시 집었다: 앞 작업자의 미루기·지우기는 아무것도 바꾸지 않는다
+        PendingLogout again = logoutRetries.claimNext(now.plusSeconds(30), now.plusSeconds(60)).orElseThrow();
+        assertThat(again.attempts()).isEqualTo(2);
+        logoutRetries.reschedule(claimed.id(), claimed.attempts(), now);
+        logoutRetries.delete(claimed.id(), claimed.attempts());
+        assertThat(logoutRetries.claimNext(now.plusSeconds(59), now.plusSeconds(90))).isEmpty();
 
-        logoutRetries.delete(claimed.getFirst().id());
-        assertThat(logoutRetries.claimDue(now.plusSeconds(3600), 10, now.plusSeconds(3630)))
-                .extracting(PendingLogout::sid).containsExactly("sid-later");
+        logoutRetries.reschedule(again.id(), again.attempts(), now.plusSeconds(34));
+        assertThat(logoutRetries.claimNext(now.plusSeconds(34), now.plusSeconds(64))).map(PendingLogout::attempts)
+                .contains(3);
+
+        logoutRetries.delete(again.id(), 3);
+        assertThat(logoutRetries.claimNext(now.plusSeconds(3600), now.plusSeconds(3630))).map(PendingLogout::sid)
+                .contains("sid-later");
     }
 }

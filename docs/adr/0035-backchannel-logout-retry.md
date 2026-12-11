@@ -25,9 +25,12 @@ Gateway 세션은 갱신이 거절되어 저절로 끝난다. 그 뒤에 보내�
 
 ### 2. 스케줄러가 간격을 늘려 가며 deadline 까지 보낸다
 
-- 1초마다(`auth.oauth.backchannel-logout.retry.interval`) `next_attempt_at` 이 지난 행을 오래된 순으로 50개까지 집는다
-- 집기는 한 문장이다: `update … set attempts = attempts + 1, next_attempt_at = 지금 + lease(30초) where id in (select … for update skip locked) returning …`.
-  여러 인스턴스가 함께 돌아도 같은 행을 같이 보내지 않고, 보내다 죽으면 lease 뒤에 다른 인스턴스가 다시 집는다
+- 1초마다(`auth.oauth.backchannel-logout.retry.interval`) `next_attempt_at` 이 지난 행을 오래된 순으로 **한 행씩** 집어 보낸다(한 주기에 50개까지)
+- 집기는 한 문장이다: `update … set attempts = attempts + 1, next_attempt_at = 지금 + lease(30초) where id = (select … limit 1 for update skip locked) returning …`.
+  한 행씩 집으므로 lease 는 그 행 하나를 보내는 동안(연결 1초 + 응답 2초)만 버티면 된다. 여러 인스턴스가 함께 돌아도 같은 행을 같이 보내지 않고,
+  보내다 죽으면 lease 뒤에 다른 인스턴스가 다시 집는다
+- 미루기·지우기는 집을 때의 `attempts` 가 그대로일 때만 한다(`where id = ? and attempts = ?`). lease 가 지나 다른 인스턴스가 다시 집은 행은
+  늦게 끝난 앞 작업자가 덮어쓰지 못한다
 - 보내기는 트랜잭션 밖에서 한다. 받으면 행을 지우고, 실패하면 `next_attempt_at` = 지금 + 2초 × 2^attempts(최대 60초). 4·8·16·32·60·60…초로,
   15분 동안 20번 남짓
 - `deadline` 이 지난 행은 보내지 않고 지운다(지표 `result=expired`, WARN 로그)
@@ -41,7 +44,9 @@ Gateway 세션은 갱신이 거절되어 저절로 끝난다. 그 뒤에 보내�
 ### 4. 지표
 
 - 보낼 때마다: `auth_backchannel_logout_total{client,result=ok|failed}` (ADR 0034 그대로, 다시 보낸 것도 센다)
-- 다시 보내기: `auth_backchannel_logout_retry_total{client,result=queued|delivered|expired|not_retried}`
+- 다시 보내기: `auth_backchannel_logout_retry_total{client,result=queued|queue_failed|delivered|expired|not_retried}`
+- 목록에 남기기가 실패해도(DB 장애) 예외를 던지지 않는다(`queue_failed`, WARN 로그). 로그아웃은 이미 끝났고, 뒤의 처리(다른 클라이언트 알림,
+  OIDC 로그아웃의 SSO 세션 무효화)가 이어져야 한다. 그 알림만 예전처럼 최대 15분
 
 ## 고른 이유 (다른 방법)
 

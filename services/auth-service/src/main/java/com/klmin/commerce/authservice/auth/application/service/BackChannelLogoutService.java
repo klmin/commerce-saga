@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -71,39 +71,58 @@ public class BackChannelLogoutService implements RetryBackChannelLogoutUseCase {
                 count(clientId, "not_retried");
                 continue;
             }
-            Instant now = clock.instant();
-            retries.save(clientId, userId, sid, now.plus(FIRST_BACKOFF), now.plus(giveUpAfter), now);
-            count(clientId, "queued");
+            queue(clientId, userId, sid);
         }
     }
 
+    /**
+     * 다시 보낼 목록에 남긴다. 남기기가 실패해도(DB 장애) 예외를 던지지 않는다: 로그아웃은 이미 끝났고 뒤의 처리(다른 클라이언트
+     * 알림, OIDC 로그아웃의 세션 무효화)가 이어져야 한다. 이 알림만 예전처럼 access token 이 끝날 때(최대 15분) 끝난다
+     */
+    private void queue(String clientId, UUID userId, String sid) {
+        Instant now = clock.instant();
+        try {
+            retries.save(clientId, userId, sid, now.plus(FIRST_BACKOFF), now.plus(giveUpAfter), now);
+            count(clientId, "queued");
+        } catch (RuntimeException e) {
+            count(clientId, "queue_failed");
+            log.warn("Back-Channel 로그아웃을 다시 보낼 목록에 남기지 못함: client={} userId={}", clientId, userId, e);
+        }
+    }
+
+    /** 한 행씩 집어 보낸다: 집은 행의 lease 는 그 행 하나를 보내는 동안(최대 연결 1초 + 응답 2초)만 버티면 된다 */
     @Override
     public int retryDue() {
-        Instant now = clock.instant();
-        List<PendingLogout> due = retries.claimDue(now, batchSize, now.plus(lease));
-        for (PendingLogout pending : due) {
-            retry(pending);
+        int handled = 0;
+        while (handled < batchSize) {
+            Instant now = clock.instant();
+            Optional<PendingLogout> next = retries.claimNext(now, now.plus(lease));
+            if (next.isEmpty()) {
+                break;
+            }
+            retry(next.get());
+            handled++;
         }
-        return due.size();
+        return handled;
     }
 
     private void retry(PendingLogout pending) {
         Instant now = clock.instant();
         if (!now.isBefore(pending.deadline())) {
-            retries.delete(pending.id());
+            retries.delete(pending.id(), pending.attempts());
             count(pending.clientId(), "expired");
             log.warn("Back-Channel 로그아웃 다시 보내기 그만둠(access token 수명 지남): client={} userId={} 시도 {}번",
                     pending.clientId(), pending.userId(), pending.attempts());
             return;
         }
         if (sender.send(pending.clientId(), pending.userId(), pending.sid())) {
-            retries.delete(pending.id());
+            retries.delete(pending.id(), pending.attempts());
             count(pending.clientId(), "delivered");
             log.info("Back-Channel 로그아웃 다시 보내 전달: client={} userId={} 시도 {}번",
                     pending.clientId(), pending.userId(), pending.attempts());
             return;
         }
-        retries.reschedule(pending.id(), now.plus(backoff(pending.attempts())));
+        retries.reschedule(pending.id(), pending.attempts(), now.plus(backoff(pending.attempts())));
     }
 
     /** 다시 보낸 횟수 n(1부터) 뒤의 간격: 2초 × 2^n, 최대 max-backoff */

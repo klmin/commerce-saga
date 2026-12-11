@@ -11,10 +11,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -134,9 +136,7 @@ class BackChannelLogoutServiceTest {
         clock.advance(Duration.ofSeconds(2));
 
         // 다른 인스턴스가 집어 들고 보내는 중에 죽었다
-        List<BackChannelLogoutRetryPort.PendingLogout> claimed =
-                retries.claimDue(clock.instant(), 50, clock.instant().plusSeconds(30));
-        assertThat(claimed).hasSize(1);
+        assertThat(retries.claimNext(clock.instant(), clock.instant().plusSeconds(30))).isPresent();
 
         clock.advance(Duration.ofSeconds(29));
         assertThat(service.retryDue()).isZero();
@@ -144,42 +144,96 @@ class BackChannelLogoutServiceTest {
         assertThat(service.retryDue()).isEqualTo(1);
     }
 
+    @Test
+    void 목록에_남기기가_실패해도_예외를_던지지_않고_다른_클라이언트에도_보낸다() {
+        down.add("gateway-web");
+        down.add("gateway-admin");
+        retries.failSave = true;
+
+        service.loggedOut(USER, "sid-1");
+
+        assertThat(sent).hasSize(2);
+        assertThat(meters.get("auth.backchannel.logout.retry").tag("result", "queue_failed").counters()).hasSize(2);
+    }
+
+    @Test
+    void lease_가_지나_다른_인스턴스가_다시_집은_행은_늦게_끝난_쪽이_미루거나_지우지_못한다() {
+        down.add("gateway-web");
+        service.loggedOut(USER, "sid-1");
+        clock.advance(Duration.ofSeconds(2));
+        BackChannelLogoutRetryPort.PendingLogout slow =
+                retries.claimNext(clock.instant(), clock.instant().plusSeconds(30)).orElseThrow();
+        clock.advance(Duration.ofSeconds(30));
+        BackChannelLogoutRetryPort.PendingLogout other =
+                retries.claimNext(clock.instant(), clock.instant().plusSeconds(30)).orElseThrow();
+
+        retries.delete(slow.id(), slow.attempts());
+        retries.reschedule(slow.id(), slow.attempts(), clock.instant());
+
+        assertThat(retries.rows).containsKey(other.id());
+        assertThat(retries.nextAt.get(other.id())).isEqualTo(clock.instant().plusSeconds(30));
+    }
+
+    @Test
+    void 한_번에_batch_size_까지만_보낸다() {
+        down.add("gateway-web");
+        for (int i = 0; i < 60; i++) {
+            service.loggedOut(USER, "sid-" + i);
+        }
+        clock.advance(Duration.ofSeconds(2));
+
+        assertThat(service.retryDue()).isEqualTo(50);
+        assertThat(service.retryDue()).isEqualTo(10);
+    }
+
     static final class InMemoryRetries implements BackChannelLogoutRetryPort {
+        boolean failSave;
         final AtomicLong ids = new AtomicLong();
         final Map<Long, PendingLogout> rows = new LinkedHashMap<>();
         final Map<Long, Instant> nextAt = new LinkedHashMap<>();
 
         @Override
         public void save(String clientId, UUID userId, String sid, Instant nextAttemptAt, Instant deadline, Instant now) {
+            if (failSave) {
+                throw new IllegalStateException("DB 장애");
+            }
             long id = ids.incrementAndGet();
             rows.put(id, new PendingLogout(id, clientId, userId, sid, 0, deadline));
             nextAt.put(id, nextAttemptAt);
         }
 
         @Override
-        public List<PendingLogout> claimDue(Instant now, int limit, Instant leaseUntil) {
-            List<PendingLogout> due = new ArrayList<>();
-            for (PendingLogout row : new ArrayList<>(rows.values())) {
-                if (due.size() < limit && !nextAt.get(row.id()).isAfter(now)) {
-                    PendingLogout claimed = new PendingLogout(row.id(), row.clientId(), row.userId(), row.sid(),
-                            row.attempts() + 1, row.deadline());
-                    rows.put(row.id(), claimed);
-                    nextAt.put(row.id(), leaseUntil);
-                    due.add(claimed);
-                }
+        public Optional<PendingLogout> claimNext(Instant now, Instant leaseUntil) {
+            return rows.values().stream()
+                    .filter(row -> !nextAt.get(row.id()).isAfter(now))
+                    .min(Comparator.comparing(row -> nextAt.get(row.id())))
+                    .map(row -> {
+                        PendingLogout claimed = new PendingLogout(row.id(), row.clientId(), row.userId(), row.sid(),
+                                row.attempts() + 1, row.deadline());
+                        rows.put(row.id(), claimed);
+                        nextAt.put(row.id(), leaseUntil);
+                        return claimed;
+                    });
+        }
+
+        @Override
+        public void reschedule(long id, int attempts, Instant nextAttemptAt) {
+            if (owned(id, attempts)) {
+                nextAt.put(id, nextAttemptAt);
             }
-            return due;
         }
 
         @Override
-        public void reschedule(long id, Instant nextAttemptAt) {
-            nextAt.put(id, nextAttemptAt);
+        public void delete(long id, int attempts) {
+            if (owned(id, attempts)) {
+                rows.remove(id);
+                nextAt.remove(id);
+            }
         }
 
-        @Override
-        public void delete(long id) {
-            rows.remove(id);
-            nextAt.remove(id);
+        private boolean owned(long id, int attempts) {
+            PendingLogout row = rows.get(id);
+            return row != null && row.attempts() == attempts;
         }
     }
 
