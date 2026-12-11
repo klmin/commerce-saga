@@ -98,9 +98,11 @@ spec:
             - name: AUTH_ISSUER
               value: {{ $urls.auth | quote }}
             {{- if eq $name "auth-service" }}
-            # 고정 클라이언트의 redirect URI·로그아웃 뒤 주소 (시작할 때 DB 에 upsert), 저장된 인가 요청이 없을 때 갈 화면
+            # 고정 클라이언트의 redirect URI·로그아웃 뒤 주소 (시작할 때 DB 에 upsert), 저장된 인가 요청이 없을 때 갈 화면(ADMIN 은 관리자 화면)
             - name: WEB_HOME
               value: {{ printf "%s/" $urls.web | quote }}
+            - name: ADMIN_HOME
+              value: {{ printf "%s/" $urls.admin | quote }}
             - name: WEB_REDIRECT_URI
               value: {{ printf "%s/login/oauth2/code/gateway-web" $urls.web | quote }}
             - name: WEB_POST_LOGOUT_REDIRECT_URIS

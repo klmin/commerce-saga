@@ -27,7 +27,6 @@ import org.springframework.security.oauth2.server.authorization.settings.Authori
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.ExceptionMappingAuthenticationFailureHandler;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
-import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.logout.CompositeLogoutHandler;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
@@ -135,7 +134,7 @@ public class AuthorizationServerConfig {
 
     /**
      * 로그인 처리 {@code POST /login}(폼, {@code _csrf}). 성공하면 저장해 둔 인가 요청으로(인가 흐름이 이어진다),
-     * 없으면 사용자 화면으로. 실패하면 {@code /signin?error}, 잠기면 {@code /signin?error=locked}.
+     * 없으면 역할로 고른 화면으로(ADMIN 은 관리자 화면, 그 밖은 사용자 화면, {@link RoleHomeSuccessHandler}). 실패하면 {@code /signin?error}, 잠기면 {@code /signin?error=locked}.
      * CSRF 토큰은 세션에 두고 쿠키로 내보내지 않는다(Gateway 의 {@code XSRF-TOKEN} 쿠키와 겹치지 않게, 설계 문서 4절).
      * 로그아웃은 OIDC 로그아웃({@code /connect/logout}, 1번 체인)만 쓴다.
      * 아이디·비밀번호 확인은 {@code AuthenticationProvider} 빈(전역 AuthenticationManager)이 한다. 체인에 다시 등록하면
@@ -145,9 +144,9 @@ public class AuthorizationServerConfig {
     @Order(3)
     SecurityFilterChain loginFilterChain(HttpSecurity http,
                                          @Value("${auth.web-home}") String webHome,
+                                         @Value("${auth.admin-home}") String adminHome,
                                          SessionAuthenticationStrategy deviceLoginRecorder) throws Exception {
-        SavedRequestAwareAuthenticationSuccessHandler success = new SavedRequestAwareAuthenticationSuccessHandler();
-        success.setDefaultTargetUrl(webHome);
+        RoleHomeSuccessHandler success = new RoleHomeSuccessHandler(webHome, adminHome);
         ExceptionMappingAuthenticationFailureHandler failure = new ExceptionMappingAuthenticationFailureHandler();
         failure.setDefaultFailureUrl("/signin?error");
         failure.setExceptionMappings(Map.of(LockedException.class.getName(), "/signin?error=locked"));

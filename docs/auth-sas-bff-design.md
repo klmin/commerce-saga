@@ -254,6 +254,7 @@ ClientRegistration.withRegistrationId("gateway-web")
 
 - SPA 는 같은 출처의 `/api` 만 부른다 → CORS 없음, 세션 쿠키 `SameSite=Lax`
 - **로그인 뒤 돌아갈 곳**: 화면은 `/oauth2/authorization/auto?return_to=<지금 화면 경로>` 로 로그인을 시작한다(경로 방식 관리자 화면이면 `/admin/…`). SCG 의 필터가 `return_to` 를 검사해(같은 출처의 `/` 로 시작하는 경로만, `//`·`\`·제어문자·스킴 거부: open redirect 방지) 세션에 넣고, 로그인 성공 핸들러가 그리로 보낸다. 없으면 그 클라이언트의 홈(`WEB_HOME`·`ADMIN_HOME`, 7-4). API 요청은 401 만 받으므로 Spring 의 저장된 요청(request cache)에 기대지 않는다
+- **인증 화면에서 바로 로그인했을 때**: SAS 에 저장된 인가 요청이 없으므로 auth-service 가 역할로 갈 곳을 고른다. ADMIN 이면 `ADMIN_HOME`, 아니면 `WEB_HOME` (auth-service 설정, compose·Helm 이 공개 주소로 넣는다). 저장된 인가 요청이 있으면 역할과 상관없이 그리로 가 인가 흐름이 이어진다
 
 ### 7-4. 경로 방식(같은 도메인)으로 돌릴 때
 
