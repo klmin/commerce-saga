@@ -7,6 +7,7 @@ import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogou
 import com.klmin.commerce.authservice.auth.application.port.out.DevicePort;
 import com.klmin.commerce.authservice.auth.application.port.out.SsoSessionPort;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -106,7 +107,21 @@ class DeviceServiceTest {
                 return 0;
             }
         };
-        BackChannelLogoutPort logouts = (userId, sid) -> backChannel.add(userId + " " + sid);
+        BackChannelLogoutPort sender = new BackChannelLogoutPort() {
+            @Override
+            public List<String> clients() {
+                return List.of("gateway-web");
+            }
+
+            @Override
+            public boolean send(String clientId, UUID userId, String sid) {
+                backChannel.add(userId + " " + sid);
+                return true;
+            }
+        };
+        BackChannelLogoutService logouts = new BackChannelLogoutService(sender,
+                new BackChannelLogoutServiceTest.InMemoryRetries(), Clock.fixed(NOW, ZoneOffset.UTC),
+                new SimpleMeterRegistry(), Duration.ofMinutes(15), Duration.ofSeconds(60), Duration.ofSeconds(30), 50);
         service = new DeviceService(devices, sessions, authorizations, logouts, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

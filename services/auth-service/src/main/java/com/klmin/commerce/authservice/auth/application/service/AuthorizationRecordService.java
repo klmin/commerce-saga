@@ -2,7 +2,6 @@ package com.klmin.commerce.authservice.auth.application.service;
 
 import com.klmin.commerce.authservice.auth.application.port.in.ManageAuthorizationsUseCase;
 import com.klmin.commerce.authservice.auth.application.port.out.AuthorizationRecordPort;
-import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogoutPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,11 +22,11 @@ public class AuthorizationRecordService implements ManageAuthorizationsUseCase {
     private static final Logger log = LoggerFactory.getLogger(AuthorizationRecordService.class);
 
     private final AuthorizationRecordPort records;
-    private final BackChannelLogoutPort backChannel;
+    private final BackChannelLogoutService backChannel;
     private final Clock clock;
     private final Duration retention;
 
-    public AuthorizationRecordService(AuthorizationRecordPort records, BackChannelLogoutPort backChannel, Clock clock,
+    public AuthorizationRecordService(AuthorizationRecordPort records, BackChannelLogoutService backChannel, Clock clock,
                                 @Value("${auth.oauth.authorization-retention:1d}") Duration retention) {
         this.records = records;
         this.backChannel = backChannel;

@@ -70,6 +70,15 @@ auth:
     authorization-retention: ${AUTH_OAUTH_AUTHORIZATION_RETENTION:1d}
     cleanup:
       interval: ${AUTH_OAUTH_CLEANUP_INTERVAL:1h}
+    # 전달에 실패한 Back-Channel Logout 을 다시 보낸다 (ADR 0035). 2초부터 두 배씩 max-backoff 까지 띄워 보내고,
+    # 로그아웃 + access-token-ttl 이 지나면 그만둔다(그때는 Gateway 세션의 갱신이 거절되어 이미 끝났다)
+    backchannel-logout:
+      retry:
+        interval: ${AUTH_BACKCHANNEL_LOGOUT_RETRY_INTERVAL:1s}
+        max-backoff: 60s
+        # 집어 든 행을 이만큼 다른 인스턴스가 건드리지 않는다(보내다 죽으면 이 뒤에 다시 집힌다)
+        lease: 30s
+        batch-size: 50
     # 고정 등록하는 클라이언트 (DCR 아님). 시작할 때 DB 에 upsert 한다. 주소는 정확히 일치해야 한다(쉼표로 여럿).
     # Gateway 는 공유 시크릿 없이 private_key_jwt 로 인증한다: 공개키는 Gateway 의 /bff/jwks 내부 주소에서 읽는다 (ADR 0033).
     # 기기를 로그아웃하면 backchannel-logout-uri(Gateway 내부 주소)로 logout token 을 보내 그 기기의 Gateway 세션을 끝낸다 (ADR 0034)

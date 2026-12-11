@@ -28,8 +28,8 @@ import java.util.UUID;
 
 /**
  * OIDC Back-Channel Logout 을 보낸다 (ADR 0034). {@code backchannel-logout-uri} 가 있는 클라이언트마다 logout token(JWT,
- * access·ID token 과 같은 키로 서명)을 {@code logout_token} 폼으로 한 번 보낸다. 실패는 로그와 지표로만 남긴다
- * (연결 1초·응답 2초 제한, 다시 보내지 않는다)
+ * access·ID token 과 같은 키로 서명)을 {@code logout_token} 폼으로 한 번 보낸다(연결 1초·응답 2초 제한). 보낼 때마다
+ * 새 토큰(새 {@code jti}, {@code exp} 2분)을 만든다. 실패하면 다시 보내는 일은 {@code BackChannelLogoutService} 가 한다 (ADR 0035)
  */
 @Component
 class BackChannelLogoutClient implements BackChannelLogoutPort {
@@ -61,28 +61,34 @@ class BackChannelLogoutClient implements BackChannelLogoutPort {
     }
 
     @Override
-    public void loggedOut(UUID userId, String sid) {
-        properties.clients().forEach((clientId, client) -> {
-            if (client.backchannelLogoutUri() != null) {
-                send(clientId, client.backchannelLogoutUri(), userId, sid);
-            }
-        });
+    public List<String> clients() {
+        return properties.clients().entrySet().stream()
+                .filter(e -> e.getValue().backchannelLogoutUri() != null)
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
-    private void send(String clientId, String uri, UUID userId, String sid) {
-        String result = "ok";
+    @Override
+    public boolean send(String clientId, UUID userId, String sid) {
+        OAuthClientProperties.Client client = properties.clients().get(clientId);
+        if (client == null || client.backchannelLogoutUri() == null) {
+            // 설정에서 빠진 클라이언트(다시 보낼 목록에 남은 행): 보낼 곳이 없으니 끝난 것으로 본다
+            log.warn("Back-Channel 로그아웃 주소가 없는 클라이언트: client={}", clientId);
+            return true;
+        }
+        boolean ok = true;
         try {
             MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
             form.add("logout_token", logoutToken(clientId, userId, sid));
-            http.post().uri(uri).contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form)
+            http.post().uri(client.backchannelLogoutUri()).contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form)
                     .retrieve().toBodilessEntity();
         } catch (RuntimeException e) {
-            result = "failed";
-            // 클라이언트 세션은 access token 이 끝나면(최대 15분) 갱신이 거절되어 끝난다
+            ok = false;
             log.warn("Back-Channel 로그아웃 전달 실패: client={} userId={} ({})", clientId, userId, e.toString());
         }
         Counter.builder("auth.backchannel.logout").description("OIDC Back-Channel Logout 전달 (ADR 0034)")
-                .tag("client", clientId).tag("result", result).register(meters).increment();
+                .tag("client", clientId).tag("result", ok ? "ok" : "failed").register(meters).increment();
+        return ok;
     }
 
     String logoutToken(String clientId, UUID userId, String sid) {
