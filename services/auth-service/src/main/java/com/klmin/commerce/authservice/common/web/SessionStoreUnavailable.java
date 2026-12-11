@@ -81,7 +81,8 @@ public class SessionStoreUnavailable extends OncePerRequestFilter {
 
     private void response(HttpServletRequest request, HttpServletResponse response, Throwable error) throws IOException {
         unavailable.increment();
-        log.warn("세션 저장소(Redis)를 쓸 수 없어 503: {} {} ({})", request.getMethod(), request.getRequestURI(),
+        // 경로는 요청이 정한 값이라 줄바꿈을 지워 남긴다(로그 줄 위조 방지)
+        log.warn("세션 저장소(Redis)를 쓸 수 없어 503: {} {} ({})", request.getMethod(), request.getRequestURI().replaceAll("[\r\n]", "_"),
                 rootMessage(error));
         boolean page = wantsPage(request.getHeader(HttpHeaders.ACCEPT));
         response.reset();

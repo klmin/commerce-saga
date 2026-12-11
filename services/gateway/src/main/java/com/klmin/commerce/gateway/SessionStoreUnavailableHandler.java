@@ -69,7 +69,7 @@ class SessionStoreUnavailableHandler implements WebExceptionHandler, Ordered {
         }
         unavailable.increment();
         log.warn("세션 저장소(Redis)를 쓸 수 없어 503: {} {} ({})", exchange.getRequest().getMethod(),
-                exchange.getRequest().getPath(), rootMessage(error));
+                exchange.getRequest().getPath().value().replaceAll("[\r\n]", "_"), rootMessage(error));
         boolean page = wantsPage(exchange.getRequest().getHeaders().getAccept());
         // 프록시하던 응답의 헤더가 남아 있을 수 있다. 보안 헤더·쿠키는 내보낼 때 다시 붙는다
         response.getHeaders().clear();
