@@ -1,5 +1,6 @@
-# auth-service refresh token family·로그인 실패 횟수, Gateway rate limit (ADR 0008).
-# 잃어도 다시 로그인하면 되므로 영속화하지 않는다 (compose 와 같음)
+# 로그인 상태: Gateway BFF 세션·auth-service SSO 세션·로그인 실패 횟수·회전한 refresh token 표시, Gateway rate limit.
+# 잃어도 데이터 불일치는 없지만 모두 다시 로그인해야 하므로 AOF 로 PVC 에 남긴다: Pod 이 바뀌어도(이미지 올리기·노드 이동·OOM)
+# 로그인이 남는다. 매초 fsync(최대 1초 손실), RDB 스냅샷은 끈다. 복제·자동 전환은 하지 않는다 (ADR 0036)
 apiVersion: v1
 kind: Service
 metadata:
@@ -13,11 +14,12 @@ spec:
       port: 6379
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: redis
   labels: {{- include "commerce.labels" (dict "name" "redis" "root" .) | nindent 4 }}
 spec:
+  serviceName: redis
   replicas: 1
   selector:
     matchLabels:
@@ -29,7 +31,8 @@ spec:
       containers:
         - name: redis
           image: {{ .Values.redis.image }}
-          args: ["redis-server", "--save", "", "--appendonly", "no"]
+          args: ["redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec",
+                 "--maxmemory", {{ .Values.redis.maxmemory | quote }}, "--maxmemory-policy", "noeviction"]
           ports:
             - name: redis
               containerPort: 6379
@@ -38,3 +41,17 @@ spec:
               command: ["redis-cli", "ping"]
             periodSeconds: 3
           resources: {{- toYaml .Values.redis.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.redis.storage }}

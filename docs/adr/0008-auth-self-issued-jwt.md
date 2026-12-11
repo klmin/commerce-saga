@@ -75,7 +75,7 @@ refresh token 은 JWT 가 아니라 아무 의미 없는 문자열 `familyId.sec
 | `auth:user:<userId>:families` | sorted set | 사용자의 familyId 목록, 점수 = 만료 시각. 기기 목록·전체 로그아웃용. 끝난 항목은 조회 때 `ZREMRANGEBYSCORE` 로 정리 |
 | `auth:login-fail:<loginId>` | string | 실패 횟수. 첫 실패부터 15분 창. [ADR 0032](0032-login-lock-per-client.md) 에서 `client:<ip>|<loginId>`·`account:<loginId>` 둘로 나눔 |
 
-family 와 목록을 함께 바꾸는 일(로그인, 회전, 삭제, 전체 삭제)은 각각 Lua 스크립트 하나라 원자적이다. Redis 를 잃으면 모두 다시 로그인하면 될 뿐 데이터 불일치가 없어 영속화(RDB/AOF)를 끈다 (`infra/docker-compose.yml`). 로컬 포트는 6380 (6379 는 다른 Redis 가 흔히 씀).
+family 와 목록을 함께 바꾸는 일(로그인, 회전, 삭제, 전체 삭제)은 각각 Lua 스크립트 하나라 원자적이다. Redis 를 잃으면 모두 다시 로그인하면 될 뿐 데이터 불일치가 없어 영속화(RDB/AOF)를 끈다 (`infra/docker-compose.yml`). (후속 23 에서 재시작마다 모두 다시 로그인하는 것을 막으려고 AOF 를 켰다, [ADR 0036](0036-redis-session-durability.md)) 로컬 포트는 6380 (6379 는 다른 Redis 가 흔히 씀).
 
 ### 비밀번호와 로그인 제한
 

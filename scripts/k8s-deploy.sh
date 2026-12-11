@@ -68,7 +68,9 @@ kubectl -n "$NAMESPACE" wait kafkatopic --all --for=condition=Ready --timeout=5m
 kubectl -n "$NAMESPACE" rollout status statefulset/postgres --timeout=5m
 # 상품 검색 저장소 (ADR 0010). 이미지가 커서 처음 받을 때 오래 걸린다
 kubectl -n "$NAMESPACE" rollout status statefulset/elasticsearch --timeout=8m
-for d in redis $SERVICES web admin auth; do
+# 로그인 상태 (AOF + PVC, ADR 0036)
+kubectl -n "$NAMESPACE" rollout status statefulset/redis --timeout=5m
+for d in $SERVICES web admin auth; do
   kubectl -n "$NAMESPACE" rollout status deployment/"$d" --timeout=8m
 done
 # Debezium (debezium.enabled). 커넥터는 서비스의 Flyway 가 outbox 테이블을 만든 뒤에야 Ready 가 된다
