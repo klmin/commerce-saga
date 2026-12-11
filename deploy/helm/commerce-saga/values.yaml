@@ -31,8 +31,12 @@ postgres:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
 
+# 로그인 상태(세션·로그인 실패 횟수 등). AOF 로 PVC 에 남겨 Pod 이 바뀌어도 로그인이 남는다 (ADR 0036).
+# maxmemory 는 메모리 한도보다 낮게(AOF 재작성 fork 여유), 차면 쓰기를 거절한다(noeviction: 세션을 몰래 지우지 않음)
 redis:
   image: redis:8.4.9-alpine
+  storage: 1Gi
+  maxmemory: 96mb
   resources:
     requests: { cpu: 50m, memory: 32Mi }
     limits: { memory: 128Mi }

@@ -68,7 +68,7 @@
 | 후속 20 | 로그인 잠금 악용 막기: 실패를 아이디 + 클라이언트 IP(5번)와 아이디 전체(30번)로 나눠 세어 남이 다른 IP 에서 틀려도 내 로그인은 그대로. [ADR 0032](adr/0032-login-lock-per-client.md) | 완료 (PR #206) |
 | 후속 21 | 인증 보강(설계 문서 12절 한계): 21-1 Gateway 클라이언트 인증을 공유 시크릿에서 `private_key_jwt` 로(두 앱이 비밀을 나눠 갖지 않고 키 교체는 Gateway 재시작만). [ADR 0033](adr/0033-gateway-private-key-jwt.md). 21-2 기기를 로그아웃하면 그 기기의 Gateway 세션을 OIDC Back-Channel Logout 으로 바로 끝냄(access token 최대 15분 → 다음 API 401). [ADR 0034](adr/0034-backchannel-logout.md) | 완료, 태그 `v0.21-auth-hardening` (PR #215·#216) |
 | 후속 22 | Back-Channel Logout 다시 보내기: 전달에 실패한 logout token 을 auth DB 목록에 남겨 access token 수명(15분) 안에서 간격을 늘려 가며 다시 보냄(`FOR UPDATE SKIP LOCKED` 로 인스턴스끼리 나눔), `sid` 없는 알림은 한 번만. [ADR 0035](adr/0035-backchannel-logout-retry.md) | 완료 (PR #222) |
-| 후속 23 | Redis 장애 때 재로그인 줄이기: AOF 영속화 + 볼륨·PVC(재시작에도 로그인·잠금 유지, `noeviction`), 멈춘 동안은 503 + `Retry-After`(세션을 끝내지 않음, 로그인 잠금 fail-closed), 화면은 "잠시 후 다시". [ADR 0036](adr/0036-redis-session-durability.md) | 진행 중 (23-0 ADR) |
+| 후속 23 | Redis 장애 때 재로그인 줄이기: AOF 영속화 + 볼륨·PVC(재시작에도 로그인·잠금 유지, `noeviction`), 멈춘 동안은 503 + `Retry-After`(세션을 끝내지 않음, 로그인 잠금 fail-closed), 화면은 "잠시 후 다시". [ADR 0036](adr/0036-redis-session-durability.md) | 진행 중 (23-0 ADR PR #225, 23-1 영속화) |
 
 후속 순서는 2026-11-22에 사용자와 합의했다. 2026-11-23에 후속 2에 프론트엔드(로그인 포함 화면 전체)를 정식 범위로 넣었다 (전에는 선택). 브리프 5절도 이 순서로 고쳤다(3-E).
 

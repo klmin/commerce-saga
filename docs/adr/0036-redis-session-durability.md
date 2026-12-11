@@ -49,7 +49,7 @@ D·E 는 구조를 거스른다. 멈춘 동안(2)은 어느 선택지든 앱이 
 
 - `--appendonly yes --appendfsync everysec`, RDB 스냅샷(`--save`)은 끈다. 다시 뜨면 AOF 를 읽어 세션·실패 횟수가 그대로다. 잃는 것은 마지막 1초 쓰기까지
 - 저장 위치
-  - 로컬·CI compose(`infra/docker-compose.yml`), EC2(같은 compose): 이름 있는 볼륨 `redis-data`. 지우려면 `docker compose down -v`(지금 "Redis 를 지우고 새로 만든다" 안내는 이 명령으로)
+  - 로컬·CI compose(`infra/docker-compose.yml`), EC2(같은 compose): 이름 있는 볼륨 `redis-data`, 컨테이너 메모리 한도 320m·`maxmemory` 256mb. 지우려면 `docker compose down -v`(지금 "Redis 를 지우고 새로 만든다" 안내는 이 명령으로)
   - helm: `Deployment` → `StatefulSet` + `volumeClaimTemplates`(1Gi, 기본 StorageClass). 디스크가 한 노드에 붙으므로(RWO) 같은 Pod 이 다시 붙는다
 - 메모리: `--maxmemory` 를 컨테이너 한도보다 낮게(helm 128Mi 한도면 96mb) 두고 정책은 `noeviction`. 세션은 모두 TTL 이 있어 `volatile-*` 정책이면 찼을 때
   아무 세션이나 조용히 지워 사용자가 이유 없이 로그아웃된다. `noeviction` 이면 쓰기가 실패하고 그것은 아래 2 의 "멈춘 동안"과 같게 처리되어 드러난다.
@@ -87,7 +87,7 @@ Redis 는 여전히 "잃어도 다시 로그인하면 되는" 저장소다. 주�
 
 AOF 에는 BFF 세션 안의 access·refresh token 이 평문으로 남는다. 같은 토큰은 이미 auth DB `oauth2_authorization` 에 있으므로 새로 생기는 노출 경로는
 "Redis 볼륨"이다. 볼륨은 Redis 컨테이너만 붙이고, compose 는 Redis 포트를 로컬에만(EC2 는 compose 네트워크 밖으로 열지 않음), k8s 는 PVC 를 그
-StatefulSet 만 쓴다. EC2 루트·데이터 볼륨의 EBS 암호화 여부는 23-1 에서 확인하고 적는다.
+StatefulSet 만 쓴다. EC2 는 Docker 볼륨이 루트 EBS 에 있고 그 디스크는 암호화돼 있다(`deploy/ec2/terraform/compute.tf` `encrypted = true`, 23-1 에서 확인).
 
 ## 진행
 

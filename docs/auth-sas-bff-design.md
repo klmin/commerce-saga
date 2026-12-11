@@ -47,7 +47,7 @@ SPA 가 아니라 **SCG 가 OAuth 클라이언트**다. SPA 는 세션 쿠키만
 | ② **BFF 세션** (화면 도메인) | Redis, Spring Session(reactive), 키 접두어 `gateway:session` | 사용자별 access·refresh token(`OAuth2AuthorizedClient`) |
 | 서명 키 | 지금과 같다(주입 → 로컬 개발 파일 → 임시, ADR 0008) | SAS `JWKSource` 로 연결. DB 에 두지 않는다 |
 
-Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redis 를 잃으면 다시 로그인하면 될 뿐 데이터 불일치는 없다(지금과 같음).
+Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redis 를 잃으면 다시 로그인하면 될 뿐 데이터 불일치는 없다(지금과 같음). Redis 는 AOF 로 디스크에 남겨 재시작에도 세션이 남는다(후속 23, [ADR 0036](adr/0036-redis-session-durability.md)).
 
 ## 4. 흐름
 
