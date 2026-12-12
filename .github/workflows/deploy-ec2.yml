@@ -10,6 +10,8 @@ name: deploy-ec2
 #   AWS_DEPLOY_ROLE_ARN  terraform output deploy_role_arn
 #   EC2_INSTANCE_ID      terraform output instance_id
 #   AWS_REGION           (선택) 기본 ap-northeast-2
+#   SCREENS_BUCKET       (선택) terraform output screens_bucket. 있으면 서버 배포 뒤 화면 파일을 S3 에 올린다(ADR 0039).
+#                        어느 화면을 S3 에서 낼지는 Terraform s3_screens 가 정한다. 여기서는 늘 세 화면을 올린다
 #
 # 롤백: Actions → deploy-ec2 → Run workflow → ref 에 옛 release 커밋 (git log --first-parent origin/release/eks)
 on:
@@ -94,6 +96,19 @@ jobs:
             --query '[StandardOutputContent, StandardErrorContent]' --output text || true
           echo "결과: $status"
           [ "$status" = Success ]
+
+      # 서버(API)가 먼저 바뀌고 화면이 나중에 (서비스 롤링과 같은 순서). 같은 release 이미지에서 꺼내므로 다시 빌드하지 않는다.
+      # 롤백(옛 release 커밋)도 그 커밋의 태그로 다시 올린다. 스크립트는 이 checkout(release/eks 최신)의 것을 쓴다
+      - name: 화면 파일 S3 에 올리기
+        if: vars.SCREENS_BUCKET != ''
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+          BUCKET: ${{ vars.SCREENS_BUCKET }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          git show "$SHA:deploy/argocd/apps/release-tags.yaml" > "$RUNNER_TEMP/release-tags.yaml"
+          bash deploy/ec2/upload-screens.sh "$BUCKET" "ghcr.io/${OWNER,,}/commerce-saga" "$RUNNER_TEMP/release-tags.yaml"
 
       # Actions 실행을 취소하면 서버 쪽 명령도 취소를 요청한다(보장은 없다. 그래서 위의 서버 잠금이 있다)
       - name: 취소되면 SSM 명령도 취소

@@ -44,6 +44,6 @@ output "screens_bucket" {
 }
 
 output "s3_screens" {
-  description = "S3 에서 내는 화면 (GitHub 저장소 변수 S3_SCREENS, 공백으로 나눔)"
+  description = "CloudFront 가 S3 에서 내는 화면 (공백으로 나눔). 나머지는 ALB → Caddy → nginx"
   value       = join(" ", var.s3_screens)
 }
