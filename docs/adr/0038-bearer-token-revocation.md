@@ -1,6 +1,6 @@
 # ADR 0038. 로그아웃한 로그인의 Bearer access token 을 Gateway 가 바로 거절한다
 
-- 상태: 제안 (2026-12-12, 후속 24)
+- 상태: 채택 (2026-12-12, 후속 24. 24-3 [시나리오 28](../scenarios/28-bearer-revocation.md) 로 확인)
 - 날짜: 2026-12-12
 - 보완: [ADR 0034](0034-backchannel-logout.md) 남는 한계 "Bearer 로 직접 받은 access token 은 Gateway 세션이 없어 끝날 때까지 쓰인다(최대 15분)",
   [ADR 0035](0035-backchannel-logout-retry.md), [인증 재구성 설계](../auth-sas-bff-design.md) 12절
@@ -87,4 +87,11 @@ Gateway 세션(BFF) 로그인도 함께 끝나는지(ADR 0034 시나리오와 �
 
 ## 진행
 
-24-0 이 ADR → 24-1 access token `sid`(auth-service) → 24-2 Gateway 폐기 목록·Bearer 확인 → 24-3 시나리오 28, compose CI
+24-0 이 ADR(PR #234) → 24-1 access token `sid`(auth-service, PR #235) → 24-2 Gateway 폐기 목록·Bearer 확인(PR #236) → 24-3 시나리오 28, compose CI
+
+## 구현 메모
+
+- Gateway `BearerRevocations`: Back-Channel 처리기 앞에 남기기(`recorder()`), Bearer 검증기 감싸기(`checking()`). `sub` 시각은 Lua 로 큰 값만 남긴다
+- 보존은 access token 수명(`AUTH_ACCESS_TOKEN_TTL`, 기본 15분) + 60초. 24-2 리뷰에서 Spring 의 JWT 만료 허용 오차(`exp` 뒤 60초)를 빠뜨린 것과, compose 가 수명 변수를 auth-service 에만 넘겨 수명을 늘리면 Gateway 보존이 짧아지던 것을 고쳤다(compose 는 둘에 같은 값, helm 은 둘 다 기본 15분)
+- 거절은 `BadJwtException` → 401 `invalid_token`, 지표 `gateway.bearer.revoked`. Redis 오류는 `JwtException` 이 아니라 그대로 올라가 503
+- 시나리오 28 은 매번 새 사용자로 가입한다(시드 사용자의 로그인을 끝내면 같은 CI 의 다른 시나리오가 캐시한 토큰이 끊긴다)
