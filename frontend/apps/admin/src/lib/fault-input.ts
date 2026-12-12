@@ -28,13 +28,13 @@ export function parseFaultInput(
   }
   const raw = String(formData.get("delayMillis") ?? "").trim();
   if (!/^\d{1,6}$/.test(raw)) {
-    return { ok: false, error: "지연 시간은 0 이상의 정수(ms)로 입력하세요." };
+    return { ok: false, error: "지연 시간은 0 이상의 정수(밀리초)로 입력하세요." };
   }
   const delayMillis = Number(raw);
   if (delayMillis > MAX_DELAY_MILLIS) {
     return {
       ok: false,
-      error: `지연 시간은 ${MAX_DELAY_MILLIS.toLocaleString("ko-KR")}ms 까지입니다.`,
+      error: `지연 시간은 ${MAX_DELAY_MILLIS.toLocaleString("ko-KR")}밀리초까지입니다.`,
     };
   }
   return { ok: true, value: { mode: "DELAY", delayMillis } };

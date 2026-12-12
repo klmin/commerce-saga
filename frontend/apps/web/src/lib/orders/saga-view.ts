@@ -91,16 +91,53 @@ export const SAGA_EVENT_LABEL: Record<string, string> = {
   STOCK_LINES_RETURNED: "재고 반환됨",
 };
 
+// 서버가 새 값을 보내도 화면에 코드 이름(영문 대문자)을 그대로 보이지 않는다
 export function orderStatusLabel(status: string) {
-  return ORDER_STATUS_LABEL[status] ?? { label: status, tone: "progress" as const };
+  return ORDER_STATUS_LABEL[status] ?? { label: "처리 중", tone: "progress" as const };
 }
 
 export function sagaEventLabel(event: string): string {
-  return SAGA_EVENT_LABEL[event] ?? event;
+  return SAGA_EVENT_LABEL[event] ?? "진행";
 }
 
 export function sagaStateLabel(state: string): string {
-  return SAGA_STATE_LABEL[state] ?? state;
+  return SAGA_STATE_LABEL[state] ?? "처리 중";
+}
+
+const FAILURE_MESSAGE: Record<string, string> = {
+  STOCK_RESERVATION_FAILED: "재고가 모자라 주문하지 못했습니다",
+  COUPON_USE_FAILED: "쿠폰을 쓸 수 없어 주문하지 못했습니다",
+  POINT_USE_FAILED: "포인트가 모자라 주문하지 못했습니다",
+  PAYMENT_FAILED: "결제가 거절되어 주문하지 못했습니다",
+  TIMEOUT_GIVE_UP: "처리 응답이 오지 않아 주문을 취소했습니다",
+};
+
+/**
+ * 주문이 왜 끝났는지 사용자에게 보일 문장. 서버의 실패 원인(failureReason)은 운영자용 영문 문구라 보이지 않고,
+ * 마지막 실패 기록으로 고른다. 사용자가 취소했으면 그 사실을, 실패 기록이 없으면 null
+ */
+export function failureMessage(saga: SagaLike & { failureReason?: string | null }): string | null {
+  if (saga.history.some((h) => h.event === "CANCEL_REQUESTED")) {
+    return "요청하신 대로 주문을 취소했습니다";
+  }
+  const failed = [...saga.history].reverse().find((h) => h.event in FAILURE_MESSAGE);
+  if (failed) {
+    return FAILURE_MESSAGE[failed.event];
+  }
+  return saga.failureReason ? "주문을 처리하지 못했습니다" : null;
+}
+
+/** order-service 가 사용자 취소에 남기는 사유 (OrderSaga.USER_CANCEL_REASON). 이것만 그대로 보인다 */
+const USER_CANCEL_REASON = "사용자 취소";
+
+/** 주문의 취소 사유 문구. 사용자 취소가 아니면 서버 문구 대신 실패 기록으로 고른 문장 */
+export function cancelReasonText(reason: string, saga?: SagaLike | null): string {
+  if (reason === USER_CANCEL_REASON) {
+    return reason;
+  }
+  return (
+    (saga && failureMessage({ ...saga, failureReason: reason })) ?? "주문을 처리하지 못했습니다"
+  );
 }
 
 const COMPENSATION_STATES = new Set([

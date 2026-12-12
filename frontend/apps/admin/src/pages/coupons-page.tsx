@@ -107,8 +107,8 @@ export function CouponsPage() {
     <Page>
       <Section title="쿠폰 관리">
         <p className="text-sm text-muted-foreground">
-          선착순 수량만큼만 발급된다. 사용은 주문 Saga 의 쿠폰 단계에서 확정되고, 주문이 실패하거나
-          모두 취소되면 돌려준다(보상).
+          선착순 수량만큼만 발급된다. 쿠폰은 주문을 처리할 때 사용이 확정되고, 주문이 실패하거나
+          모두 취소되면 돌려준다.
         </p>
         <CouponList />
       </Section>

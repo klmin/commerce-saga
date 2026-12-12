@@ -44,9 +44,17 @@ test("관리자가 결제 거절을 주입하면 사용자 주문이 결제 단�
     await user.getByLabel("사용할 포인트").fill("300");
     await user.getByRole("button", { name: "주문하기" }).click();
     await expect(user.getByTestId("saga-state")).toHaveText("취소", { timeout: 20_000 });
-    await expect(user.getByText("PAYMENT_FAILED")).toBeVisible();
-    await expect(user.getByText("POINT_REFUNDED")).toBeVisible();
-    await expect(user.getByText("STOCK_RELEASED")).toBeVisible();
+    await expect(
+      user.getByRole("list", { name: "주문 처리 기록" }).getByText("결제 실패", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      user
+        .getByRole("list", { name: "주문 처리 기록" })
+        .getByText("포인트 환불됨", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      user.getByRole("list", { name: "주문 처리 기록" }).getByText("재고 해제됨", { exact: true }),
+    ).toBeVisible();
 
     await user.goto("/payments");
     await expect(user.getByRole("main").getByRole("listitem").first()).toContainText("결제 거절");
@@ -63,5 +71,5 @@ test("관리자가 결제 거절을 주입하면 사용자 주문이 결제 단�
 test("관리자가 아니면 관리자 화면을 볼 수 없다", async ({ page }) => {
   await login(page, "user1");
   await expect(page.getByRole("heading", { name: "관리자만 볼 수 있는 화면입니다" })).toBeVisible();
-  await expect(page.getByText("결제 장애 주입")).toHaveCount(0);
+  await expect(page.getByText("결제 결과 바꾸기")).toHaveCount(0);
 });

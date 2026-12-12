@@ -69,13 +69,15 @@ test("관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰고, 주문
 
   await expect(user).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
   await expect(user.getByTestId("saga-state")).toHaveText("완료", { timeout: 20_000 });
-  const steps = user.getByRole("list", { name: "Saga 단계" }).getByRole("listitem");
+  const steps = user.getByRole("list", { name: "주문 처리 단계" }).getByRole("listitem");
   await expect(steps).toHaveCount(5);
   await expect(steps.nth(1)).toContainText("쿠폰 사용");
   for (const step of await steps.all()) {
     await expect(step).toHaveAttribute("data-status", "done");
   }
-  await expect(user.getByText("COUPON_USED")).toBeVisible();
+  await expect(
+    user.getByRole("list", { name: "주문 처리 기록" }).getByText("쿠폰 사용됨", { exact: true }),
+  ).toBeVisible();
   await expect(user.getByTestId("coupon-discount")).toHaveText("-3,000원");
   await expect(user.getByText("21,000원")).toBeVisible();
 
@@ -94,7 +96,9 @@ test("관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰고, 주문
   await expect(user.getByTestId("saga-state")).toHaveText("취소", { timeout: 30_000 });
   await expect(steps.nth(1)).toHaveAttribute("data-status", "undone");
   await expect(steps.nth(1)).toContainText("쿠폰 복원");
-  await expect(user.getByText("COUPON_RESTORED")).toBeVisible();
+  await expect(
+    user.getByRole("list", { name: "주문 처리 기록" }).getByText("쿠폰 복원됨", { exact: true }),
+  ).toBeVisible();
 
   await user.goto("/coupons");
   await expect(myRow).toContainText("사용 가능");

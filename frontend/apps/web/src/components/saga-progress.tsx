@@ -28,7 +28,7 @@ export function SagaStepList({ steps }: { steps: SagaStep[] }) {
         "grid grid-cols-2 gap-2",
         steps.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4",
       )}
-      aria-label="Saga 단계"
+      aria-label="주문 처리 단계"
     >
       {steps.map((s) => {
         const style = STEP_STYLE[s.status];
@@ -51,16 +51,16 @@ export function SagaStepList({ steps }: { steps: SagaStep[] }) {
 }
 
 const KIND_STYLE: Record<HistoryKind, { dot: string; label: string }> = {
-  forward: { dot: "bg-emerald-500", label: "정방향" },
+  forward: { dot: "bg-emerald-500", label: "진행" },
   retry: { dot: "bg-amber-500", label: "재시도" },
   failure: { dot: "bg-red-500", label: "실패" },
-  compensation: { dot: "bg-violet-500", label: "보상" },
+  compensation: { dot: "bg-violet-500", label: "되돌림" },
 };
 
 /** order-service 가 Saga 상태를 바꿀 때마다 남긴 기록 (GET /orders/{id}/saga 의 history) */
 export function SagaTimeline({ saga }: { saga: OrderSaga }) {
   return (
-    <ol className="flex flex-col gap-3 border-l pl-4" aria-label="Saga 기록">
+    <ol className="flex flex-col gap-3 border-l pl-4" aria-label="주문 처리 기록">
       {saga.history.map((h, i) => {
         const kind = historyKind(h);
         const style = KIND_STYLE[kind];
@@ -75,10 +75,9 @@ export function SagaTimeline({ saga }: { saga: OrderSaga }) {
               <span className="text-muted-foreground"> → {sagaStateLabel(h.state)}</span>
               <span className="sr-only"> ({style.label})</span>
             </span>
-            <span className="font-mono text-xs text-muted-foreground">
-              {formatClock(h.occurredAt)} · {h.event}
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {formatClock(h.occurredAt)}
             </span>
-            {h.reason && <span className="text-xs text-muted-foreground">{h.reason}</span>}
           </li>
         );
       })}
