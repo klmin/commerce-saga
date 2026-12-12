@@ -1,4 +1,4 @@
-import { fetchCsrf } from "@/lib/csrf";
+import { fetchCsrf, isSessionStoreUnavailable, SessionStoreUnavailableError } from "@/lib/csrf";
 
 /** 로그인 기기 하나 (auth-service GET sessions). 기기 = 브라우저 하나의 SSO 로그인 세션 */
 export type Device = {
@@ -21,6 +21,10 @@ const json = { credentials: "same-origin", cache: "no-store" } as const;
 
 export async function listDevices(fetcher: typeof fetch = fetch): Promise<Device[]> {
   const res = await fetcher("sessions", { ...json, headers: { Accept: "application/json" } });
+  // 세션 저장소(Redis)가 잠시 멈춤 (503, ADR 0036): 로그인으로 보내지 않고 잠시 후 다시 하라고
+  if (await isSessionStoreUnavailable(res)) {
+    throw new SessionStoreUnavailableError();
+  }
   if (res.status === 401) {
     throw new NotSignedInError();
   }
@@ -38,6 +42,10 @@ export async function logoutDevices(id?: string, fetcher: typeof fetch = fetch):
     method: "DELETE",
     headers: { [csrf.headerName]: csrf.token },
   });
+  // 세션 저장소(Redis)가 잠시 멈춤 (503, ADR 0036): 로그인으로 보내지 않고 잠시 후 다시 하라고
+  if (await isSessionStoreUnavailable(res)) {
+    throw new SessionStoreUnavailableError();
+  }
   if (res.status === 401) {
     throw new NotSignedInError();
   }

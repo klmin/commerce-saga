@@ -3,6 +3,8 @@
 
 /** 백엔드 오류 응답 (RFC 9457 Problem Details) */
 export type ProblemDetail = {
+  /** 오류 종류 (예: SESSION_STORE_UNAVAILABLE) */
+  type?: string;
   title?: string;
   status?: number;
   detail?: string;
@@ -27,6 +29,21 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/**
+ * Gateway 가 세션 저장소(Redis)를 잠시 쓸 수 없다(503 + Retry-After, ADR 0036). 세션은 그대로라 로그인을 시작하지 않는다.
+ * 조회는 잠시 뒤 다시 하고(createQueryClient), 상태를 바꾸는 요청은 자동으로 다시 보내지 않는다(사용자가 다시 누른다)
+ */
+export const SESSION_STORE_UNAVAILABLE = "urn:commerce-saga:problem:session-store-unavailable";
+
+/** 세션 저장소를 잠시 쓸 수 없어 실패한 요청인지 (본문 type 으로 판단, 다른 503 은 아니다) */
+export function isSessionStoreUnavailable(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    error.problem?.type === SESSION_STORE_UNAVAILABLE
+  );
 }
 
 export async function toApiError(res: Response): Promise<ApiError> {

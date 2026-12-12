@@ -3,13 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   api,
   ApiError,
+  isSessionStoreUnavailable,
   browser,
   LoginFailedError,
+  SESSION_STORE_UNAVAILABLE,
   loginUrl,
   startLogin,
   withoutLoginError,
   xsrfToken,
 } from "./api";
+import { createQueryClient, SESSION_STORE_RETRY_MS } from "./session";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -97,6 +100,46 @@ describe("api", () => {
         "/oauth2/authorization/auto?return_to=%2Forders%3Fbefore%3Dx",
       ),
     );
+  });
+});
+
+describe("세션 저장소를 잠시 쓸 수 없음 (503, ADR 0036)", () => {
+  const unavailable = () =>
+    new Response(
+      JSON.stringify({
+        type: SESSION_STORE_UNAVAILABLE,
+        status: 503,
+        detail: "로그인 정보를 잠시 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+      }),
+      { status: 503, headers: { "Content-Type": "application/problem+json", "Retry-After": "5" } },
+    );
+
+  it("로그인을 시작하지 않고 잠시 후 다시 하라는 오류", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(unavailable()));
+    const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
+    const error = await api("/api/me").catch((e) => e);
+    expect(assign).not.toHaveBeenCalled();
+    expect(isSessionStoreUnavailable(error)).toBe(true);
+    expect(error).toMatchObject({ status: 503, message: expect.stringContaining("잠시 후 다시") });
+  });
+
+  it("다른 503 은 세션 저장소 오류로 보지 않는다", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 503 })));
+    const error = await api("/api/orders").catch((e) => e);
+    expect(isSessionStoreUnavailable(error)).toBe(false);
+  });
+
+  it("조회는 Retry-After 간격으로 세 번까지 다시 하고, 다른 5xx 는 한 번", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(unavailable()));
+    const storeDown = await api("/api/me").catch((e) => e);
+    const other = new ApiError(500, "서버 오류");
+    const { retry, retryDelay } = createQueryClient().getDefaultOptions().queries!;
+    const retries = retry as (count: number, error: unknown) => boolean;
+    const delay = retryDelay as (count: number, error: unknown) => number;
+
+    expect([0, 1, 2, 3].map((n) => retries(n, storeDown))).toEqual([true, true, true, false]);
+    expect(delay(0, storeDown)).toBe(SESSION_STORE_RETRY_MS);
+    expect([0, 1].map((n) => retries(n, other))).toEqual([true, false]);
   });
 });
 

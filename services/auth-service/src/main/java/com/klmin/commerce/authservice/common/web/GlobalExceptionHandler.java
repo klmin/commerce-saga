@@ -5,6 +5,8 @@ import com.klmin.commerce.authservice.common.error.ConflictException;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
 import com.klmin.commerce.authservice.common.error.NotFoundException;
 import com.klmin.commerce.authservice.common.error.TooManyRequestsException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -21,6 +23,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -31,6 +34,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private static final String INVALID_INPUT = "입력값을 확인해 주세요.";
+
+    private final SessionStoreUnavailable sessionStore;
+
+    GlobalExceptionHandler(SessionStoreUnavailable sessionStore) {
+        this.sessionStore = sessionStore;
+    }
 
     @ExceptionHandler(DomainValidationException.class)
     ProblemDetail handleDomainValidation(DomainValidationException ex) {
@@ -59,9 +68,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage()));
     }
 
-    // 처리하지 못한 예외도 Problem Details 로 응답한다. 내부 메시지는 응답에 넣지 않고 로그로만 남긴다
+    // 처리하지 못한 예외도 Problem Details 로 응답한다. 내부 메시지는 응답에 넣지 않고 로그로만 남긴다.
+    // 세션 저장소(Redis)를 쓸 수 없으면 500 이 아니라 503 (ADR 0036, 기기 API 등)
     @ExceptionHandler(Exception.class)
-    ProblemDetail handleUnexpected(Exception ex) {
+    ProblemDetail handleUnexpected(Exception ex, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        if (sessionStore.respondIfUnavailable(ex, request, response)) {
+            return null;
+        }
         log.error("unhandled exception", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다.");
     }

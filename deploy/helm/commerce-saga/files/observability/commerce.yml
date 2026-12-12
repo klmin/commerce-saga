@@ -11,6 +11,15 @@ groups:
           summary: "{{ $labels.service }} 가 응답하지 않음"
           description: "메시지는 Kafka 에 쌓였다가 복구 후 처리된다. 오래가면 Saga 가 재전송을 포기하고 보상한다 (시나리오 4)"
 
+      # 세션 저장소(Redis)를 쓸 수 없어 Gateway·auth-service 가 503 으로 답하고 있다 (ADR 0036). 재시작이면 몇 초라 1분 넘게 이어질 때만
+      - alert: SessionStoreUnavailable
+        expr: sum by (service) (increase({__name__=~"gateway_session_store_unavailable_total|auth_session_store_unavailable_total"}[1m])) > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} 가 세션 저장소(Redis)를 쓰지 못해 503 으로 답하는 중"
+          description: "로그인한 사용자의 API·로그인이 멈췄다(세션은 남아 있어 Redis 가 돌아오면 그대로 이어진다). Redis 컨테이너·Pod 상태, 메모리(noeviction 이면 OOM 거절), AOF 디스크를 본다"
+
       - alert: SagaStuck
         expr: max by (state) (commerce_saga_oldest_active_age_seconds{phase="forward"}) > 60
         labels: {severity: warning}

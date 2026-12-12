@@ -51,7 +51,11 @@ export function AuthForm({
               )}
               {csrf.status === "error" && (
                 <div role="alert" className="flex flex-col items-start gap-2 text-sm">
-                  <p className="text-destructive">로그인 서버에 연결하지 못했습니다.</p>
+                  <p className="text-destructive">
+                    {csrf.unavailable
+                      ? "로그인 정보를 잠시 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."
+                      : "로그인 서버에 연결하지 못했습니다."}
+                  </p>
                   <button
                     type="button"
                     className="underline underline-offset-4"
