@@ -1,10 +1,10 @@
 output "public_url" {
-  description = "화면 주소 (/, /admin/, /auth/)"
+  description = "사용자 화면 주소 (경로 방식이면 /admin/·/auth/ 도 이 아래)"
   value       = local.public_url
 }
 
 output "alb_dns_name" {
-  description = "도메인을 쓰면 DNS 에 CNAME 으로 이 주소를 건다"
+  description = "도메인을 쓰면 DNS 에 CNAME 으로 이 주소를 건다(CloudFront 를 쓰면 cloudfront_domains 로)"
   value       = aws_lb.this.dns_name
 }
 
@@ -31,4 +31,19 @@ output "ssm_shell" {
 output "ssm_grafana" {
   description = "Grafana 를 내 PC 의 http://localhost:3030 으로"
   value       = "aws ssm start-session --region ${var.region} --target ${aws_instance.app.id} --document-name AWS-StartPortForwardingSession --parameters portNumber=3030,localPortNumber=3030"
+}
+
+output "cloudfront_domains" {
+  description = "CloudFront 를 쓰면 화면 도메인마다 DNS 에 CNAME 으로 걸 주소 (ADR 0039)"
+  value       = { for k, d in aws_cloudfront_distribution.screen : local.screen_domains[k] => d.domain_name }
+}
+
+output "screens_bucket" {
+  description = "화면 정적 파일 버킷 (GitHub 저장소 변수 SCREENS_BUCKET). CloudFront 를 안 쓰면 null"
+  value       = local.cdn ? aws_s3_bucket.screens[0].bucket : null
+}
+
+output "s3_screens" {
+  description = "S3 에서 내는 화면 (GitHub 저장소 변수 S3_SCREENS, 공백으로 나눔)"
+  value       = join(" ", var.s3_screens)
 }

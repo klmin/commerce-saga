@@ -73,7 +73,7 @@ deploy-ec2 워크플로에 단계를 하나 더한다(서버 배포 뒤):
 
 화면이 CloudFront 에 있는데 ALB 를 직접 부를 수 있으면 우회 길이 남는다.
 
-- ALB 보안 그룹의 들어오는 대역을 AWS 관리형 접두사 목록 `com.amazonaws.global.cloudfront.origin-facing` 으로 좁힌다(`cloudfront_only = true` 일 때)
+- ALB 보안 그룹의 들어오는 대역을 AWS 관리형 접두사 목록 `com.amazonaws.global.cloudfront.origin-facing` 으로 좁힌다(`alb_cloudfront_only = true` 일 때. DNS 를 옮긴 뒤 켠다)
 - 그래도 남의 CloudFront 는 들어올 수 있으므로, 우리 배포가 원본 요청에 붙이는 비밀 헤더(`X-Origin-Verify`, Terraform 이 만드는 무작위 값)가 있을 때만 전달하고
   없으면 ALB 리스너 기본 동작이 403 을 낸다. 값은 Terraform 상태와 CloudFront 설정에만 있고 Caddy·앱은 모른다
 - ALB 헬스체크는 Caddy 가 직접 200 을 내는 `/healthz`(Caddyfile 에 새로 둔다)로 바꾼다. 지금은 `/` → web nginx 라 web 을 S3 로 옮기면 화면이 아닌 것을 본다
@@ -104,3 +104,8 @@ S3 로 옮긴 화면의 nginx 컨테이너도 당분간 띄운다(작다, 약 10
 - 자산을 지우지 않아 버킷이 조금씩 커진다(release 하나에 수 MB). 필요하면 S3 수명 주기로 오래된 `assets/` 를 정리한다
 - API·로그인은 여전히 EC2 한 대(ADR 0037 의 SPOF)다. 화면은 떠도 "잠시 후 다시"가 보인다
 - EKS·로컬과 화면 내는 길이 다르다. 경로 목록은 Caddyfile 과 Terraform 두 곳에 있다
+
+## 구현 메모
+
+- 25-1 Terraform(`deploy/ec2/terraform/cdn.tf`): 버킷·OAC·도메인마다 배포·SPA 함수(`spa-index.js`)·배포 역할의 업로드 권한, ALB 잠금(`alb_cloudfront_only`), 헬스체크 `/healthz`(Caddyfile 두 벌에 추가).
+  설정 조합은 `terraform test`(mock 공급자, CI `terraform`)로 확인한다. `s3_screens` 는 25-2(deploy-ec2 업로드) 전까지 비워 둔다

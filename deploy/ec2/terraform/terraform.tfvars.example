@@ -13,6 +13,13 @@
 # admin_domain    = "admin.example.com"
 # auth_domain     = "auth.example.com"
 
+# CloudFront (ADR 0039). 호스트 방식 + certificate_arn 과 함께. 인증서는 us-east-1 ACM 에서 따로 발급(세 도메인을 덮게)
+# cloudfront_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/xxxx"
+# S3 에서 바로 낼 화면. web → admin → auth 순서로 하나씩 (빼면 ALB → Caddy → nginx 로 돌아간다)
+# s3_screens = ["web"]
+# DNS 를 CloudFront 로 옮긴 뒤: ALB 는 우리 CloudFront 를 거친 요청만 (직접 오면 403)
+# alb_cloudfront_only = true
+
 # Cloudflare 프록시(주황 구름)를 켜면 ALB 에는 Cloudflare 만 들어오게 (https://www.cloudflare.com/ips/)
 # alb_ingress_cidrs = ["173.245.48.0/20", "103.21.244.0/22", "..."]
 
