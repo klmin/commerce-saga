@@ -1,0 +1,48 @@
+name: terraform
+
+# EC2 Terraform(deploy/ec2/terraform) 형식·검증·plan 테스트. AWS 계정 없이 돈다(tests/*.tftest.hcl 은 mock 공급자)
+on:
+  push:
+    branches: [main]
+    paths: ['deploy/ec2/terraform/**', '.github/workflows/terraform.yml']
+  # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  TERRAFORM_VERSION: 1.17.3
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: deploy/ec2/terraform
+    steps:
+      - uses: actions/checkout@v7
+
+      # 서드파티 액션 대신 HashiCorp 릴리스를 받아 SHA256SUMS 로 확인한다
+      - name: Terraform 설치
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          base="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}"
+          zip="terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          curl -sSfLO "$base/$zip"
+          curl -sSfL "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS" | grep " $zip\$" | sha256sum -c -
+          unzip -oq "$zip" -d bin
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+
+      - name: 형식
+        run: terraform fmt -recursive -check -diff
+
+      - name: 검증
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: plan 테스트 (mock 공급자)
+        run: terraform test

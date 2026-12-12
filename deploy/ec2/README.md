@@ -58,7 +58,7 @@ flowchart TB
 | ALB 보안 그룹 | ALB | 들어옴: 80(인증서 있으면 443도) ← `alb_ingress_cidrs`(기본 전체, Cloudflare 프록시면 Cloudflare 대역). 나감: EC2 SG 의 80 만 |
 | EC2 보안 그룹 | EC2 | 들어옴: 80 ← ALB SG 만 (22 없음, 접속은 SSM). 나감: 전부 (NAT 로 GHCR·GitHub·SSM) |
 | (없음) | NAT 게이트웨이 | 보안 그룹을 붙일 수 없다. 라우트 테이블로만 쓰인다 |
-| 타겟 그룹 | ALB 리스너 | 대상 = EC2 인스턴스 :80, 헬스체크 `/`. ALB 가 healthy 인 대상에만 보낸다 |
+| 타겟 그룹 | ALB 리스너 | 대상 = EC2 인스턴스 :80, 헬스체크 `/healthz`(Caddy 가 직접 200). ALB 가 healthy 인 대상에만 보낸다 |
 | public 라우트 테이블 | public 서브넷 | `10.0.0.0/16 → local`, `0.0.0.0/0 → IGW` |
 | private 라우트 테이블 | private 서브넷 | `10.0.0.0/16 → local`, `0.0.0.0/0 → NAT`, S3 → 게이트웨이 엔드포인트 |
 
@@ -161,8 +161,35 @@ flowchart LR
 
 1. ACM(서울 리전)에서 `*.example.com` 인증서를 요청(세 도메인을 모두 덮게) → ACM 이 주는 검증용 CNAME 을 도메인 DNS 에 추가 → 발급됨
 2. `terraform.tfvars` 에 `domain`·`admin_domain`·`auth_domain`, `certificate_arn` 을 넣고 `terraform apply` (443 리스너, 80→443, 사이트 설정이 호스트 방식·https 공개 주소로). ALB 규칙은 호스트를 보지 않는다(Caddy 가 나눈다)
-3. 도메인 DNS 에 세 도메인 모두 `CNAME → <terraform output alb_dns_name>`. 앞에 CloudFront 를 두면 세 도메인을 배포의 대체 도메인으로 넣고 DNS 는 CloudFront 로(원본 요청 정책은 Host 를 넘기는 AllViewer)
+3. 도메인 DNS 에 세 도메인 모두 `CNAME → <terraform output alb_dns_name>`. CloudFront 를 앞에 두려면 아래 "CloudFront" 절
 4. deploy-ec2 를 다시 실행 (공개 주소가 바뀌어 auth-service·Gateway 가 새 설정으로 롤링된다. 로그인 issuer·redirect URI 가 이 주소다)
+
+### CloudFront (화면 정적 파일은 S3, [ADR 0039](../../docs/adr/0039-ec2-screens-cloudfront-s3.md))
+
+호스트 방식 + `certificate_arn` 에 **us-east-1 인증서**(`cloudfront_certificate_arn`)를 더하면 Terraform 이 도메인마다 CloudFront 배포를 만든다.
+
+| 경로 | 가는 곳 |
+|---|---|
+| 기본 | `s3_screens` 에 있는 화면이면 S3 버킷의 `<화면>/`(비공개, OAC), 없으면 ALB → Caddy → nginx(지금과 같음) |
+| `/api/*`·`/oauth2/authorization/*`·`/login/oauth2/code/*`·`/logout` (web·admin) | ALB (캐시 안 함, Host·쿠키 그대로) |
+| SAS 경로 `/oauth2/*`·`/.well-known/*`·`/login`·`/sessions*` 등 (auth) | ALB |
+
+경로 목록은 `infra/caddy/Caddyfile.host` 의 `@scg`·`@sas` 와 같다(`terraform/cdn.tf`). 한쪽을 고치면 다른 쪽도 고친다.
+
+손으로 만든 CloudFront 에서 옮기기 (같은 대체 도메인은 배포 하나에만 둘 수 있다):
+
+1. us-east-1 ACM 에서 세 도메인을 덮는 인증서 발급(DNS 검증)
+2. 손으로 만든 배포의 대체 도메인을 지운다 (이때부터 DNS 를 바꿀 때까지 몇 분 그 도메인이 안 될 수 있다)
+3. `terraform.tfvars` 에 `cloudfront_certificate_arn` → `terraform apply` (`s3_screens` 는 아직 비워 둔다: 모든 화면이 지금처럼 ALB)
+4. 도메인 DNS 를 `terraform output cloudfront_domains` 의 주소로 (CNAME)
+5. 화면이 뜨는 것을 보고 `alb_cloudfront_only = true` → `apply`. ALB 주소로 직접 오면 403, 들어오는 대역도 CloudFront 원본 대역만
+6. 손으로 만든 배포를 끈 뒤 지운다
+
+`s3_screens` 는 deploy-ec2 가 버킷에 화면 파일을 올리게 된 뒤(후속 25-2) web → admin → auth 순서로 하나씩 넣는다. 빼면 바로 예전 길이다.
+CloudFront 를 거치면 ALB 가 `X-Forwarded-For` 에 CloudFront 원본 주소를 붙인다. Terraform 이 그 주소 목록(AWS 관리형 접두사 목록)을 사이트 설정 `CDN_TRUSTED_PROXIES` 로 넣고, Gateway·auth-service 가 믿는 프록시로 건너뛰어 rate limit·로그인 잠금을 실제 사용자 IP 로 센다. AWS 가 목록을 바꾸므로 가끔 `terraform apply` 뒤 다시 배포한다.
+CloudFront 는 Host 를 넘기므로 ALB 인증서(`certificate_arn`)가 세 도메인을 덮어야 한다(CloudFront 가 그 이름으로 원본 인증서를 확인한다).
+
+Terraform 을 바꾸면 `terraform test` 로 설정 조합을 확인한다(mock 공급자, AWS 계정 필요 없음. CI `terraform`).
 
 Cloudflare 프록시(주황 구름)를 켜면: SSL/TLS 모드는 Full(strict), `alb_ingress_cidrs` 를 [Cloudflare IP 대역](https://www.cloudflare.com/ips/)으로 좁혀 ALB 주소로 직접 들어오는 길을 막는다. 사용자 IP 제한은 Cloudflare(WAF·Access)에서 건다(ALB 에는 Cloudflare IP 만 보인다).
 
@@ -193,6 +220,6 @@ $(terraform output -raw ssm_grafana)
 - **무중단 범위**: 앱·화면 12개는 롤링(같은 서비스를 하나 더 띄워 healthy → 옛 것 `stop -t 40`, Spring graceful shutdown). Caddy 는 서비스 이름으로 붙고 연결 실패를 5초 다시 시도한다(`CADDY_LB_TRY_DURATION`). Docker DNS 는 TTL 이 600초라, 서비스를 부르는 쪽의 DNS 캐시를 줄여 두었다(Gateway `GATEWAY_DNS_CACHE_MAX_TTL` 2초, 서비스 JVM `sun.net.inetaddr.ttl` 1초). 새 컨테이너는 포트를 열기 전부터 서비스 이름에 들어가는데, Gateway 는 연결이 거절된 주소를 건너 다음 주소로 붙는다. 서비스끼리 JDK HttpClient 로 부르는 곳(order → product 상품 조회)은 주소를 하나만 쓰므로, 연결이 거절됐을 때만 1.1초 간격으로 2번까지 이름을 다시 풀어 붙는다(`PRODUCT_CATALOG_CONNECT_RETRIES`·`PRODUCT_CATALOG_CONNECT_RETRY_INTERVAL`, ADR 0016). 타임아웃·5xx 는 다시 시도하지 않는다. 남는 틈: 옛 컨테이너가 내려가는 몇 초 동안 Gateway 가 옛 주소로 보낸 요청, 그리고 product 롤링 중 다시 시도해도 계속 새 주소가 잡히면(드묾) 그 주문·장바구니 조회는 503 이다. Caddyfile 만 바뀐 배포도 반영되도록 끝에 늘 `caddy reload` 한다. 상시 인프라는 `restart: unless-stopped` 라 재부팅·중지 후 시작하면 Docker 가 다시 띄운다. Kafka 컨슈머는 잠깐 둘이 되어 리밸런스가 일어난다(at-least-once·멱등이라 안전, ADR 0006). **인프라(Postgres·Kafka·ES·관측성) 설정이 바뀌면 재생성이라 끊긴다.** 인스턴스가 하나라 인스턴스 장애·교체는 전체 중단(SPOF, 이중화는 EKS 쪽)
 - **데이터는 루트 EBS**: Postgres·Kafka 등이 Docker 볼륨에 있다. 인스턴스가 교체되면 데이터가 사라지므로 Terraform 이 AMI·user-data 변경으로 인스턴스를 교체하지 않게 했다. 백업은 EBS 스냅샷(Data Lifecycle Manager)을 붙일 자리, 운영이면 RDS 등 관리형으로
 - **NAT 는 선택**(`private_app`): EC2 가 밖으로 나가야 하는 곳(GHCR·GitHub·SSM·Debezium 플러그인)이 있어 private 이면 NAT 가 필요하다. 연습·비용 절약이면 public 서브넷 + 보안 그룹(ALB 에서 오는 80 만)
-- **도메인이 있으면 호스트 방식, 없으면 경로 방식**([ADR 0037](../../docs/adr/0037-ec2-host-mode.md)): 사이트 설정의 `CADDY_MODE` 로 고른다. 호스트 방식은 Caddy 가 Host 로 관리자·인증을 나누고 나머지는 사용자 화면, 경로 방식은 주소 하나로 끝난다. 어느 쪽이든 Caddy 는 `:80` 으로 받고(ALB 헬스체크는 Host 가 IP 라 사용자 화면으로 간다), VPC 대역(ALB)이 붙인 `X-Forwarded-Proto` 를 믿어 https 가 SAS·Gateway 까지 간다. 브라우저가 넣은 `X-Forwarded-Host` 는 버린다
+- **도메인이 있으면 호스트 방식, 없으면 경로 방식**([ADR 0037](../../docs/adr/0037-ec2-host-mode.md)): 사이트 설정의 `CADDY_MODE` 로 고른다. 호스트 방식은 Caddy 가 Host 로 관리자·인증을 나누고 나머지는 사용자 화면, 경로 방식은 주소 하나로 끝난다. 어느 쪽이든 Caddy 는 `:80` 으로 받고(ALB 헬스체크 `/healthz` 는 Host 가 IP 라 사용자 화면 사이트로 오고, Caddy 가 직접 답한다), VPC 대역(ALB)이 붙인 `X-Forwarded-Proto` 를 믿어 https 가 SAS·Gateway 까지 간다. 브라우저가 넣은 `X-Forwarded-Host` 는 버린다
 - **관측성은 같은 인스턴스**: Grafana 는 익명 관리자라 127.0.0.1 에만 열고 SSM 포트 포워딩으로 본다. Prometheus·Loki·Tempo 는 compose 네트워크 안에만. Discord 경보는 아직 잇지 않았다(웹훅 URL 은 비밀값이라 Parameter Store `SecureString` 에 두고 deploy.sh 가 읽어 `DISCORD_WEBHOOK_URL` 로 넘길 자리)
 - **Terraform 상태는 로컬 파일**: 혼자 쓰는 연습용. 여럿이면 S3 backend(+ 잠금)로

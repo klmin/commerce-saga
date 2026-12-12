@@ -90,6 +90,34 @@ variable "certificate_arn" {
   default     = ""
 }
 
+variable "cloudfront_certificate_arn" {
+  description = "CloudFront 용 ACM 인증서 ARN (반드시 us-east-1, 세 도메인을 덮게). 호스트 방식 + certificate_arn 과 함께 있으면 도메인마다 CloudFront 배포를 만든다 (ADR 0039)"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.cloudfront_certificate_arn == "" || can(regex("^arn:aws:acm:us-east-1:", var.cloudfront_certificate_arn))
+    error_message = "CloudFront 인증서는 us-east-1 리전의 ACM 인증서여야 한다."
+  }
+}
+
+variable "s3_screens" {
+  description = "CloudFront 가 S3 에서 바로 낼 화면 (web·admin·auth). 없는 화면은 지금처럼 ALB → Caddy → nginx. web → admin → auth 순서로 하나씩 넣는다 (ADR 0039)"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for s in var.s3_screens : contains(["web", "admin", "auth"], s)])
+    error_message = "s3_screens 는 web·admin·auth 중에서만 고른다."
+  }
+}
+
+variable "alb_cloudfront_only" {
+  description = "ALB 가 우리 CloudFront 를 거친 요청만 받는다(들어오는 대역 = CloudFront 접두사 목록, 비밀 헤더가 없으면 403). DNS 를 CloudFront 로 옮긴 뒤 켠다 (ADR 0039)"
+  type        = bool
+  default     = false
+}
+
 variable "alb_ingress_cidrs" {
   description = "ALB 에 들어올 수 있는 대역. Cloudflare 프록시를 쓰면 Cloudflare IP 대역만 넣는다"
   type        = list(string)
