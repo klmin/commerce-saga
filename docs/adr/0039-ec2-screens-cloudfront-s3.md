@@ -62,7 +62,7 @@ EKS·compose 가 도는 파일과 바이트까지 같고, 롤백(옛 release 커
 
 deploy-ec2 워크플로에 단계를 하나 더한다(서버 배포 뒤):
 
-1. `s3_screens` 의 화면마다 이미지에서 `dist` 를 꺼낸다(`docker create` + `docker cp`)
+1. 세 화면 모두 이미지에서 `dist` 를 꺼낸다(`docker create` + `docker cp`). S3 에서 낼지는 `s3_screens` 가 정하고, 파일은 늘 올려 두어 넣는 순간 있게 한다
 2. `assets/` 를 먼저 올린다(`Cache-Control: public, max-age=31536000, immutable`). **지우지 않는다**: 옛 `index.html` 을 들고 있는 브라우저가 옛 자산을 받을 수 있게
 3. 그 밖(`index.html`·파비콘 등)을 `Cache-Control: no-cache` 로 마지막에 올린다. 새 `index.html` 이 보이는 순간 새 자산은 이미 있다
 4. 캐시 무효화는 하지 않는다. CloudFront 캐시 정책의 최소 TTL 을 0 으로 두어 `no-cache` 파일은 매번 원본에 확인(조건부 요청)한다
@@ -112,3 +112,5 @@ S3 로 옮긴 화면의 nginx 컨테이너도 당분간 띄운다(작다, 약 10
 - 사용자 IP: CloudFront 를 거치면 `X-Forwarded-For` 가 `사용자, CloudFront 원본 주소, ALB` 가 되어, Gateway·auth-service 가 CloudFront 주소를 클라이언트로 봤다
   (비로그인 rate limit·로그인 잠금을 여러 사용자가 나눠 씀). CloudFront 원본 주소 목록(관리형 접두사 목록)을 사이트 설정 `CDN_TRUSTED_PROXIES` 로 넘겨 둘의 믿는 프록시에 더한다.
   CloudFront 는 사용자 주소를 붙인 뒤 넘기므로 그 왼쪽(브라우저가 넣은 값)까지는 믿지 않는다
+- 25-2 업로드(`deploy/ec2/upload-screens.sh`, deploy-ec2 의 "화면 파일 S3 에 올리기"): 저장소 변수 `SCREENS_BUCKET` 이 있으면 서버 배포 뒤 세 화면을 올린다.
+  GHCR 이미지는 공개라 로그인 없이 받는다. 이미지의 `index.html` 이 `<base href="/">`(호스트 방식)인지 확인하고, nginx 기본 이미지의 `50x.html` 은 올리지 않는다
