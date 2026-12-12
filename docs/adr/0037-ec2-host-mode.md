@@ -84,6 +84,8 @@ EKS Helm 의 `edge.mode: host` 가 만드는 값(`_helpers.tpl`)과 같다. Terr
 
 ## 다음 단계 (이 ADR 범위 밖, 따로 결정)
 
+→ [ADR 0039](0039-ec2-screens-cloudfront-s3.md) 로 제안했다.
+
 화면 정적 파일을 CloudFront → S3(OAC, 비공개 버킷)로 옮긴다. web → admin → auth 순서로, 한 번에 하나씩.
 
 - 호스트 방식이면 도메인 하나가 화면 하나라, 그 도메인의 기본 대상을 S3 로 바꾸고 `/api/*`·로그인 콜백·`/logout` 만 ALB 로 보내면 된다
