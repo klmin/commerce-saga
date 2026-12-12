@@ -130,6 +130,9 @@ export function failureMessage(saga: SagaLike & { failureReason?: string | null 
       : "취소 요청을 처리하는 중입니다";
   }
   const failed = [...saga.history].reverse().find((h) => h.event in FAILURE_MESSAGE);
+  if (failed?.event === "TIMEOUT_GIVE_UP" && saga.state !== "CANCELLED") {
+    return "처리 응답이 오지 않아 주문을 취소하는 중입니다";
+  }
   if (failed) {
     return FAILURE_MESSAGE[failed.event];
   }

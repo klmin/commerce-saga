@@ -400,6 +400,16 @@ describe("화면 문구에 서버의 코드·영문 원인을 보이지 않는�
     ).toBe("취소 요청을 처리하는 중입니다");
   });
 
+  it("응답이 없어 되돌리는 중이면 취소했다고 하지 않는다", () => {
+    const history = h("STARTED", "STOCK_RESERVED", "TIMEOUT_GIVE_UP");
+    expect(failureMessage({ state: "RELEASING_STOCK", failureReason: "timeout", history })).toBe(
+      "처리 응답이 오지 않아 주문을 취소하는 중입니다",
+    );
+    expect(failureMessage({ state: "CANCELLED", failureReason: "timeout", history })).toBe(
+      "처리 응답이 오지 않아 주문을 취소했습니다",
+    );
+  });
+
   it("완료 뒤 전부 취소·반품은 실패가 아니라 사용자 취소", () => {
     const history = h(
       "STARTED",
