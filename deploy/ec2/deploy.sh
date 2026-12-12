@@ -52,6 +52,12 @@ log "이미지 받기"
 # --- 3. 앱 롤링 ---
 
 # 컨테이너 상태: healthcheck 가 있으면 healthy/starting/unhealthy, 없으면(화면 nginx) running 등
+# 키 볼륨 권한을 먼저 맞춘다. 롤링은 --no-deps 라 keys-init 을 부르지 않는데, 키 볼륨이 새로 생기면(예: gateway-client-key)
+# root 소유라 앱(uid 10001)이 키를 못 만들어 새 컨테이너가 뜨지 않는다. 4 의 compose up 은 롤링이 실패하면 거기까지 가지 못한다.
+# chown 만 하므로 여러 번 돌려도 같다
+log "키 볼륨 준비"
+"${DC[@]}" run --rm -T --no-deps keys-init
+
 state() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
 
 rollout() {
