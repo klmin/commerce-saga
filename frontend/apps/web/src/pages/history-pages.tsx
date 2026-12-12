@@ -76,8 +76,8 @@ export function PointsPage() {
       </Section>
       <Section title="포인트 내역">
         <p className="text-sm text-muted-foreground">
-          주문이 취소되면 쓴 포인트는 보상 단계에서 돌려받습니다(환불됨). 잔액이 모자라 쓰지 못한
-          주문은 &quot;사용 안 됨&quot;으로 남습니다.
+          주문이 취소되면 쓴 포인트를 돌려받습니다(환불됨). 잔액이 모자라 쓰지 못한 주문은
+          &quot;사용 안 됨&quot;으로 남습니다.
         </p>
         <CursorList
           query={history}
@@ -154,8 +154,8 @@ export function PaymentsPage() {
     <Page>
       <Section title="결제 내역">
         <p className="text-sm text-muted-foreground">
-          결제 단계까지 간 주문만 남습니다. 승인 뒤 주문이 취소되면 PG 환불까지 끝나
-          &quot;환불됨&quot;이 되고, 응답이 늦은 결제는 PG 조회로 확정될 때까지 &quot;결과 확인
+          결제 단계까지 간 주문만 남습니다. 승인 뒤 주문이 취소되면 결제사 환불까지 끝나
+          &quot;환불됨&quot;이 되고, 결제사 응답이 늦은 결제는 결과가 확정될 때까지 &quot;결과 확인
           중&quot;입니다.
         </p>
         <CursorList
@@ -242,9 +242,8 @@ export function NotificationsPage() {
     <Page>
       <Section title="알림">
         <p className="text-sm text-muted-foreground">
-          주문 Saga 가 끝나면 notification-service 가 order.events 를 받아 남기고, 재입고 알림을
-          신청한 상품이 입고되면 inventory.events 를 받아 남깁니다(코레오그래피). 몇 초 늦게 보일 수
-          있습니다.
+          주문이 완료되거나 취소되면, 그리고 재입고 알림을 신청한 상품이 다시 들어오면 알림이
+          남습니다. 몇 초 늦게 보일 수 있습니다.
         </p>
         <CursorList
           query={notifications}

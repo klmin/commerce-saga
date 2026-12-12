@@ -77,12 +77,12 @@ function FaultForm({
               onChange={() => setMode(m)}
               required
             />
-            {FAULT_MODE_LABEL[m]} <code className="text-muted-foreground">{m}</code>
+            {FAULT_MODE_LABEL[m]}
           </label>
         ))}
       </fieldset>
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`${id}-delay`}>지연 시간 (ms, 지연 후 승인일 때만)</Label>
+        <Label htmlFor={`${id}-delay`}>지연 시간 (밀리초, 지연 후 승인일 때만)</Label>
         <Input
           id={`${id}-delay`}
           name="delayMillis"
@@ -96,9 +96,9 @@ function FaultForm({
           className="w-40"
         />
         <p className="text-xs text-muted-foreground">
-          payment-service 는 PG 응답을 3초까지 기다린다. 그보다 길면 결과를 모르는 결제(UNKNOWN)가
-          되어 PG 조회로 확정하고, Saga 가 결제 단계를 포기하면 결제 취소·보상 후 늦은 승인을 자동
-          환불한다 (시나리오 2)
+          결제사 응답은 3초까지 기다린다. 그보다 늦으면 결과를 모르는 결제가 되어 결제사에 다시 물어
+          확정하고, 끝내 응답이 없으면 주문을 취소하고 앞 단계를 되돌린 뒤 늦게 온 승인은 자동으로
+          환불한다.
         </p>
       </div>
       {error && (
@@ -109,7 +109,7 @@ function FaultForm({
       {saved && !error && (
         <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
           저장했습니다: {FAULT_MODE_LABEL[saved.mode]}
-          {saved.mode === "DELAY" && ` ${saved.delayMillis.toLocaleString("ko-KR")}ms`}
+          {saved.mode === "DELAY" && ` ${saved.delayMillis.toLocaleString("ko-KR")}밀리초`}
         </p>
       )}
       <Button type="submit" disabled={pending} className="self-start">
@@ -150,28 +150,13 @@ export function HomePage() {
           상품 관리로 가기
         </Link>
       </Section>
-      <Section title="결제 장애 주입">
+      <Section title="결제 결과 바꾸기">
         <p className="text-sm text-muted-foreground">
-          가짜 PG 의 결과를 바꿔 결제 실패 보상(포인트 환불 → 재고 해제 → 취소)과 결제 지연을
+          가짜 결제사의 결과를 바꿔 결제 실패(포인트 환불 → 재고 해제 → 주문 취소)와 결제 지연을
           화면에서 재현한다. 모든 사용자의 주문에 적용되니 확인한 뒤 &quot;정상 승인&quot;으로
           되돌린다.
         </p>
         <PaymentFaults />
-      </Section>
-      <Section title="DLT (처리하지 못한 메시지)">
-        <p className="text-sm text-muted-foreground">
-          재시도해도 처리할 수 없는 메시지는 각 토픽의 <code>&lt;토픽&gt;.DLT</code> 에 원본 그대로
-          보관된다(ADR 0012). 화면 대신 운영 도구로 본다.
-        </p>
-        <ul className="list-disc pl-5 text-sm text-muted-foreground">
-          <li>
-            조회: Kafka UI <code>http://localhost:8989</code> 의 Topics 에서 <code>*.DLT</code>
-          </li>
-          <li>
-            목록·재처리: <code>scripts/dlt.sh list point.command.DLT</code>,{" "}
-            <code>scripts/dlt.sh replay point.command.DLT --offset 1:0 --dry-run</code> (시나리오 6)
-          </li>
-        </ul>
       </Section>
     </Page>
   );

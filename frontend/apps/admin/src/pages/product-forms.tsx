@@ -207,7 +207,7 @@ export function ProductEditForms({
         <p className="text-sm">
           지금: <strong>{product.onSale ? "판매 중" : "판매 중지"}</strong>
           {product.onSale && (
-            <span className="text-muted-foreground"> (중지하면 주문은 422, 검색에서 빠짐)</span>
+            <span className="text-muted-foreground"> (중지하면 주문할 수 없고 검색에서 빠짐)</span>
           )}
         </p>
       </ActionForm>

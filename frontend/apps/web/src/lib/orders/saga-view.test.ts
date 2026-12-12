@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { canCancel, historyKind, orderBadge, sagaSteps } from "./saga-view";
+import {
+  canCancel,
+  cancelReasonText,
+  failureMessage,
+  historyKind,
+  orderBadge,
+  orderStatusLabel,
+  sagaEventLabel,
+  sagaStateLabel,
+  sagaSteps,
+} from "./saga-view";
 
 const h = (...events: string[]) => events.map((event) => ({ event }));
 const statuses = (steps: ReturnType<typeof sagaSteps>) =>
@@ -345,5 +355,89 @@ describe("sagaSteps 쿠폰 단계 (ADR 0028)", () => {
     expect(historyKind({ event: "POINT_REFUNDED", state: "RESTORING_COUPON" })).toBe(
       "compensation",
     );
+  });
+});
+
+describe("화면 문구에 서버의 코드·영문 원인을 보이지 않는다", () => {
+  const h = (...events: string[]) => events.map((event) => ({ event }));
+
+  it("실패 문장은 마지막 실패 기록으로 고르고 서버 원인 문구는 쓰지 않는다", () => {
+    const saga = {
+      state: "CANCELLED",
+      failureReason: "insufficient stock: productId=0190",
+      history: h("STARTED", "STOCK_RESERVATION_FAILED"),
+    };
+    expect(failureMessage(saga)).toBe("재고가 모자라 주문하지 못했습니다");
+    expect(
+      failureMessage({ ...saga, history: h("STARTED", "STOCK_RESERVED", "PAYMENT_FAILED") }),
+    ).toBe("결제가 거절되어 주문하지 못했습니다");
+    expect(failureMessage({ ...saga, history: h("STARTED", "TIMEOUT_GIVE_UP") })).toBe(
+      "처리 응답이 오지 않아 주문을 취소했습니다",
+    );
+    expect(failureMessage({ ...saga, history: h("STARTED") })).toBe("주문을 처리하지 못했습니다");
+    expect(
+      failureMessage({ state: "COMPLETED", failureReason: null, history: h("STARTED") }),
+    ).toBeNull();
+  });
+
+  it("사용자가 취소했으면 그 사실을", () => {
+    const saga = {
+      state: "CANCELLED",
+      failureReason: "사용자 취소",
+      history: h("STARTED", "CANCEL_REQUESTED"),
+    };
+    expect(failureMessage(saga)).toBe("요청하신 대로 주문을 취소했습니다");
+    expect(cancelReasonText("사용자 취소", saga)).toBe("사용자 취소");
+  });
+
+  it("취소를 요청했어도 끝나기 전에는 취소했다고 하지 않는다", () => {
+    expect(
+      failureMessage({
+        state: "CANCELLING_PAYMENT",
+        failureReason: null,
+        history: h("STARTED", "STOCK_RESERVED", "CANCEL_REQUESTED"),
+      }),
+    ).toBe("취소 요청을 처리하는 중입니다");
+  });
+
+  it("응답이 없어 되돌리는 중이면 취소했다고 하지 않는다", () => {
+    const history = h("STARTED", "STOCK_RESERVED", "TIMEOUT_GIVE_UP");
+    expect(failureMessage({ state: "RELEASING_STOCK", failureReason: "timeout", history })).toBe(
+      "처리 응답이 오지 않아 주문을 취소하는 중입니다",
+    );
+    expect(failureMessage({ state: "CANCELLED", failureReason: "timeout", history })).toBe(
+      "처리 응답이 오지 않아 주문을 취소했습니다",
+    );
+  });
+
+  it("완료 뒤 전부 취소·반품은 실패가 아니라 사용자 취소", () => {
+    const history = h(
+      "STARTED",
+      "PAYMENT_APPROVED",
+      "PARTIAL_CANCEL_REQUESTED",
+      "STOCK_LINES_RETURNED",
+    );
+    expect(failureMessage({ state: "CANCELLED", failureReason: "사용자 취소", history })).toBe(
+      "요청하신 대로 주문을 취소했습니다",
+    );
+    // 일부만 취소·반품하면 주문은 그대로라 문구가 없다
+    expect(failureMessage({ state: "COMPLETED", failureReason: null, history })).toBeNull();
+  });
+
+  it("취소 사유도 서버 문구 대신 실패 기록으로", () => {
+    const saga = {
+      state: "CANCELLED",
+      history: h("STARTED", "STOCK_RESERVED", "POINT_USE_FAILED"),
+    };
+    expect(cancelReasonText("insufficient points", saga)).toBe(
+      "포인트가 모자라 주문하지 못했습니다",
+    );
+    expect(cancelReasonText("insufficient points")).toBe("주문을 처리하지 못했습니다");
+  });
+
+  it("모르는 상태·기록은 코드 이름 대신 일반 문구", () => {
+    expect(orderStatusLabel("SOMETHING_NEW").label).toBe("처리 중");
+    expect(sagaStateLabel("SOMETHING_NEW")).toBe("처리 중");
+    expect(sagaEventLabel("SOMETHING_NEW")).toBe("진행");
   });
 });

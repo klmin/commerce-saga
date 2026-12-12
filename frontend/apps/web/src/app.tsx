@@ -31,8 +31,7 @@ function Layout() {
         </div>
         <footer className="border-t">
           <p className="mx-auto w-full max-w-6xl px-4 py-6 text-xs text-muted-foreground">
-            Orderly · 주문·재고·포인트·결제를 Saga 로 맞추는 포트폴리오 데모입니다. 실제 결제는
-            일어나지 않습니다.
+            Orderly · 포트폴리오용 쇼핑 데모입니다. 실제 결제는 일어나지 않습니다.
           </p>
         </footer>
       </div>

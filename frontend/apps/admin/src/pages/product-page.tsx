@@ -148,8 +148,8 @@ function ProductManagement({ productId }: { productId: ProductId }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
-            최근 변경부터. 바꾼 사람은 관리자 사용자 id(토큰의 sub). 관리 이력 이전의 가격 변경은
-            가격만 남아 있다.
+            최근 변경부터. 바꾼 사람은 관리자 계정 번호로 보인다. 관리 이력을 남기기 전의 가격
+            변경은 가격만 남아 있다.
           </p>
           {audit.data.items.length === 0 ? (
             <p className="text-sm text-muted-foreground">이력이 없습니다.</p>
