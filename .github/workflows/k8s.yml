@@ -6,7 +6,7 @@ name: k8s
 on:
   push:
     branches: [main]
-    paths: ['deploy/**', 'services/**', 'libs/**', 'build-logic/**', 'frontend/**', 'infra/postgres/**', 'infra/alloy/**', 'infra/tempo/**', 'infra/loki/**', 'infra/prometheus/**', 'infra/grafana/**', 'infra/alertmanager/**', 'scripts/k8s-*.sh', 'scripts/smoke-tracing.sh', 'scripts/smoke-bff-login.sh', '.github/workflows/k8s.yml']
+    paths: ['deploy/**', 'services/**', 'libs/**', 'build-logic/**', 'frontend/**', 'infra/postgres/**', 'infra/alloy/**', 'infra/tempo/**', 'infra/loki/**', 'infra/prometheus/**', 'infra/grafana/**', 'infra/alertmanager/**', 'scripts/k8s-*.sh', 'scripts/smoke-tracing.sh', 'scripts/smoke-bff-login.sh', 'scripts/lib/bff.sh', '.github/workflows/k8s.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
   # argocd 잡은 PR 에서 배포 설정이 바뀔 때만 돈다 → main 에 들어간 결과는 매일 한 번 다시 본다
