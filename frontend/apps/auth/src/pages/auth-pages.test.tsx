@@ -87,6 +87,25 @@ describe("로그인 화면", () => {
     screen.getByRole("button", { name: "다시 시도" }).click();
     await waitFor(() => expect(screen.getByRole("button", { name: "로그인" })).toBeEnabled());
   });
+
+  it("세션 저장소가 잠시 멈춘 503 이면 잠시 후 다시 하라고 안내한다 (ADR 0036)", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          type: "urn:commerce-saga:problem:session-store-unavailable",
+          status: 503,
+        }),
+        {
+          status: 503,
+          headers: { "Content-Type": "application/problem+json", "Retry-After": "5" },
+        },
+      ),
+    );
+    renderAt("/signin");
+    expect(await screen.findByText(/잠시 후 다시 시도해 주세요/)).toBeInTheDocument();
+    expect(screen.queryByText("로그인 서버에 연결하지 못했습니다.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "로그인" })).toBeDisabled();
+  });
 });
 
 describe("회원가입 화면", () => {

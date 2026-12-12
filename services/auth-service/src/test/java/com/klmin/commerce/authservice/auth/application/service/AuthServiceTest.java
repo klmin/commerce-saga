@@ -6,6 +6,7 @@ import com.klmin.commerce.authservice.auth.application.LoginLockedException;
 import com.klmin.commerce.authservice.auth.application.port.in.AuthenticateCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.AuthenticatedUserResult;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpCommand;
+import com.klmin.commerce.authservice.auth.application.port.out.LoginAttemptPort;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.UserStatus;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -177,6 +179,36 @@ class AuthServiceTest {
         suspend(id);
         assertThatThrownBy(() -> service.currentClaims(id)).isInstanceOf(InvalidCredentialsException.class);
         assertThatThrownBy(() -> service.currentClaims(UUID.randomUUID())).isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    @Test
+    void 잠금을_확인할_수_없으면_로그인을_통과시키지_않는다() {
+        service.signUp(new SignUpCommand("erin", "password1"));
+        // 실패 횟수 저장소(Redis)가 멈춘 상황 (ADR 0036): 확인이 오류면 비밀번호가 맞아도 로그인되지 않는다(fail-closed).
+        // 오류는 그대로 올라가 auth-service 가 503 으로 답한다(SessionStoreUnavailable)
+        RuntimeException redisDown = new IllegalStateException("Redis 를 쓸 수 없음");
+        LoginAttemptPort unavailable = new LoginAttemptPort() {
+            @Override
+            public Optional<Duration> lockedFor(String attemptKey, int maxFailures) {
+                throw redisDown;
+            }
+
+            @Override
+            public void recordFailure(String attemptKey, Duration window) {
+                throw redisDown;
+            }
+
+            @Override
+            public void reset(String attemptKey) {
+                throw redisDown;
+            }
+        };
+        AuthService down = new AuthService(users, hasher, unavailable, events, POLICY, clock);
+
+        assertThatThrownBy(() -> down.authenticate(new AuthenticateCommand("erin", "password1", "203.0.113.1")))
+                .isSameAs(redisDown);
+        assertThatThrownBy(() -> down.authenticate(new AuthenticateCommand("erin", "wrong-pass", "203.0.113.1")))
+                .isSameAs(redisDown);
     }
 
     private void suspend(UUID id) {
