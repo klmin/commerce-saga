@@ -53,7 +53,7 @@ jobs:
           pick frontend '^(frontend/|\.github/workflows/frontend\.yml$)'
           pick e2e '^(services/|libs/|tools/|build-logic/|infra/|scripts/|\.github/workflows/e2e\.yml$)'
           pick browser-e2e '^(frontend/|services/|libs/|build-logic/|infra/|\.github/workflows/browser-e2e\.yml$)'
-          pick compose '^(infra/|frontend/|services/|libs/|build-logic/|deploy/docker/|scripts/smoke-bff-login\.sh$|scripts/lib/smoke-check\.sh$|\.github/workflows/compose\.yml$)'
+          pick compose '^(infra/|frontend/|services/|libs/|build-logic/|deploy/docker/|scripts/smoke-bff-login\.sh$|scripts/smoke-redis-outage\.sh$|scripts/lib/smoke-check\.sh$|scripts/lib/bff\.sh$|\.github/workflows/compose\.yml$)'
           pick infra '^(infra/|\.github/workflows/infra\.yml$)'
           pick k8s '^(deploy/|services/|libs/|build-logic/|frontend/|infra/(postgres|alloy|tempo|loki|prometheus|grafana|alertmanager)/|scripts/k8s-[^/]*\.sh$|scripts/smoke-tracing\.sh$|\.github/workflows/k8s\.yml$)'
           # docs/ 아래도 .md 도 아닌 파일이 하나라도 있으면 (codeql 의 push paths-ignore 와 같다)

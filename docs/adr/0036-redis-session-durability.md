@@ -1,6 +1,6 @@
 # ADR 0036. Redis 를 다시 띄워도 로그인이 남고, 멈춘 동안은 로그아웃이 아니라 "잠시 후 다시"로 답한다
 
-- 상태: 제안 (2026-12-11, 후속 23)
+- 상태: 채택 (2026-12-12, 후속 23. 23-3 시나리오 27 로 확인)
 - 날짜: 2026-12-11
 - 보완: [ADR 0017](0017-auth-sas-gateway-bff-spa.md) 대가 "요청이 SCG 세션(Redis)에 묶인다(Redis 장애면 다시 로그인)",
   [ADR 0008](0008-auth-self-issued-jwt.md) "Redis 를 잃으면 모두 다시 로그인하면 될 뿐 … 영속화(RDB/AOF)를 끈다",
@@ -97,6 +97,14 @@ StatefulSet 만 쓴다. EC2 는 Docker 볼륨이 루트 EBS 에 있고 그 디�
 | 23-1 | 영속화: compose·EC2 볼륨, helm StatefulSet + PVC, `maxmemory`·`noeviction`. compose CI·k8s kind CI 에서 Redis 재시작 뒤 로그인 유지 확인 |
 | 23-2 | 멈춘 동안 503: Gateway 세션 저장소 오류 → 503, auth-service 로그인·authorize·기기 API 503(잠금 fail-closed), 화면 안내, 지표·경보 |
 | 23-3 | 시나리오 27: (a) Redis 재시작 뒤 `/api/me` 200 그대로 (b) 멈춘 동안 로그인 사용자 `/api/me` 503·쿠키 그대로, 비로그인 검색 200 (c) 복구 뒤 같은 쿠키로 200 (d) 멈춘 동안 로그인 시도 503, 잠금 횟수가 재시작 뒤에도 남음 |
+
+### 23-3 구현 메모
+
+- [시나리오 27](../scenarios/27-redis-outage.md) `scripts/smoke-redis-outage.sh` 가 실제 Redis 를 멈추고 되살리며 (a)~(d)를 본다. compose CI(호스트 방식)에서 돈다.
+  k8s kind CI 는 23-1 그대로 Redis Pod 를 지운 뒤 세션 유지(a)만 본다
+- 실제로 멈춰 보니 auth-service 의 503 이 2~3분 뒤에 나갔다: Redis 명령 타임아웃이 Lettuce 기본값(60초)이고 로그인·CSRF 요청이 Redis 를 두세 번 부른다.
+  Gateway 와 같게 `spring.data.redis.timeout`·`connect-timeout` 2초로 둔다. 23-2 통합 테스트는 아무도 듣지 않는 포트(연결 즉시 거절)라 이 경우를 보지 못했다.
+  시나리오는 503 을 15초 안에 받지 못하면 실패한다
 
 ### 23-2 구현 메모
 

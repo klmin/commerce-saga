@@ -34,6 +34,10 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6380}
+      # 명령 하나를 기다리는 최대 시간 (기본 60초). 로그인·CSRF·인가 요청은 세션·잠금으로 Redis 를 두세 번 부르므로, 기본값이면
+      # Redis 가 멈춘 동안 503(ADR 0036)이 2~3분 뒤에야 나간다(시나리오 27). Gateway 와 같게 짧게 둔다
+      timeout: ${REDIS_TIMEOUT:2s}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
   # SSO 로그인 세션. 쿠키(AUTH_SESSION, HttpOnly, SameSite=Lax, Secure 는 auth.cookie.secure)는 AuthorizationServerConfig.
   # 유휴 만료 30분 (Keycloak 의 SSO Session Idle 기본값과 같다). 사용자·관리자 화면 사이 재로그인 없이 오가는 기간
   session:
