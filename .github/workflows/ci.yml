@@ -31,6 +31,7 @@ jobs:
       compose: ${{ steps.diff.outputs.compose }}
       infra: ${{ steps.diff.outputs.infra }}
       terraform: ${{ steps.diff.outputs.terraform }}
+      ec2-screens: ${{ steps.diff.outputs.ec2-screens }}
       k8s: ${{ steps.diff.outputs.k8s }}
       codeql: ${{ steps.diff.outputs.codeql }}
     steps:
@@ -57,6 +58,7 @@ jobs:
           pick compose '^(infra/|frontend/|services/|libs/|build-logic/|deploy/docker/|scripts/smoke-bff-login\.sh$|scripts/smoke-redis-outage\.sh$|scripts/smoke-bearer-revocation\.sh$|scripts/lib/smoke-check\.sh$|scripts/lib/bff\.sh$|scripts/lib/auth\.sh$|scripts/lib/users\.sh$|\.github/workflows/compose\.yml$)'
           pick infra '^(infra/|\.github/workflows/infra\.yml$)'
           pick terraform '^(deploy/ec2/terraform/|\.github/workflows/terraform\.yml$)'
+          pick ec2-screens '^(deploy/ec2/(upload-screens\.sh|check-cdn\.sh|tests/|terraform/spa-index\.js$)|\.github/workflows/ec2-screens\.yml$)'
           pick k8s '^(deploy/|services/|libs/|build-logic/|frontend/|infra/(postgres|alloy|tempo|loki|prometheus|grafana|alertmanager)/|scripts/k8s-[^/]*\.sh$|scripts/smoke-tracing\.sh$|\.github/workflows/k8s\.yml$)'
           # docs/ 아래도 .md 도 아닌 파일이 하나라도 있으면 (codeql 의 push paths-ignore 와 같다)
           if [ "$all" = true ] || grep -vqE '^docs/|\.md$' <<< "$files"; then v=true; else v=false; fi
@@ -97,6 +99,11 @@ jobs:
     if: needs.changes.outputs.terraform == 'true'
     uses: ./.github/workflows/terraform.yml
 
+  ec2-screens:
+    needs: changes
+    if: needs.changes.outputs.ec2-screens == 'true'
+    uses: ./.github/workflows/ec2-screens.yml
+
   k8s:
     needs: changes
     if: needs.changes.outputs.k8s == 'true'
@@ -115,7 +122,7 @@ jobs:
 
   # ruleset 필수 체크. 이름을 바꾸면 ruleset 도 같이 (notify 의 잡 이름과 겹치지 않게 둔다: 건너뛴 잡도 통과로 친다)
   ci-passed:
-    needs: [changes, backend, frontend, e2e, browser-e2e, compose, infra, terraform, k8s, codeql]
+    needs: [changes, backend, frontend, e2e, browser-e2e, compose, infra, terraform, ec2-screens, k8s, codeql]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

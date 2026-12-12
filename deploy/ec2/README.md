@@ -192,6 +192,13 @@ gh variable set SCREENS_BUCKET --body "$(terraform output -raw screens_bucket)"
 ```
 
 그 뒤 `s3_screens` 에 web → admin → auth 순서로 하나씩 넣고 `apply` 한다(CloudFront 배포 변경은 몇 분 걸린다). 빼면 바로 예전 길이다.
+넣을 때마다 `check-cdn.sh` 로 그 도메인을 확인한다(화면이 S3 에서 오는지, `index.html` no-cache·자산 1년, SPA 경로, 없는 자산 404, API·로그인 경로는 ALB):
+
+```bash
+deploy/ec2/check-cdn.sh web shop.example.com s3 "$(terraform output -raw alb_dns_name)"
+```
+
+세 번째 인자는 화면을 어디서 내야 하는지(`s3`·`alb`), 네 번째(ALB 주소)는 `alb_cloudfront_only = true` 뒤에만 준다(직접 요청이 보안 그룹에서 막히거나 403 인지 본다).
 자산(`assets/`)은 지우지 않아 옛 화면을 연 브라우저도 깨지지 않고, `index.html` 은 no-cache 라 캐시 무효화가 필요 없다.
 CloudFront 를 거치면 ALB 가 `X-Forwarded-For` 에 CloudFront 원본 주소를 붙인다. Terraform 이 그 주소 목록(AWS 관리형 접두사 목록)을 사이트 설정 `CDN_TRUSTED_PROXIES` 로 넣고, Gateway·auth-service 가 믿는 프록시로 건너뛰어 rate limit·로그인 잠금을 실제 사용자 IP 로 센다. AWS 가 목록을 바꾸므로 가끔 `terraform apply` 뒤 다시 배포한다.
 CloudFront 는 Host 를 넘기므로 ALB 인증서(`certificate_arn`)가 세 도메인을 덮어야 한다(CloudFront 가 그 이름으로 원본 인증서를 확인한다).
