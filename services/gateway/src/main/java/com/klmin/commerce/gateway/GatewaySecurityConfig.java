@@ -1,5 +1,6 @@
 package com.klmin.commerce.gateway;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,6 +15,7 @@ import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.oauth2.client.oidc.server.session.ReactiveOidcSessionRegistry;
 import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverterAdapter;
@@ -54,7 +56,8 @@ import java.util.Set;
  * 토큰은 쿠키 {@code XSRF-TOKEN}(JS 가 읽음) → SPA 가 헤더 {@code X-XSRF-TOKEN} 또는 폼 {@code _csrf} 로 돌려보낸다.
  * <p>
  * <b>Back-Channel Logout</b>(ADR 0034): auth-service 가 기기를 로그아웃하면 {@code POST /logout/connect/back-channel/{클라이언트}} 로
- * logout token 을 보낸다. 그 SSO 세션({@code sid})으로 로그인한 Gateway 세션을 지운다(쿠키 없는 요청이라 CSRF 검사 대상이 아니다)
+ * logout token 을 보낸다. 그 SSO 세션({@code sid})으로 로그인한 Gateway 세션을 지운다(쿠키 없는 요청이라 CSRF 검사 대상이 아니다).
+ * 지우기 전에 그 로그인을 폐기 목록에 남기고, Bearer 로 온 그 로그인의 토큰은 바로 거절한다(ADR 0038, {@link BearerRevocations})
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
@@ -75,11 +78,19 @@ class GatewaySecurityConfig {
         return new RedisOidcSessionRegistry(redis, ttl);
     }
 
+    /** 로그아웃한 로그인의 Bearer 토큰 (ADR 0038). 보존은 access token 수명 */
+    @Bean
+    BearerRevocations bearerRevocations(ReactiveStringRedisTemplate redis, MeterRegistry meters,
+                                        @Value("${gateway.bff.backchannel.revocation-ttl:15m}") Duration ttl) {
+        return new BearerRevocations(redis, ttl, meters);
+    }
+
     @Bean
     SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, BffLoginFlow flow,
                                                   ServerOAuth2AuthorizedClientRepository authorizedClients,
                                                   ReactiveOidcSessionRegistry oidcSessions,
-                                                  ReactiveSessionRepository<? extends Session> sessions) {
+                                                  ReactiveSessionRepository<? extends Session> sessions,
+                                                  ReactiveJwtDecoder jwtDecoder, BearerRevocations revocations) {
         CookieServerCsrfTokenRepository csrfTokens = CookieServerCsrfTokenRepository.withHttpOnlyFalse();
         csrfTokens.setCookiePath("/");
         return http
@@ -112,8 +123,11 @@ class GatewaySecurityConfig {
                         .logoutSuccessHandler(flow.logoutSuccessHandler()))
                 .oidcLogout(oidc -> oidc
                         .oidcSessionRegistry(oidcSessions)
-                        .backChannel(back -> back.logoutHandler(new BackChannelSessionDeleter(oidcSessions, sessions))))
-                .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.jwtAuthenticationConverter(rolesConverter())))
+                        .backChannel(back -> back.logoutHandler(new DelegatingServerLogoutHandler(revocations.recorder(),
+                                new BackChannelSessionDeleter(oidcSessions, sessions)))))
+                .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt
+                        .jwtDecoder(revocations.checking(jwtDecoder))
+                        .jwtAuthenticationConverter(rolesConverter())))
                 // 화면이 아니라 API 라 로그인 화면으로 보내지 않는다
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusServerEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .addFilterAfter(csrfCookie(), SecurityWebFiltersOrder.CSRF)

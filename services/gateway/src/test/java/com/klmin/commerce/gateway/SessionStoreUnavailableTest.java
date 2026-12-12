@@ -1,5 +1,14 @@
 package com.klmin.commerce.gateway;
 
+import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
@@ -21,7 +30,11 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,6 +52,7 @@ class SessionStoreUnavailableTest {
         System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host");
     }
 
+    private static final RSAKey KEY = rsaKey();
     private static final int REDIS_PORT = closedPort();
     private static final HttpServer UPSTREAM = upstream();
     private static final String UPSTREAM_URL = "http://localhost:" + UPSTREAM.getAddress().getPort();
@@ -110,6 +124,45 @@ class SessionStoreUnavailableTest {
         assertThat(response.body()).isEqualTo("[]");
     }
 
+    @Test
+    void Bearer_요청은_폐기_목록을_확인할_수_없으면_통과시키지_않고_503() throws Exception {
+        // 서명·만료는 맞는 토큰. Redis 를 읽지 못하면 로그아웃했는지 알 수 없다 (ADR 0038, fail-closed)
+        String token = sign(new JWTClaimsSet.Builder().subject("01900000-0000-7000-8001-000000000061")
+                .claim("roles", List.of("USER")).claim("sid", "sid-1"), JOSEObjectType.JWT);
+
+        HttpResponse<String> response = send(HttpRequest.newBuilder(uri("/api/orders/abc"))
+                .header("Authorization", "Bearer " + token).header("Accept", "application/json"));
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.headers().firstValue("Retry-After")).hasValue("5");
+    }
+
+    @Test
+    void Back_Channel_로그아웃은_폐기_목록에_남기지_못하면_성공으로_답하지_않는다() throws Exception {
+        // 실패로 답해야 auth-service 가 다시 보낸다 (ADR 0035·0038)
+        String logoutToken = sign(new JWTClaimsSet.Builder().subject("01900000-0000-7000-8001-000000000061")
+                .audience("gateway-web").claim("sid", "sid-1")
+                .claim("events", Map.of("http://schemas.openid.net/event/backchannel-logout", Map.of())),
+                new JOSEObjectType("logout+jwt"));
+
+        HttpResponse<String> response = client.send(HttpRequest.newBuilder(uri("/logout/connect/back-channel/gateway-web"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("logout_token=" + logoutToken)).build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertThat(response.statusCode()).as(response.body()).isGreaterThanOrEqualTo(500);
+    }
+
+    private static String sign(JWTClaimsSet.Builder claims, JOSEObjectType type) throws Exception {
+        Instant now = Instant.now();
+        claims.issuer(UPSTREAM_URL).issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(120)))
+                .jwtID(UUID.randomUUID().toString());
+        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY.getKeyID()).type(type).build(),
+                claims.build());
+        jwt.sign(new RSASSASigner(KEY));
+        return jwt.serialize();
+    }
+
     private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
         return client.send(request.GET().build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
@@ -121,6 +174,14 @@ class SessionStoreUnavailableTest {
     private double unavailableCount() {
         var counter = meters.find("gateway.session.store.unavailable").counter();
         return counter == null ? 0 : counter.count();
+    }
+
+    private static RSAKey rsaKey() {
+        try {
+            return new RSAKeyGenerator(2048).keyID("test").generate();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static int closedPort() {
@@ -135,7 +196,10 @@ class SessionStoreUnavailableTest {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/", exchange -> {
-                byte[] body = "[]".getBytes(StandardCharsets.UTF_8);
+                // auth-service JWKS (Bearer·logout token 서명 확인). 그 밖은 빈 목록을 주는 서비스
+                String path = exchange.getRequestURI().getPath();
+                byte[] body = (path.equals("/oauth2/jwks") ? new JWKSet(KEY.toPublicJWK()).toString() : "[]")
+                        .getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
