@@ -6,7 +6,7 @@
 #
 # - 세 번째 인자: 화면을 어디서 내야 하나(기본 s3). S3 면 index.html no-cache·자산 1년·SPA 경로·없는 자산 404 까지 본다
 # - API(web·admin 의 /api/me 401, auth 의 OIDC 설정)는 어느 쪽이든 ALB 로 가야 한다
-# - ALB DNS 를 주면 CloudFront 를 거치지 않은 요청이 403 인지 본다(alb_cloudfront_only = true 일 때)
+# - ALB DNS 를 주면 CloudFront 를 거치지 않은 요청이 막히는지 본다(alb_cloudfront_only = true 일 때. 보안 그룹이 연결을 막거나 리스너가 403)
 # 환경변수: SCHEME (기본 https, 테스트에서 바꾼다)
 set -euo pipefail
 
@@ -21,7 +21,7 @@ trap 'rm -rf "$work"' EXIT
 fail=0
 
 # 요청 하나: 상태 코드를 내고 헤더·본문은 파일에 남긴다
-get() { curl -sS -o "$work/body" -D "$work/headers" -w '%{http_code}' --max-time 10 "$@" || echo 000; }
+get() { : > "$work/body"; : > "$work/headers"; curl -sS -o "$work/body" -D "$work/headers" -w '%{http_code}' --max-time 10 "$@" 2>/dev/null || true; }
 header() { grep -i "^$1:" "$work/headers" | tail -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'; }
 check() { # 설명, 기대(정규식), 실제
   if [[ "$3" =~ $2 ]]; then echo "  ok   $1: $3"; else echo "  FAIL $1: '$3' (기대 $2)"; fail=1; fi
@@ -52,14 +52,17 @@ fi
 if [ "$screen" = auth ]; then
   check "OIDC 설정 상태" '^200$' "$(get "$base/.well-known/openid-configuration")"
   check "OIDC 설정 원본" '^alb$' "$(origin)"
-  check "OIDC issuer" "\"issuer\" *: *\"[^\"]*$domain" "$(cat "$work/body")"
+  check "OIDC issuer" "^${base//./\\.}\$" "$(grep -o '"issuer" *: *"[^"]*"' "$work/body" | sed 's/.*: *"//; s/"$//')"
 else
   check "/api/me 상태(로그인 안 함)" '^401$' "$(get "$base/api/me")"
   check "/api/me 원본" '^alb$' "$(origin)"
 fi
 
 if [ -n "$alb" ]; then
-  check "ALB 직접 → 403" '^403$' "$(get -k -H "Host: $domain" "https://$alb/")"
+  # 잠그면 보안 그룹이 CloudFront 원본 대역만 받아 여기서는 연결이 안 된다(000). CloudFront 대역 안에서 오면 리스너가 403
+  code=$(get -k --connect-timeout 5 -H "Host: $domain" "https://$alb/")
+  case "$code" in 000) code="000 (보안 그룹이 막음)" ;; 403) code="403 (리스너가 막음)" ;; esac
+  check "ALB 직접 요청 막힘" '^(000|403) ' "$code"
 fi
 
 if [ "$fail" != 0 ]; then echo "실패"; exit 1; fi
