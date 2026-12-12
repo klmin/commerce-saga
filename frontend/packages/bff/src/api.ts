@@ -47,7 +47,8 @@ export function isSessionStoreUnavailable(error: unknown): boolean {
 }
 
 export async function toApiError(res: Response): Promise<ApiError> {
-  let message = `요청에 실패했습니다 (${res.status})`;
+  // 화면에 상태 코드(숫자)를 보이지 않는다. 코드는 ApiError.status 에 남는다
+  let message = "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
   let problem: ProblemDetail | undefined;
   try {
     problem = (await res.json()) as ProblemDetail;

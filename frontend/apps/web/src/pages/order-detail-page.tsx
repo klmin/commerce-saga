@@ -27,7 +27,14 @@ import {
   refundPreview,
   remainingLines,
 } from "@/lib/orders/cancellation";
-import { canCancel, isFinished, sagaStateLabel, sagaSteps } from "@/lib/orders/saga-view";
+import {
+  canCancel,
+  cancelReasonText,
+  failureMessage,
+  isFinished,
+  sagaStateLabel,
+  sagaSteps,
+} from "@/lib/orders/saga-view";
 import { productName, won, type ProductId } from "@/lib/products";
 
 import { NotFoundPage } from "./not-found-page";
@@ -435,7 +442,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
           </dl>
           {order.data.cancelReason && (
             <p role="alert" className="text-sm text-destructive">
-              취소 사유: {order.data.cancelReason}
+              취소 사유: {cancelReasonText(order.data.cancelReason, saga.data)}
             </p>
           )}
           {order.data.cancelRequestedAt && order.data.status !== "CANCELLED" && (
@@ -458,8 +465,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-4">
           <CardTitle>
-            주문 처리 (Saga) ·{" "}
-            <span data-testid="saga-state">{sagaStateLabel(saga.data.state)}</span>
+            주문 처리 단계 · <span data-testid="saga-state">{sagaStateLabel(saga.data.state)}</span>
           </CardTitle>
           {!done &&
             (polling.stopped ? (
@@ -474,10 +480,10 @@ function OrderDetail({ orderId }: { orderId: string }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
           <SagaStepList steps={steps} />
-          {saga.data.failureReason && (
+          {failureMessage(saga.data) && (
             <p className="text-sm">
-              <span className="font-medium">실패 원인:</span> {saga.data.failureReason}
-              {saga.data.compensating && " · 이미 한 단계를 역순으로 되돌리는 중입니다"}
+              {failureMessage(saga.data)}
+              {saga.data.compensating && " · 앞서 진행한 단계를 되돌리는 중입니다"}
             </p>
           )}
           <SagaTimeline saga={saga.data} />

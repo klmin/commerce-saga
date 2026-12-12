@@ -91,16 +91,62 @@ export const SAGA_EVENT_LABEL: Record<string, string> = {
   STOCK_LINES_RETURNED: "재고 반환됨",
 };
 
+// 서버가 새 값을 보내도 화면에 코드 이름(영문 대문자)을 그대로 보이지 않는다
 export function orderStatusLabel(status: string) {
-  return ORDER_STATUS_LABEL[status] ?? { label: status, tone: "progress" as const };
+  return ORDER_STATUS_LABEL[status] ?? { label: "처리 중", tone: "progress" as const };
 }
 
 export function sagaEventLabel(event: string): string {
-  return SAGA_EVENT_LABEL[event] ?? event;
+  return SAGA_EVENT_LABEL[event] ?? "진행";
 }
 
 export function sagaStateLabel(state: string): string {
-  return SAGA_STATE_LABEL[state] ?? state;
+  return SAGA_STATE_LABEL[state] ?? "처리 중";
+}
+
+const FAILURE_MESSAGE: Record<string, string> = {
+  STOCK_RESERVATION_FAILED: "재고가 모자라 주문하지 못했습니다",
+  COUPON_USE_FAILED: "쿠폰을 쓸 수 없어 주문하지 못했습니다",
+  POINT_USE_FAILED: "포인트가 모자라 주문하지 못했습니다",
+  PAYMENT_FAILED: "결제가 거절되어 주문하지 못했습니다",
+  TIMEOUT_GIVE_UP: "처리 응답이 오지 않아 주문을 취소했습니다",
+};
+
+/** order-service 가 사용자 취소에 남기는 사유 (OrderSaga.USER_CANCEL_REASON). 이것만 그대로 보인다 */
+const USER_CANCEL_REASON = "사용자 취소";
+
+/**
+ * 주문이 왜 끝났는지 사용자에게 보일 문장. 서버의 실패 원인(failureReason)은 운영자용 영문 문구라 보이지 않고,
+ * 마지막 실패 기록으로 고른다. 사용자 취소(결제 전 취소 요청, 완료 뒤 전부 취소·반품)는 끝났을 때만 "취소했습니다",
+ * 아직 되돌리는 중이면 처리 중 문구. 실패 기록이 없으면 null
+ */
+export function failureMessage(saga: SagaLike & { failureReason?: string | null }): string | null {
+  const userCancelled =
+    saga.failureReason === USER_CANCEL_REASON ||
+    saga.history.some((h) => h.event === "CANCEL_REQUESTED");
+  if (userCancelled) {
+    return saga.state === "CANCELLED"
+      ? "요청하신 대로 주문을 취소했습니다"
+      : "취소 요청을 처리하는 중입니다";
+  }
+  const failed = [...saga.history].reverse().find((h) => h.event in FAILURE_MESSAGE);
+  if (failed?.event === "TIMEOUT_GIVE_UP" && saga.state !== "CANCELLED") {
+    return "처리 응답이 오지 않아 주문을 취소하는 중입니다";
+  }
+  if (failed) {
+    return FAILURE_MESSAGE[failed.event];
+  }
+  return saga.failureReason ? "주문을 처리하지 못했습니다" : null;
+}
+
+/** 주문의 취소 사유 문구. 사용자 취소가 아니면 서버 문구 대신 실패 기록으로 고른 문장 */
+export function cancelReasonText(reason: string, saga?: SagaLike | null): string {
+  if (reason === USER_CANCEL_REASON) {
+    return reason;
+  }
+  return (
+    (saga && failureMessage({ ...saga, failureReason: reason })) ?? "주문을 처리하지 못했습니다"
+  );
 }
 
 const COMPENSATION_STATES = new Set([

@@ -14,12 +14,14 @@ test("포인트를 써서 주문하면 Saga 가 재고 → 포인트 → 결제 
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
   // 진행 중이면 화면이 스스로 갱신된다
   await expect(page.getByTestId("saga-state")).toHaveText("완료", { timeout: 20_000 });
-  const steps = page.getByRole("list", { name: "Saga 단계" }).getByRole("listitem");
+  const steps = page.getByRole("list", { name: "주문 처리 단계" }).getByRole("listitem");
   await expect(steps).toHaveCount(4);
   for (const step of await steps.all()) {
     await expect(step).toHaveAttribute("data-status", "done");
   }
-  await expect(page.getByText("POINT_USED")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "주문 처리 기록" }).getByText("포인트 차감됨", { exact: true }),
+  ).toBeVisible();
 
   await page.goto("/");
   await expect(page.getByText("700P")).toBeVisible();
@@ -40,13 +42,15 @@ test("완료된 주문을 취소하면 결제·포인트가 환불되고 재고�
   await expect(page.getByTestId("saga-state")).toHaveText("취소", { timeout: 30_000 });
   await expect(page.getByText("취소 사유: 사용자 취소")).toBeVisible();
   await expect(page.getByRole("button", { name: "주문 취소" })).toHaveCount(0);
-  const steps = page.getByRole("list", { name: "Saga 단계" }).getByRole("listitem");
+  const steps = page.getByRole("list", { name: "주문 처리 단계" }).getByRole("listitem");
   await expect(steps.nth(0)).toHaveAttribute("data-status", "undone");
   await expect(steps.nth(0)).toContainText("재고 반환");
   await expect(steps.nth(1)).toContainText("포인트 환불");
   // 완료 후 취소는 남은 줄 전부의 취소 건으로 결제 환불 → 포인트 환불 → 재고 반환 (ADR 0024)
   await expect(steps.nth(2)).toContainText("결제 환불");
-  await expect(page.getByText("STOCK_LINES_RETURNED")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "주문 처리 기록" }).getByText("재고 반환됨", { exact: true }),
+  ).toBeVisible();
 
   // 포인트가 가입 축하 1,000P 그대로
   await page.goto("/");
@@ -76,9 +80,11 @@ test("포인트가 모자라면 포인트 단계에서 실패하고 재고를 �
   await page.getByRole("button", { name: "주문하기" }).click();
 
   await expect(page.getByTestId("saga-state")).toHaveText("취소", { timeout: 20_000 });
-  const stock = page.getByRole("list", { name: "Saga 단계" }).getByRole("listitem").first();
+  const stock = page.getByRole("list", { name: "주문 처리 단계" }).getByRole("listitem").first();
   await expect(stock).toHaveAttribute("data-status", "undone");
-  await expect(page.getByText("STOCK_RELEASED")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "주문 처리 기록" }).getByText("재고 해제됨", { exact: true }),
+  ).toBeVisible();
   await page.goto("/");
   await expect(page.getByText("1,000P")).toBeVisible();
 });

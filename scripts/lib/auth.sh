@@ -36,8 +36,17 @@ _csrf_of() { # jar authBaseUrl
 
 # 인가 코드 흐름 한 번 → access token
 user_token() { # loginId [password]
-  local password=${2:-$DEV_PASSWORD} jar verifier challenge state authorize signin csrf saved callback code token
+  local jar token
   jar=$(mktemp)
+  token=$(user_token_in "$jar" "$@") || { rm -f "$jar"; return 1; }
+  rm -f "$jar"
+  printf '%s' "$token"
+}
+
+# user_token 과 같지만 SSO 로그인 세션(쿠키)을 jar 에 남긴다: 그 로그인 = 기기 하나. 기기 API(/sessions)를 그 기기로 부를 때
+user_token_in() { # jar loginId [password]
+  local jar=$1 password=${3:-$DEV_PASSWORD} verifier challenge state authorize signin csrf saved callback code token
+  shift
   verifier=$(head -c 32 /dev/urandom | _b64url)
   challenge=$(printf '%s' "$verifier" | openssl dgst -binary -sha256 | _b64url)
   state=$(head -c 12 /dev/urandom | _b64url)
@@ -49,17 +58,16 @@ user_token() { # loginId [password]
   csrf=$(_csrf_of "$jar" "${signin%%/signin*}")
   if [ -z "$csrf" ]; then
     echo "FAIL: 로그인 화면을 열지 못했다 ($AUTH_URL, 인가 요청 → '$signin')" >&2
-    rm -f "$jar"; return 1
+    return 1
   fi
   # 폼 로그인 → 저장된 인가 요청 → redirect 주소(?code=). redirect 주소로는 가지 않는다(루프백, 받는 곳 없음)
   saved=$(curl -s -c "$jar" -b "$jar" -o /dev/null -w '%{redirect_url}' \
     --data-urlencode "username=$1" --data-urlencode "password=$password" --data-urlencode "_csrf=$csrf" \
     "${signin%%/signin*}/login")
   case "$saved" in
-    *signin\?error*) echo "FAIL: $1 로그인 실패 (아이디·비밀번호 또는 잠김)" >&2; rm -f "$jar"; return 1 ;;
+    *signin\?error*) echo "FAIL: $1 로그인 실패 (아이디·비밀번호 또는 잠김)" >&2; return 1 ;;
   esac
   callback=$(curl -s -c "$jar" -b "$jar" -H 'Accept: text/html' -o /dev/null -w '%{redirect_url}' "$saved")
-  rm -f "$jar"
   code=$(_query_param "$callback" code)
   if [ -z "$code" ] || [ "$(_query_param "$callback" state)" != "$state" ]; then
     echo "FAIL: 인가 코드를 받지 못했다 ('$callback')" >&2

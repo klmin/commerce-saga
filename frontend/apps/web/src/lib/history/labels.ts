@@ -44,7 +44,7 @@ export function pointEntryView(entry: {
     title: "주문에 사용",
     delta: entry.status === "USED" ? -entry.amount : 0,
     amount: entry.amount,
-    status: POINT_USAGE_STATUS[entry.status] ?? { label: entry.status, tone: "progress" },
+    status: POINT_USAGE_STATUS[entry.status] ?? { label: "처리 중", tone: "progress" },
   };
 }
 
@@ -57,7 +57,7 @@ const PAYMENT_STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 
 export function paymentStatusLabel(status: string): { label: string; tone: Tone } {
-  return PAYMENT_STATUS[status] ?? { label: status, tone: "progress" };
+  return PAYMENT_STATUS[status] ?? { label: "처리 중", tone: "progress" };
 }
 
 const NOTIFICATION_TYPE: Record<string, { label: string; tone: Tone }> = {
@@ -79,7 +79,7 @@ export function notificationLink(n: { orderId?: string; productId?: string }): s
 }
 
 export function notificationTypeLabel(type: string): { label: string; tone: Tone } {
-  return NOTIFICATION_TYPE[type] ?? { label: type, tone: "muted" };
+  return NOTIFICATION_TYPE[type] ?? { label: "알림", tone: "muted" };
 }
 
 /** 부호를 붙인 포인트 (+1,000P, −300P, 0P) */
