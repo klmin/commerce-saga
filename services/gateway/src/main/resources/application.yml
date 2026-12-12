@@ -156,8 +156,11 @@ gateway:
     # OIDC Back-Channel Logout (ADR 0034): auth-service 가 기기를 로그아웃하면 POST /logout/connect/back-channel/<클라이언트> 로
     # logout token 을 보낸다. 어느 Gateway 세션이 어느 SSO 세션(sid)으로 로그인했는지를 Redis(gateway:bff:oidc:*)에 이만큼 둔다
     # (로그인 최대 수명 = refresh token 14일)
+    # 받은 로그아웃을 폐기 목록(gateway:bff:revoked:*)에 access token 수명 + JWT 만료 허용 오차(60초)만큼 남겨 그 로그인의
+    # Bearer 토큰을 거절한다 (ADR 0038). auth-service 의 access token 수명과 같은 변수를 읽는다(compose 는 둘에 같은 값을 넘긴다. 더 길게 두면 Gateway 에도 같은 값을 줘야 폐기한 토큰이 다시 통과하지 않는다)
     backchannel:
       registry-ttl: ${GATEWAY_BACKCHANNEL_REGISTRY_TTL:14d}
+      access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:15m}
     web:
       redirect-uri: ${WEB_REDIRECT_URI:http://localhost:5173/login/oauth2/code/gateway-web}
     admin:

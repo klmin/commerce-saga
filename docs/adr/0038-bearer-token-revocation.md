@@ -49,10 +49,11 @@ logout token 검증이 끝난 뒤, 세션을 지우기 **전에** 남긴다.
 
 | logout token | 키 | 값 | 보존 |
 |---|---|---|---|
-| `sid` 있음(기기 하나) | `gateway:bff:revoked:sid:<sid>` | `1` | access token 수명(15분) |
-| `sid` 없음(그 사용자의 모든 로그인) | `gateway:bff:revoked:sub:<sub>` | logout token 의 `iat`(초). 이미 있으면 큰 값으로 | access token 수명(15분) |
+| `sid` 있음(기기 하나) | `gateway:bff:revoked:sid:<sid>` | `1` | access token 수명 + 60초(16분) |
+| `sid` 없음(그 사용자의 모든 로그인) | `gateway:bff:revoked:sub:<sub>` | logout token 의 `iat`(초). 이미 있으면 큰 값으로 | access token 수명 + 60초(16분) |
 
-- 보존은 받은 때부터 access token 수명이다. 그 sid 로 이미 나간 토큰은 로그아웃보다 먼저 만들어졌으므로 그보다 먼저 끝난다
+- 보존은 받은 때부터 access token 수명 + JWT 만료 허용 오차(60초)다. 그 sid 로 이미 나간 토큰은 로그아웃보다 먼저 만들어졌으므로 그보다 먼저 끝난다.
+  허용 오차를 더하는 이유: 서명 검증(`JwtTimestampValidator` 기본값)은 `exp` 뒤 60초까지 토큰을 받으므로, 키가 수명만큼만 남으면 그 사이 폐기한 토큰이 다시 통과한다
 - `sid` 는 지운 SSO 세션의 것이라 그 뒤의 로그인과 겹치지 않는다. `sub` 는 겹치므로 시각으로 가른다: 토큰의 `iat` 가 로그아웃 `iat` **이하**면 거절한다.
   두 값 모두 auth-service 시계로 찍힌다(Gateway 시계와 비교하지 않는다). 같은 초에 새로 받은 토큰도 거절되지만 다시 받으면 된다
 - 남기기가 Redis 오류로 실패하면 Back-Channel 요청을 실패(5xx)로 끝낸다. 세션도 지우지 않는다. auth-service 가 `sid` 알림을 다시 보낸다(ADR 0035).
