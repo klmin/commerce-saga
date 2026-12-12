@@ -205,6 +205,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 24 | [쿠폰 사용 단계: 재고 → 쿠폰 → 포인트 → 결제, 할인액 불일치·결제 실패 보상에서 쿠폰 복원, 같은 쿠폰 동시 주문은 하나만, 선착순 N 장, 부분 취소는 할인 몫만큼 덜 환불하고 나머지 취소에서 쿠폰 복원](docs/scenarios/24-coupon.md) | CI `e2e`·`k8s`, 단위·통합 테스트 |
 | 25 | [refresh token 회전·재사용 감지(옛 토큰이면 그 로그인을 끊음)·절대 수명, 같은 세션의 동시 API 는 갱신 한 번](docs/scenarios/25-refresh-rotation.md) | CI `compose`, 단위·통합 테스트 |
 | 26 | [로그인 잠금을 아이디 + 클라이언트 IP 로: 남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱](docs/scenarios/26-login-lock-per-client.md) | 단위·통합 테스트 |
+| 27 | [Redis(세션 저장소)가 다시 뜨거나 멈춰도 로그인이 끝나지 않는다: 재시작 뒤 세션 유지, 멈춘 동안 503 + `Retry-After`·쿠키 그대로, 복구 뒤 같은 쿠키로 200, 로그인 fail-closed·실패 횟수 유지](docs/scenarios/27-redis-outage.md) | `scripts/smoke-redis-outage.sh` (compose CI) |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 

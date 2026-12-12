@@ -53,17 +53,24 @@ wait_status() { # 기대 never 설명 curl인자...
   fail "$what → $code (기대 $want)"
 }
 
-# 503 응답이 Retry-After·no-store 와 함께 왔는지, 본문이 기대한 형태인지
+# 503 응답이 Retry-After·no-store 와 함께 바로 왔는지, 본문이 기대한 형태인지. Redis 명령 타임아웃(2s)이 길어지면
+# (기본 60초) 요청마다 몇 분씩 걸려 화면이 멈춘다: 15초 안에 답하지 않으면 실패
 expect_503() { # 설명 본문에_있어야_할_것 curl인자...
   local what=$1 body_has=$2 headers="$work/headers" body="$work/body" code
   shift 2
-  code=$(curl -s -D "$headers" -o "$body" -w '%{http_code}' "$@")
+  : > "$body"
+  code=$(curl -s -m 15 -D "$headers" -o "$body" -w '%{http_code}' "$@") || true
+  [ "$code" != 000 ] || fail "$what: 15초 안에 답하지 않았다 (Redis 명령 타임아웃 확인)"
   [ "$code" = 503 ] || fail "$what → $code (기대 503): $(head -c 300 "$body")"
   grep -qi '^retry-after: 5' "$headers" || fail "$what: Retry-After: 5 가 없다"
   grep -qi '^cache-control: no-store' "$headers" || fail "$what: Cache-Control: no-store 가 없다"
   grep -q "$body_has" "$body" || fail "$what: 본문에 '$body_has' 가 없다: $(head -c 300 "$body")"
-  # 세션을 끝내지 않는다: 세션 쿠키를 지우거나 바꾸지 않는다
-  if grep -qi '^set-cookie: *GW_SESSION=' "$headers"; then fail "$what: 세션 쿠키를 건드렸다"; fi
+}
+
+# 세션을 끝내지 않는다: 바로 앞 응답이 로그인한 세션의 쿠키를 지우거나 바꾸지 않았다.
+# (쿠키 없이 온 요청에는 Gateway 가 저장하지 못한 새 세션의 쿠키를 줄 수 있다. 원래 세션이 없어 잃는 것이 없다)
+session_untouched() { # 설명
+  if grep -qi '^set-cookie: *GW_SESSION=' "$work/headers"; then fail "$1: 세션 쿠키를 건드렸다"; fi
 }
 
 # 아이디 + 이 IP 로 한 번 로그인해 보고 마지막 주소를 출력한다
@@ -93,14 +100,19 @@ stop_redis
 wait_status 503 401 "Redis 가 멈춘 동안 /api/me (401 이면 세션을 끝냈다)" -b "$jar" "$BASE_URL/api/me"
 expect_503 "/api/me" "\"type\":\"$PROBLEM_TYPE\"" -b "$jar" "$BASE_URL/api/me"
 grep -qi '^content-type: application/problem+json' "$work/headers" || fail "/api/me: Problem Details 가 아니다"
+session_untouched "/api/me"
 expect_503 "/api/points/me" "\"type\":\"$PROBLEM_TYPE\"" -b "$jar" "$BASE_URL/api/points/me"
+session_untouched "/api/points/me"
 [ "$(session_cookie)" = "$session" ] || fail "세션 쿠키가 바뀌었다"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/api/search/products?q=%EB%A7%88%EC%9A%B0")
 [ "$code" = 200 ] || fail "비로그인 검색 → $code (기대 200, 세션 저장소와 상관없다)"
 echo "   /api/me·/api/points/me 503 + Retry-After, 쿠키 그대로, 비로그인 검색 200"
 
 echo "== (d) 멈춘 동안: 로그인을 시작하지도 통과시키지도 않는다"
-expect_503 "로그인 시작" "잠시 후 다시" -H 'Accept: text/html' "$BASE_URL/oauth2/authorization/auto?return_to=%2Forders"
+# 로그인한 화면에서 다시 로그인을 시작해도(예: 관리자 화면으로) 지금 세션을 바꾸지 않는다
+expect_503 "로그인 시작" "잠시 후 다시" -H 'Accept: text/html' -b "$jar" "$BASE_URL/oauth2/authorization/auto?return_to=%2Forders"
+session_untouched "로그인 시작"
+expect_503 "로그인 시작(쿠키 없음)" "잠시 후 다시" -H 'Accept: text/html' "$BASE_URL/oauth2/authorization/auto?return_to=%2Forders"
 expect_503 "CSRF" "\"type\":\"$PROBLEM_TYPE\"" -H 'Accept: application/json' "$auth_base/csrf"
 expect_503 "폼 로그인" "잠시 후 다시" -H 'Accept: text/html' \
   --data-urlencode "username=$LOGIN_ID" --data-urlencode "password=$PASSWORD" "$auth_base/login"
