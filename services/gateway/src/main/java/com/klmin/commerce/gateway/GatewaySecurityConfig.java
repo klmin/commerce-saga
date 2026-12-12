@@ -78,11 +78,11 @@ class GatewaySecurityConfig {
         return new RedisOidcSessionRegistry(redis, ttl);
     }
 
-    /** 로그아웃한 로그인의 Bearer 토큰 (ADR 0038). 보존은 access token 수명 */
+    /** 로그아웃한 로그인의 Bearer 토큰 (ADR 0038). 보존은 access token 수명 + JWT 만료 허용 오차 */
     @Bean
     BearerRevocations bearerRevocations(ReactiveStringRedisTemplate redis, MeterRegistry meters,
-                                        @Value("${gateway.bff.backchannel.revocation-ttl:15m}") Duration ttl) {
-        return new BearerRevocations(redis, ttl, meters);
+                                        @Value("${gateway.bff.backchannel.access-token-ttl:15m}") Duration accessTokenTtl) {
+        return new BearerRevocations(redis, accessTokenTtl, meters);
     }
 
     @Bean

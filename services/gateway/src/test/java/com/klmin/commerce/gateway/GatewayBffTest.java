@@ -14,7 +14,9 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -35,6 +37,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
@@ -87,6 +90,9 @@ class GatewayBffTest {
 
     @Value("${local.server.port}")
     int port;
+
+    @Autowired
+    ReactiveStringRedisTemplate redis;
 
     private HttpClient browser;
     private CookieManager cookies;
@@ -462,6 +468,9 @@ class GatewayBffTest {
         assertThat(LAST_API.get()).as("거절한 요청은 서비스로 가지 않는다").isNull();
         // 같은 사용자의 다른 기기는 그대로
         assertThat(bearer(laptop).statusCode()).isEqualTo(200);
+        // 폐기 표시는 access token 수명(15분)에 만료 허용 오차(60초)를 더해 남긴다: 그 전에 사라지면 exp 뒤 60초 동안 다시 통과한다
+        assertThat(redis.getExpire(BearerRevocations.PREFIX + "sid:sid-phone").block())
+                .isGreaterThan(Duration.ofMinutes(15)).isLessThanOrEqualTo(Duration.ofMinutes(16));
     }
 
     @Test
@@ -495,6 +504,8 @@ class GatewayBffTest {
         String between = jwt(Map.of("sub", sub, "roles", List.of("USER"),
                 "iat", Date.from(Instant.now().minusSeconds(30))), 300, "scripts", null);
         assertThat(bearer(between).statusCode()).isEqualTo(401);
+        assertThat(redis.getExpire(BearerRevocations.PREFIX + "sub:" + sub).block())
+                .isGreaterThan(Duration.ofMinutes(15)).isLessThanOrEqualTo(Duration.ofMinutes(16));
     }
 
     // ---- 브라우저 흉내 ----
