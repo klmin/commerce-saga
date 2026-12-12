@@ -106,6 +106,8 @@ class OAuthFlowIntegrationTest {
         assertThat(id.getAudience()).containsExactly(CLIENT);
         // SSO 세션 식별자: 세션 id 의 SHA-256 base64url (ADR 0034). 쿠키 값(세션 id)은 아니다
         assertThat(id.getClaimAsString("sid")).hasSize(43).doesNotContain("=", "+", "/");
+        // access token 에도 같은 sid: Gateway 가 로그아웃한 로그인의 Bearer 토큰을 거절한다 (ADR 0038)
+        assertThat(access.getClaimAsString("sid")).isEqualTo(id.getClaimAsString("sid"));
         assertThat(tokens.refreshToken()).isNotBlank();
     }
 
@@ -294,6 +296,9 @@ class OAuthFlowIntegrationTest {
         Jwt access = decode(token.get("access_token").asString());
         assertThat(access.getSubject()).isEqualTo(userId.toString());
         assertThat(access.getClaimAsStringList("roles")).containsExactly("USER");
+        // Bearer 로 쓰는 토큰도 기기의 sid 를 갖는다: 그 기기를 로그아웃하면 Gateway 가 거절한다 (ADR 0038)
+        assertThat(access.getClaimAsString("sid")).hasSize(43)
+                .isEqualTo(decode(token.get("id_token").asString()).getClaimAsString("sid"));
         assertThat(token.has("refresh_token")).isFalse();
     }
 
@@ -388,11 +393,12 @@ class OAuthFlowIntegrationTest {
     }
 
     @Test
-    void refresh_로_받은_ID_token_도_로그인_때와_같은_sid_다() throws Exception {
+    void refresh_로_받은_ID_token_access_token_도_로그인_때와_같은_sid_다() throws Exception {
         Tokens tokens = loginAndExchange();
         JsonNode refreshed = json(mvc.perform(refresh(tokens.refreshToken())).andExpect(status().isOk()).andReturn());
-        assertThat(decode(refreshed.get("id_token").asString()).getClaimAsString("sid"))
-                .isEqualTo(decode(tokens.idToken()).getClaimAsString("sid"));
+        String sid = decode(tokens.idToken()).getClaimAsString("sid");
+        assertThat(decode(refreshed.get("id_token").asString()).getClaimAsString("sid")).isEqualTo(sid);
+        assertThat(decode(refreshed.get("access_token").asString()).getClaimAsString("sid")).isEqualTo(sid);
     }
 
     // ---- helpers ----

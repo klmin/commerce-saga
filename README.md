@@ -36,6 +36,8 @@
 | 후속 19 | refresh token 회전·재사용 감지, Gateway 가 같은 세션의 갱신을 Redis 잠금으로 하나로 | `v0.19-refresh-rotation` |
 | 후속 20 | 로그인 잠금을 아이디 + 클라이언트 IP 로(남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱) | `v0.20-login-lock` |
 | 후속 21 | 인증 보강: Gateway 클라이언트 인증을 공유 시크릿에서 `private_key_jwt` 로, 기기 로그아웃 때 OIDC Back-Channel Logout 으로 그 기기의 Gateway 세션을 바로 끝냄 | `v0.21-auth-hardening` |
+| 후속 22 | Back-Channel Logout 다시 보내기: 전달에 실패한 기기 로그아웃 알림을 access token 수명(15분) 안에서 간격을 늘려 가며 다시 보냄 | |
+| 후속 23 | Redis 장애 때 재로그인 줄이기: AOF 영속화로 재시작에도 로그인·잠금 유지, 멈춘 동안은 로그아웃 대신 503 + `Retry-After`(화면은 "잠시 후 다시", 로그인 잠금은 fail-closed) | `v0.23-redis-durability` |
 
 ## 화면
 
@@ -248,6 +250,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0035 전달에 실패한 Back-Channel Logout 을 access token 수명 안에서 다시 보낸다](docs/adr/0035-backchannel-logout-retry.md)
 - [0036 Redis 를 다시 띄워도 로그인이 남고, 멈춘 동안은 "잠시 후 다시"로 답한다](docs/adr/0036-redis-session-durability.md)
 - [0037 EC2 도 화면마다 도메인(호스트 방식)으로, Caddy 는 남긴다](docs/adr/0037-ec2-host-mode.md)
+- [0038 로그아웃한 로그인의 Bearer access token 을 Gateway 가 바로 거절한다](docs/adr/0038-bearer-token-revocation.md)
 
 ## 구성
 

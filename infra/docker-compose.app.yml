@@ -237,6 +237,8 @@ services:
       WEB_HOME: ${GATEWAY_WEB_HOME:-http://localhost/}
       ADMIN_HOME: ${GATEWAY_ADMIN_HOME:-http://admin.localhost/}
       GATEWAY_COOKIE_SECURE: "false"
+      # auth-service 와 같은 access token 수명: 로그아웃한 로그인의 Bearer 토큰 폐기 표시를 이만큼(+60초) 남긴다 (ADR 0038)
+      AUTH_ACCESS_TOKEN_TTL: ${AUTH_ACCESS_TOKEN_TTL:-15m}
 
   # 화면 SPA (frontend/Dockerfile, nginx). 경로 방식이면 관리자 화면의 앞 경로가 /admin/
   web:

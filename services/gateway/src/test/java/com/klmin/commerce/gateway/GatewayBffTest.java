@@ -14,7 +14,9 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -35,6 +37,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
@@ -87,6 +90,9 @@ class GatewayBffTest {
 
     @Value("${local.server.port}")
     int port;
+
+    @Autowired
+    ReactiveStringRedisTemplate redis;
 
     private HttpClient browser;
     private CookieManager cookies;
@@ -442,7 +448,73 @@ class GatewayBffTest {
         assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(200);
     }
 
+    @Test
+    void 기기를_로그아웃하면_그_기기의_Bearer_토큰만_바로_401() throws Exception {
+        String sub = "01900000-0000-7000-8001-000000000051";
+        String phone = jwt(Map.of("sub", sub, "roles", List.of("USER"), "sid", "sid-phone"), 300, "scripts", null);
+        String laptop = jwt(Map.of("sub", sub, "roles", List.of("USER"), "sid", "sid-laptop"), 300, "scripts", null);
+        assertThat(bearer(phone).statusCode()).isEqualTo(200);
+
+        // auth-service 는 클라이언트마다 보낸다: 두 번 와도 같다
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-phone", sub, KEY)).statusCode()).isEqualTo(200);
+        assertThat(backChannel("gateway-admin", logoutToken("gateway-admin", "sid-phone", sub, KEY)).statusCode()).isEqualTo(200);
+
+        HttpResponse<String> refused = bearer(phone);
+        assertThat(refused.statusCode()).isEqualTo(401);
+        assertThat(refused.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(
+                value -> assertThat(value).contains("invalid_token"));
+        LAST_API.set(null);
+        assertThat(bearer(phone).statusCode()).isEqualTo(401);
+        assertThat(LAST_API.get()).as("거절한 요청은 서비스로 가지 않는다").isNull();
+        // 같은 사용자의 다른 기기는 그대로
+        assertThat(bearer(laptop).statusCode()).isEqualTo(200);
+        // 폐기 표시는 access token 수명(15분)에 만료 허용 오차(60초)를 더해 남긴다: 그 전에 사라지면 exp 뒤 60초 동안 다시 통과한다
+        assertThat(redis.getExpire(BearerRevocations.PREFIX + "sid:sid-phone").block())
+                .isGreaterThan(Duration.ofMinutes(15)).isLessThanOrEqualTo(Duration.ofMinutes(16));
+    }
+
+    @Test
+    void sid_없이_sub_만_온_로그아웃은_그때까지_나간_그_사용자의_Bearer_토큰을_모두_거절하고_뒤에_받은_토큰은_통과() throws Exception {
+        String sub = "01900000-0000-7000-8001-000000000052";
+        Date earlier = Date.from(Instant.now().minusSeconds(30));
+        String before = jwt(Map.of("sub", sub, "roles", List.of("USER"), "sid", "sid-x", "iat", earlier), 300, "scripts", null);
+        String noSid = jwt(Map.of("sub", sub, "roles", List.of("USER"), "iat", earlier), 300, "scripts", null);
+        String otherUser = jwt(Map.of("sub", "01900000-0000-7000-8001-000000000053", "roles", List.of("USER"),
+                "iat", earlier), 300, "scripts", null);
+
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", null, sub, KEY)).statusCode()).isEqualTo(200);
+
+        assertThat(bearer(before).statusCode()).isEqualTo(401);
+        assertThat(bearer(noSid).statusCode()).isEqualTo(401);
+        assertThat(bearer(otherUser).statusCode()).isEqualTo(200);
+        // 로그아웃 뒤에 다시 로그인해 받은 토큰 (iat 가 로그아웃보다 뒤)
+        String after = jwt(Map.of("sub", sub, "roles", List.of("USER"), "iat", Date.from(Instant.now().plusSeconds(2))),
+                300, "scripts", null);
+        assertThat(bearer(after).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void 늦게_닿은_예전_sub_로그아웃은_더_뒤의_로그아웃_시각을_되돌리지_않는다() throws Exception {
+        String sub = "01900000-0000-7000-8001-000000000054";
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", null, sub, KEY, Instant.now())).statusCode())
+                .isEqualTo(200);
+        assertThat(backChannel("gateway-web",
+                logoutToken("gateway-web", null, sub, KEY, Instant.now().minusSeconds(60))).statusCode()).isEqualTo(200);
+
+        String between = jwt(Map.of("sub", sub, "roles", List.of("USER"),
+                "iat", Date.from(Instant.now().minusSeconds(30))), 300, "scripts", null);
+        assertThat(bearer(between).statusCode()).isEqualTo(401);
+        assertThat(redis.getExpire(BearerRevocations.PREFIX + "sub:" + sub).block())
+                .isGreaterThan(Duration.ofMinutes(15)).isLessThanOrEqualTo(Duration.ofMinutes(16));
+    }
+
     // ---- 브라우저 흉내 ----
+
+    private HttpResponse<String> bearer(String token) throws Exception {
+        // 시나리오 스크립트·외부 앱처럼 쿠키 없이 토큰만
+        return HttpClient.newHttpClient().send(request("/api/orders/abc", "localhost:5173")
+                .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
 
     private HttpResponse<String> backChannel(String client, String logoutToken) throws Exception {
         // auth-service 가 내부 주소로 보낸다: 쿠키도 CSRF 토큰도 없다
@@ -455,8 +527,13 @@ class GatewayBffTest {
 
     /** auth-service 가 보내는 logout token (OIDC Back-Channel Logout, ADR 0034) */
     private static String logoutToken(String audience, String sid, String subject, RSAKey key) throws Exception {
+        return logoutToken(audience, sid, subject, key, Instant.now());
+    }
+
+    private static String logoutToken(String audience, String sid, String subject, RSAKey key, Instant issuedAt)
+            throws Exception {
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder().issuer(ISSUER).audience(audience)
-                .issueTime(new Date()).expirationTime(Date.from(Instant.now().plusSeconds(120)))
+                .issueTime(Date.from(issuedAt)).expirationTime(Date.from(Instant.now().plusSeconds(120)))
                 .jwtID(UUID.randomUUID().toString()).subject(subject)
                 .claim("events", Map.of("http://schemas.openid.net/event/backchannel-logout", Map.of()));
         if (sid != null) {
