@@ -11,6 +11,9 @@ mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{}" }
   }
+  mock_data "aws_ec2_managed_prefix_list" {
+    defaults = { entries = [{ cidr = "130.176.0.0/18", description = "" }, { cidr = "3.172.0.0/18", description = "" }] }
+  }
   # 공급자가 ARN 형식을 검사하는 곳만 그럴듯한 값을 준다
   mock_resource "aws_lb" {
     defaults = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:123456789012:loadbalancer/app/test/1", dns_name = "test-1.ap-northeast-2.elb.amazonaws.com" }
@@ -58,6 +61,10 @@ run "host_mode_without_cloudfront_cert" {
   assert {
     condition     = length(aws_cloudfront_distribution.screen) == 0
     error_message = "CloudFront 인증서가 없으면 지금처럼 ALB 만"
+  }
+  assert {
+    condition     = strcontains(aws_ssm_parameter.site_env.value, "CDN_TRUSTED_PROXIES=\n")
+    error_message = "CloudFront 가 없으면 더 믿는 주소가 없다"
   }
   assert {
     condition     = length(aws_lb_listener_rule.from_cloudfront) == 0 && aws_lb_listener.https[0].default_action[0].type == "forward"
@@ -127,6 +134,10 @@ run "cdn_web_on_s3_locked" {
   assert {
     condition     = length(aws_vpc_security_group_ingress_rule.alb_https) == 0 && length(aws_vpc_security_group_ingress_rule.alb_http) == 0 && length(aws_vpc_security_group_ingress_rule.alb_https_cloudfront) == 1
     error_message = "잠그면 CloudFront 접두사 목록만 443"
+  }
+  assert {
+    condition     = strcontains(aws_ssm_parameter.site_env.value, "CDN_TRUSTED_PROXIES=130.176.0.0/18,3.172.0.0/18\n")
+    error_message = "CloudFront 원본 주소를 Gateway·auth-service 가 믿는다(실제 사용자 IP)"
   }
   assert {
     condition     = length(aws_iam_role_policy.deploy_screens) == 1

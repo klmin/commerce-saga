@@ -30,9 +30,10 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https" {
   to_port           = 443
 }
 
-# AWS 관리형 접두사 목록. 보안 그룹 규칙 한도를 많이 쓴다(약 55개로 센다)
+# CloudFront 가 원본(ALB)에 붙을 때 쓰는 주소들 (AWS 관리형 접두사 목록). 보안 그룹 규칙 한도를 많이 쓴다(약 55개로 센다).
+# 잠글 때 보안 그룹에, CloudFront 를 쓰면 늘 Gateway·auth-service 의 믿는 프록시에(compute.tf CDN_TRUSTED_PROXIES)
 data "aws_ec2_managed_prefix_list" "cloudfront" {
-  count = local.alb_locked ? 1 : 0
+  count = local.cdn ? 1 : 0
 
   name = "com.amazonaws.global.cloudfront.origin-facing"
 }

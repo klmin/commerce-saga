@@ -109,3 +109,6 @@ S3 로 옮긴 화면의 nginx 컨테이너도 당분간 띄운다(작다, 약 10
 
 - 25-1 Terraform(`deploy/ec2/terraform/cdn.tf`): 버킷·OAC·도메인마다 배포·SPA 함수(`spa-index.js`)·배포 역할의 업로드 권한, ALB 잠금(`alb_cloudfront_only`), 헬스체크 `/healthz`(Caddyfile 두 벌에 추가).
   설정 조합은 `terraform test`(mock 공급자, CI `terraform`)로 확인한다. `s3_screens` 는 25-2(deploy-ec2 업로드) 전까지 비워 둔다
+- 사용자 IP: CloudFront 를 거치면 `X-Forwarded-For` 가 `사용자, CloudFront 원본 주소, ALB` 가 되어, Gateway·auth-service 가 CloudFront 주소를 클라이언트로 봤다
+  (비로그인 rate limit·로그인 잠금을 여러 사용자가 나눠 씀). CloudFront 원본 주소 목록(관리형 접두사 목록)을 사이트 설정 `CDN_TRUSTED_PROXIES` 로 넘겨 둘의 믿는 프록시에 더한다.
+  CloudFront 는 사용자 주소를 붙인 뒤 넘기므로 그 왼쪽(브라우저가 넣은 값)까지는 믿지 않는다

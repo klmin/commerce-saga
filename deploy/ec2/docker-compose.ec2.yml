@@ -38,6 +38,8 @@ services:
       <<: *otel
       AUTH_FLYWAY_LOCATIONS: classpath:db/migration
       AUTH_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # infra/docker-compose.app.yml 의 값 + CloudFront 원본 주소(사이트 설정, ADR 0039). 로그인 잠금이 실제 사용자 IP 로 센다
+      AUTH_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1,${CDN_TRUSTED_PROXIES:-}
 
   product-service:
     <<: *app
@@ -85,6 +87,8 @@ services:
     environment:
       <<: *otel
       GATEWAY_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # infra/docker-compose.app.yml 의 값 + CloudFront 원본 주소(사이트 설정, ADR 0039). rate limit 이 실제 사용자 IP 로 센다
+      GATEWAY_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1,${CDN_TRUSTED_PROXIES:-}
 
   web:
     <<: *ui

@@ -186,6 +186,7 @@ flowchart LR
 6. 손으로 만든 배포를 끈 뒤 지운다
 
 `s3_screens` 는 deploy-ec2 가 버킷에 화면 파일을 올리게 된 뒤(후속 25-2) web → admin → auth 순서로 하나씩 넣는다. 빼면 바로 예전 길이다.
+CloudFront 를 거치면 ALB 가 `X-Forwarded-For` 에 CloudFront 원본 주소를 붙인다. Terraform 이 그 주소 목록(AWS 관리형 접두사 목록)을 사이트 설정 `CDN_TRUSTED_PROXIES` 로 넣고, Gateway·auth-service 가 믿는 프록시로 건너뛰어 rate limit·로그인 잠금을 실제 사용자 IP 로 센다. AWS 가 목록을 바꾸므로 가끔 `terraform apply` 뒤 다시 배포한다.
 CloudFront 는 Host 를 넘기므로 ALB 인증서(`certificate_arn`)가 세 도메인을 덮어야 한다(CloudFront 가 그 이름으로 원본 인증서를 확인한다).
 
 Terraform 을 바꾸면 `terraform test` 로 설정 조합을 확인한다(mock 공급자, AWS 계정 필요 없음. CI `terraform`).
