@@ -1,6 +1,7 @@
 # 두 역할
 #   app   : EC2 가 쓰는 역할 (인스턴스 프로파일). SSM 에이전트 연결 + 사이트 설정(Parameter Store) 읽기
-#   deploy: GitHub Actions 가 OIDC 로 빌려 쓰는 역할. 이 EC2 에만 SSM Run Command 를 보낼 수 있다
+#   deploy: GitHub Actions 가 OIDC 로 빌려 쓰는 역할. 이 EC2 에만 SSM Run Command 를 보낼 수 있고,
+#           CloudFront 를 쓰면 화면 버킷에 파일을 올릴 수 있다(ADR 0039. 지우기는 없다)
 # 액세스 키는 어디에도 만들지 않는다
 
 data "aws_iam_policy_document" "ec2_assume" {
@@ -108,4 +109,26 @@ resource "aws_iam_role_policy" "deploy" {
   name   = "ssm-deploy"
   role   = aws_iam_role.deploy.id
   policy = data.aws_iam_policy_document.deploy.json
+}
+
+# 화면 정적 파일 올리기 (deploy-ec2 가 release 이미지에서 꺼내 올린다). 자산을 지우지 않으므로 DeleteObject 는 없다
+data "aws_iam_policy_document" "deploy_screens" {
+  count = local.cdn ? 1 : 0
+
+  statement {
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.screens[0].arn}/*"]
+  }
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.screens[0].arn]
+  }
+}
+
+resource "aws_iam_role_policy" "deploy_screens" {
+  count = local.cdn ? 1 : 0
+
+  name   = "s3-screens-upload"
+  role   = aws_iam_role.deploy.id
+  policy = data.aws_iam_policy_document.deploy_screens[0].json
 }

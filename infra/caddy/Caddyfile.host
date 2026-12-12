@@ -37,6 +37,10 @@
 {$CADDY_WEB_SITE:http://localhost} {
 	import forwarded
 	import scg
+	# ALB 헬스체크 (deploy/ec2/terraform/alb.tf). Caddy 가 직접 답한다: 화면을 S3 로 옮겨도(ADR 0039) 서버를 본다
+	handle /healthz {
+		respond "ok" 200
+	}
 	handle {
 		reverse_proxy web:8080 {
 			import upstream

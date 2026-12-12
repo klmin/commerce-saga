@@ -42,6 +42,11 @@
 		}
 	}
 
+	# ALB 헬스체크 (deploy/ec2/terraform/alb.tf). Caddy 가 직접 답한다: 화면을 S3 로 옮겨도(ADR 0039) 서버를 본다
+	handle /healthz {
+		respond "ok" 200
+	}
+
 	# 2. Gateway 경로 (그대로)
 	@scg path /api/* /oauth2/authorization/* /login/oauth2/code/* /logout
 	handle @scg {
