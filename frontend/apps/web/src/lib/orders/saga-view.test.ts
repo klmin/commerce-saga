@@ -390,6 +390,30 @@ describe("화면 문구에 서버의 코드·영문 원인을 보이지 않는�
     expect(cancelReasonText("사용자 취소", saga)).toBe("사용자 취소");
   });
 
+  it("취소를 요청했어도 끝나기 전에는 취소했다고 하지 않는다", () => {
+    expect(
+      failureMessage({
+        state: "CANCELLING_PAYMENT",
+        failureReason: null,
+        history: h("STARTED", "STOCK_RESERVED", "CANCEL_REQUESTED"),
+      }),
+    ).toBe("취소 요청을 처리하는 중입니다");
+  });
+
+  it("완료 뒤 전부 취소·반품은 실패가 아니라 사용자 취소", () => {
+    const history = h(
+      "STARTED",
+      "PAYMENT_APPROVED",
+      "PARTIAL_CANCEL_REQUESTED",
+      "STOCK_LINES_RETURNED",
+    );
+    expect(failureMessage({ state: "CANCELLED", failureReason: "사용자 취소", history })).toBe(
+      "요청하신 대로 주문을 취소했습니다",
+    );
+    // 일부만 취소·반품하면 주문은 그대로라 문구가 없다
+    expect(failureMessage({ state: "COMPLETED", failureReason: null, history })).toBeNull();
+  });
+
   it("취소 사유도 서버 문구 대신 실패 기록으로", () => {
     const saga = {
       state: "CANCELLED",
