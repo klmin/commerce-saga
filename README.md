@@ -38,13 +38,14 @@
 | 후속 21 | 인증 보강: Gateway 클라이언트 인증을 공유 시크릿에서 `private_key_jwt` 로, 기기 로그아웃 때 OIDC Back-Channel Logout 으로 그 기기의 Gateway 세션을 바로 끝냄 | `v0.21-auth-hardening` |
 | 후속 22 | Back-Channel Logout 다시 보내기: 전달에 실패한 기기 로그아웃 알림을 access token 수명(15분) 안에서 간격을 늘려 가며 다시 보냄 | |
 | 후속 23 | Redis 장애 때 재로그인 줄이기: AOF 영속화로 재시작에도 로그인·잠금 유지, 멈춘 동안은 로그아웃 대신 503 + `Retry-After`(화면은 "잠시 후 다시", 로그인 잠금은 fail-closed) | `v0.23-redis-durability` |
+| 후속 24 | Bearer 토큰 바로 끊기: 기기를 로그아웃하면 그 기기의 Bearer access token 도 Gateway 가 바로 401(access token `sid` + Back-Channel Logout 을 Redis 폐기 목록에) | `v0.24-bearer-revocation` |
 
 ## 화면
 
 | 화면 | 할 수 있는 것 |
 |---|---|
 | 사용자 (`apps/web`) | 헤더(검색·장바구니 개수·내 주문·내 정보 메뉴), 카테고리 메뉴, 상품 카드 그리드(이미지·가격·재고 상태), 검색(가격·정렬), 상품 상세(수량·장바구니·바로 주문), 장바구니(가격 변경 표시), 주문(쿠폰 선택), 주문 상세의 Saga 진행 타임라인·주문 취소, 쿠폰함(받기·내 쿠폰), 포인트·결제 내역·알림, 로그인 기기 |
-| 관리자 (`apps/admin`) | 상품 등록·수정(이름·설명·가격·판매 여부·카테고리), 대표 이미지 업로드(jpg·png·webp 2MB), 재고 입고·차감, 관리 이력, 쿠폰 만들기·발급·사용 현황, 결제 장애 주입(거절·지연) |
+| 관리자 (`apps/admin`) | 상품 등록·수정(이름·설명·가격·판매 여부·카테고리), 대표 이미지 업로드(jpg·png·webp 2MB), 재고 입고·차감, 관리 이력, 쿠폰 만들기·발급·사용 현황, 결제 결과 바꾸기(거절·지연) |
 | 인증 (`apps/auth`) | 로그인·회원가입(SSO), 로그인 기기 목록·다른 기기 로그아웃 |
 
 화면은 토큰을 모른다. 같은 출처의 `/api/**` 를 Gateway 세션 쿠키(httpOnly)로 부르고, Gateway(BFF)가 토큰을 붙여 서비스로 넘긴다 ([ADR 0017](docs/adr/0017-auth-sas-gateway-bff-spa.md)). 명령과 구조는 [frontend/README.md](frontend/README.md).
