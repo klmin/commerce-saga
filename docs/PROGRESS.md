@@ -70,7 +70,7 @@
 | 후속 22 | Back-Channel Logout 다시 보내기: 전달에 실패한 logout token 을 auth DB 목록에 남겨 access token 수명(15분) 안에서 간격을 늘려 가며 다시 보냄(`FOR UPDATE SKIP LOCKED` 로 인스턴스끼리 나눔), `sid` 없는 알림은 한 번만. [ADR 0035](adr/0035-backchannel-logout-retry.md) | 완료 (PR #222) |
 | 후속 23 | Redis 장애 때 재로그인 줄이기: AOF 영속화 + 볼륨·PVC(재시작에도 로그인·잠금 유지, `noeviction`), 멈춘 동안은 503 + `Retry-After`(세션을 끝내지 않음, 로그인 잠금 fail-closed), 화면은 "잠시 후 다시". [ADR 0036](adr/0036-redis-session-durability.md) | 완료, 태그 `v0.23-redis-durability` (23-0 ADR PR #225, 23-1 영속화 PR #226, 23-2 멈춘 동안 503·화면 안내·경보 PR #230, 23-3 시나리오 27 PR #231) |
 | 후속 24 | Bearer 토큰 바로 끊기: access token 에 `sid`, Gateway 가 Back-Channel Logout 을 받으면 `sid`(또는 `sub` + 시각)를 Redis 에 access token 수명만큼 남기고 Bearer 요청만 확인해 401(Redis 를 쓸 수 없으면 503). 세션 요청·서비스는 그대로. [ADR 0038](adr/0038-bearer-token-revocation.md) | 완료 (24-0 ADR PR #234, 24-1 access token `sid` PR #235, 24-2 Gateway PR #236, 24-3 [시나리오 28](scenarios/28-bearer-revocation.md) PR #237, 태그 `v0.24-bearer-revocation`) |
-| 후속 25 | EC2 화면 정적 파일을 CloudFront → S3 로(web → admin → auth 하나씩): CloudFront 를 Terraform 으로(도메인마다 배포 하나, `/api` 등만 ALB), 비공개 버킷 + OAC, 파일은 release 이미지에서 꺼내 deploy-ec2 가 올림, ALB 는 CloudFront 를 거친 요청만. [ADR 0039](adr/0039-ec2-screens-cloudfront-s3.md) | 진행 중 (25-0 ADR PR #240, 25-1 Terraform) |
+| 후속 25 | EC2 화면 정적 파일을 CloudFront → S3 로(web → admin → auth 하나씩): CloudFront 를 Terraform 으로(도메인마다 배포 하나, `/api` 등만 ALB), 비공개 버킷 + OAC, 파일은 release 이미지에서 꺼내 deploy-ec2 가 올림, ALB 는 CloudFront 를 거친 요청만. [ADR 0039](adr/0039-ec2-screens-cloudfront-s3.md) | 진행 중 (25-0 ADR PR #240, 25-1 Terraform PR #241, 25-2 deploy-ec2 업로드) |
 
 후속 순서는 2026-11-22에 사용자와 합의했다. 2026-11-23에 후속 2에 프론트엔드(로그인 포함 화면 전체)를 정식 범위로 넣었다 (전에는 선택). 브리프 5절도 이 순서로 고쳤다(3-E).
 

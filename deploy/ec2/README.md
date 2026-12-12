@@ -185,7 +185,14 @@ flowchart LR
 5. 화면이 뜨는 것을 보고 `alb_cloudfront_only = true` → `apply`. ALB 주소로 직접 오면 403, 들어오는 대역도 CloudFront 원본 대역만
 6. 손으로 만든 배포를 끈 뒤 지운다
 
-`s3_screens` 는 deploy-ec2 가 버킷에 화면 파일을 올리게 된 뒤(후속 25-2) web → admin → auth 순서로 하나씩 넣는다. 빼면 바로 예전 길이다.
+화면 파일은 deploy-ec2 가 서버 배포 뒤에 올린다(`deploy/ec2/upload-screens.sh`, release 이미지에서 꺼내 다시 빌드하지 않음). 저장소 변수를 한 번 넣고 deploy-ec2 를 다시 실행하면 버킷에 세 화면이 생긴다:
+
+```bash
+gh variable set SCREENS_BUCKET --body "$(terraform output -raw screens_bucket)"
+```
+
+그 뒤 `s3_screens` 에 web → admin → auth 순서로 하나씩 넣고 `apply` 한다(CloudFront 배포 변경은 몇 분 걸린다). 빼면 바로 예전 길이다.
+자산(`assets/`)은 지우지 않아 옛 화면을 연 브라우저도 깨지지 않고, `index.html` 은 no-cache 라 캐시 무효화가 필요 없다.
 CloudFront 를 거치면 ALB 가 `X-Forwarded-For` 에 CloudFront 원본 주소를 붙인다. Terraform 이 그 주소 목록(AWS 관리형 접두사 목록)을 사이트 설정 `CDN_TRUSTED_PROXIES` 로 넣고, Gateway·auth-service 가 믿는 프록시로 건너뛰어 rate limit·로그인 잠금을 실제 사용자 IP 로 센다. AWS 가 목록을 바꾸므로 가끔 `terraform apply` 뒤 다시 배포한다.
 CloudFront 는 Host 를 넘기므로 ALB 인증서(`certificate_arn`)가 세 도메인을 덮어야 한다(CloudFront 가 그 이름으로 원본 인증서를 확인한다).
 
