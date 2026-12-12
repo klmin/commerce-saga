@@ -70,6 +70,7 @@
 | 후속 22 | Back-Channel Logout 다시 보내기: 전달에 실패한 logout token 을 auth DB 목록에 남겨 access token 수명(15분) 안에서 간격을 늘려 가며 다시 보냄(`FOR UPDATE SKIP LOCKED` 로 인스턴스끼리 나눔), `sid` 없는 알림은 한 번만. [ADR 0035](adr/0035-backchannel-logout-retry.md) | 완료 (PR #222) |
 | 후속 23 | Redis 장애 때 재로그인 줄이기: AOF 영속화 + 볼륨·PVC(재시작에도 로그인·잠금 유지, `noeviction`), 멈춘 동안은 503 + `Retry-After`(세션을 끝내지 않음, 로그인 잠금 fail-closed), 화면은 "잠시 후 다시". [ADR 0036](adr/0036-redis-session-durability.md) | 완료, 태그 `v0.23-redis-durability` (23-0 ADR PR #225, 23-1 영속화 PR #226, 23-2 멈춘 동안 503·화면 안내·경보 PR #230, 23-3 시나리오 27 PR #231) |
 | 후속 24 | Bearer 토큰 바로 끊기: access token 에 `sid`, Gateway 가 Back-Channel Logout 을 받으면 `sid`(또는 `sub` + 시각)를 Redis 에 access token 수명만큼 남기고 Bearer 요청만 확인해 401(Redis 를 쓸 수 없으면 503). 세션 요청·서비스는 그대로. [ADR 0038](adr/0038-bearer-token-revocation.md) | 완료 (24-0 ADR PR #234, 24-1 access token `sid` PR #235, 24-2 Gateway PR #236, 24-3 [시나리오 28](scenarios/28-bearer-revocation.md) PR #237, 태그 `v0.24-bearer-revocation`) |
+| 후속 25 | EC2 화면 정적 파일을 CloudFront → S3 로(web → admin → auth 하나씩): CloudFront 를 Terraform 으로(도메인마다 배포 하나, `/api` 등만 ALB), 비공개 버킷 + OAC, 파일은 release 이미지에서 꺼내 deploy-ec2 가 올림, ALB 는 CloudFront 를 거친 요청만. [ADR 0039](adr/0039-ec2-screens-cloudfront-s3.md) | 제안 (25-0 ADR) |
 
 후속 순서는 2026-11-22에 사용자와 합의했다. 2026-11-23에 후속 2에 프론트엔드(로그인 포함 화면 전체)를 정식 범위로 넣었다 (전에는 선택). 브리프 5절도 이 순서로 고쳤다(3-E).
 
@@ -791,7 +792,7 @@ product-service ─ products 테이블 ─ Debezium(테이블 CDC) ─▶ produc
 
 | 작업 | 내용 | 언제 |
 |---|---|---|
-| 서브도메인 고정 + EC2 Caddy 제거 | **2026-12-11 [ADR 0037](adr/0037-ec2-host-mode.md) 로 바꿈**: 도메인이 있는 곳(로컬·EC2·EKS)은 호스트 방식, 경로 방식은 도메인 없는 개발 서버를 위해 남긴다. EC2 는 **Caddy 를 남긴다**(한 서버 안의 컨테이너 롤링을 맡는다. ALB 로 하려면 포트 교대 등록·해제를 직접 짜야 하고 배포가 AWS API 에 묶인다). 방식은 사이트 설정의 `CADDY_MODE`, Caddy 는 로컬과 같은 `Caddyfile.host` 에 환경변수만 다르다. 다음 단계는 화면을 CloudFront → S3 로(web → admin → auth, 따로 결정) | 호스트 방식 전환: 진행 중 (ADR 0037) |
+| 서브도메인 고정 + EC2 Caddy 제거 | **2026-12-11 [ADR 0037](adr/0037-ec2-host-mode.md) 로 바꿈**: 도메인이 있는 곳(로컬·EC2·EKS)은 호스트 방식, 경로 방식은 도메인 없는 개발 서버를 위해 남긴다. EC2 는 **Caddy 를 남긴다**(한 서버 안의 컨테이너 롤링을 맡는다. ALB 로 하려면 포트 교대 등록·해제를 직접 짜야 하고 배포가 AWS API 에 묶인다). 방식은 사이트 설정의 `CADDY_MODE`, Caddy 는 로컬과 같은 `Caddyfile.host` 에 환경변수만 다르다. 다음 단계는 화면을 CloudFront → S3 로(web → admin → auth, 따로 결정) | 호스트 방식 전환: 진행 중 (ADR 0037). 화면 S3 는 후속 25 [ADR 0039](adr/0039-ec2-screens-cloudfront-s3.md) 제안 |
 | release CI 게이트 개선 | `scripts/release-ci-gate.sh` 가 마지막 배포 이후 커밋마다 CI 를 보므로, 일시 실패 하나(예: 2026-12-07 `f294a58` compose)가 남으면 뒤 커밋에서 같은 CI 가 통과해도 배포가 계속 멈춘다(그 실패를 Re-run 해서 풀었다). 워크플로별로 범위 안에서 가장 최근에 돈 실행만 보고, 통과면 같은 워크플로의 예전 실패는 무시한다(경로 필터로 안 돈 워크플로는 마지막으로 돈 커밋의 결과). 단 backend 는 바뀐 모듈만 빌드하므로 지금처럼 커밋마다 | **완료(PR #212)** |
 | compose 스모크 재시도 | compose CI 의 화면·경로 확인(`curl -sf … \| grep -q`)이 컨테이너가 healthy 가 된 직후 한 번만 확인해 가끔 실패한다(위 `f294a58`). 준비될 때까지 몇 초 재시도하고, 실패하면 어느 확인인지 출력 | **완료(PR #212, `scripts/lib/smoke-check.sh`)** |
 | 배포 방식 확장 (메모) | EC2 한 대는 SSM + 스크립트 롤링(컨테이너 단위, 같은 서버 안)으로 충분하다. 2대 이상이면 CodeDeploy(인스턴스 단위 롤링, ALB 등록 해제·재등록 자동, 자동 롤백), 오토스케일은 ASG(새 인스턴스는 user-data·AMI 로 최신 release 를 스스로 받아야 함). 컨테이너 프로덕션의 EC2 기반 표준은 ECS. 어느 쪽이든 GitHub OIDC 역할의 신뢰 정책에 저장소·environment 를 적는다 | 하지 않음 (EKS 가 그 자리) |
