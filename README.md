@@ -254,6 +254,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0037 EC2 도 화면마다 도메인(호스트 방식)으로, Caddy 는 남긴다](docs/adr/0037-ec2-host-mode.md)
 - [0038 로그아웃한 로그인의 Bearer access token 을 Gateway 가 바로 거절한다](docs/adr/0038-bearer-token-revocation.md)
 - [0039 EC2 의 화면 정적 파일을 CloudFront → S3 로](docs/adr/0039-ec2-screens-cloudfront-s3.md)
+- [0040 운영 환경의 Loki·Tempo 를 S3 에 저장](docs/adr/0040-observability-s3-storage.md)
 
 ## 구성
 
