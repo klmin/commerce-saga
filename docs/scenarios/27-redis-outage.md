@@ -55,6 +55,8 @@ auth-service 도 Gateway 와 같게 `spring.data.redis.timeout`·`connect-timeou
 답해 200 이고, 토큰을 붙여 보내는 `/api/points/me` 에서만 드러났다. 토큰이 끝나는 때와 두 서비스가 다시 잡는 때가 겹칠 때만이라 가끔이었다.
 이제 거절(`invalid_grant`·`invalid_token` 등, 다시 해도 같은 답)만 세션을 끝내고 401 이고, 그 밖(`server_error` 등 인증 서버가 잠시 답하지 못함)은
 세션과 토큰을 두고 503 + `Retry-After` 로 답해 다음 요청이 같은 refresh token 으로 다시 갱신한다(`GatewayBffTest`, 고치기 전 코드로는 실패).
+auth-service 가 늦게 다시 붙은 것은 Lettuce 의 재연결 대기 때문이다: 1ms 부터 두 배씩 최대 30초라(연결 시도마다 2초 타임아웃이 더해진다)
+Redis 가 수십 초 멈추면 다음 시도까지 몇 초를 기다린다. 두 서비스 모두 상한을 1초로 두었다(`RedisReconnectConfig`).
 
 멈춘 동안 쿠키 없이 로그인을 시작하면 Gateway 는 503 과 함께 저장하지 못한 새 세션의 쿠키를 준다. 원래 세션이 없던 요청이라 잃는 것은 없고,
 Redis 가 돌아오면 그 쿠키는 없는 세션이라 새로 로그인을 시작한다. 로그인한 쿠키를 가진 요청(API·로그인 시작)은 쿠키를 건드리지 않는다.
