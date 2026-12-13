@@ -6,10 +6,10 @@ import { routerBasename } from "@/lib/base";
 import { RegisterPage } from "./register-page";
 import { SignInPage } from "./signin-page";
 
-function renderAt(path: string) {
+function renderAt(path: string, goTo: (url: string) => void = vi.fn()) {
   const router = createMemoryRouter(
     [
-      { path: "/signin", element: <SignInPage /> },
+      { path: "/signin", element: <SignInPage goTo={goTo} /> },
       { path: "/register", element: <RegisterPage /> },
     ],
     { initialEntries: [path] },
@@ -28,14 +28,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function csrfOk() {
-  fetchMock.mockResolvedValue(
-    new Response(
-      JSON.stringify({ parameterName: "_csrf", headerName: "X-CSRF-TOKEN", token: "t-1" }),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      },
+/** csrf 는 토큰, sessions(로그인 확인)는 signedIn 이면 200 아니면 401 */
+function csrfOk({ signedIn = false } = {}) {
+  fetchMock.mockImplementation((url: string) =>
+    Promise.resolve(
+      url === "sessions"
+        ? new Response(signedIn ? "[]" : "", { status: signedIn ? 200 : 401 })
+        : new Response(
+            JSON.stringify({ parameterName: "_csrf", headerName: "X-CSRF-TOKEN", token: "t-1" }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
     ),
   );
 }
@@ -61,6 +66,26 @@ describe("로그인 화면", () => {
       "csrf",
       expect.objectContaining({ credentials: "same-origin" }),
     );
+  });
+
+  it("이미 로그인한 브라우저는 로그인 창 대신 GET login 으로 보낸다 (역할로 고른 앱)", async () => {
+    csrfOk({ signedIn: true });
+    const goTo = vi.fn();
+    renderAt("/signin", goTo);
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith("login"));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "sessions",
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
+  });
+
+  it("로그인하지 않았거나 확인하지 못하면 폼 그대로", async () => {
+    csrfOk();
+    const goTo = vi.fn();
+    renderAt("/signin", goTo);
+    await waitFor(() => expect(screen.getByRole("button", { name: "로그인" })).toBeEnabled());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("sessions", expect.anything()));
+    expect(goTo).not.toHaveBeenCalled();
   });
 
   it("실패·잠김 문구", async () => {

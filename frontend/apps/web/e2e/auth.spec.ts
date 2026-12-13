@@ -26,6 +26,29 @@ test("로그인하지 않으면 SAS 로그인 화면으로, 로그인하면 가�
   expect(cookies).not.toContain("AUTH_SESSION");
 });
 
+test("인증 화면에 바로 오면 로그인 안 했으면 로그인 화면, 했으면 로그인 창 없이 사용자 화면으로", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/signin/);
+  // 인증 화면의 첫 주소 (호스트 방식 http://auth…/, 경로 방식 …/auth/)
+  const authHome = page.url().replace(/signin.*$/, "");
+
+  await page.goto(authHome);
+  await expect(page).toHaveURL(/\/signin$/);
+  await page.getByLabel("아이디").fill("user1");
+  await page.getByLabel("비밀번호").fill(DEV_PASSWORD);
+  await page.getByRole("button", { name: "로그인" }).click();
+  await expect(page.getByText("사용자 #")).toBeVisible();
+
+  // 이미 로그인했으면 인증 화면의 첫 주소·로그인 화면 모두 로그인 창 대신 사용자 화면으로 (auth-service GET login)
+  for (const url of [authHome, `${authHome}signin`]) {
+    await page.goto(url);
+    await expect(page.getByText("사용자 #")).toBeVisible();
+    await expect(page).not.toHaveURL(/\/signin/);
+  }
+});
+
 test("로그아웃하면 SSO 세션까지 끝나 다시 로그인 화면이 나온다", async ({ page }) => {
   await login(page);
   await page.getByRole("button", { name: "로그아웃" }).click();

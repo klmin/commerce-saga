@@ -364,6 +364,29 @@ class OAuthFlowIntegrationTest {
     }
 
     @Test
+    void 인증_화면에_바로_온_브라우저는_로그인_안_했으면_로그인_화면_했으면_역할_화면으로() throws Exception {
+        Browser browser = new Browser();
+        assertThat(location(browser.perform(get("/login").accept(MediaType.TEXT_HTML)))).isEqualTo("/signin");
+        // GET /login 을 저장하지 않아 로그인 뒤에는 역할 화면으로 바로 (GET /login 으로 되돌아오지 않는다)
+        assertThat(location(browser.submitLogin(loginId, "password1"))).isEqualTo("http://localhost:5173/");
+        // 이미 로그인한 브라우저는 로그인 창 대신 역할 화면으로
+        assertThat(location(browser.perform(get("/login").accept(MediaType.TEXT_HTML)))).isEqualTo("http://localhost:5173/");
+
+        jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN')").param(userId).update();
+        Browser admin = new Browser();
+        admin.submitLogin(loginId, "password1");
+        assertThat(location(admin.perform(get("/login").accept(MediaType.TEXT_HTML)))).isEqualTo("http://localhost:5174/");
+    }
+
+    @Test
+    void 인증_화면에_바로_온_브라우저는_진행_중인_인가_요청을_덮지_않는다() throws Exception {
+        Browser browser = new Browser();
+        assertThat(location(browser.perform(authorize(new Pkce())))).isEqualTo("/signin");
+        browser.perform(get("/login").accept(MediaType.TEXT_HTML));
+        assertThat(location(browser.submitLogin(loginId, "password1"))).startsWith("http://localhost/oauth2/authorize");
+    }
+
+    @Test
     void 로그인하지_않은_기기_API_는_401_이고_기기_화면_주소는_로그인을_거쳐_돌아온다() throws Exception {
         mvc.perform(get("/sessions").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
 
