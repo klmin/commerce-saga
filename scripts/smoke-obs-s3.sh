@@ -3,6 +3,7 @@
 #
 #   scripts/smoke-obs-s3.sh
 #
+# - 버킷이 없으면 만들고(obs-bucket-init), 있으면 그대로 쓴다. 버킷 이름은 OBS_BUCKET 으로 바꾼다
 # - 정상 종료하면 로그·trace 가 버킷의 loki/·tempo/ 아래로 올라간다
 # - 로컬 볼륨(WAL)까지 지우고 다시 띄워도 S3 에서 같은 로그·trace 를 찾는다
 # - 같은 버킷의 다른 키(화면 파일)는 건드리지 않는다
@@ -14,8 +15,10 @@ work=$(mktemp -d)
 project=obs-s3-smoke-$$
 bucket=obs-smoke
 
-export AWS_ACCESS_KEY_ID=rustfs-local AWS_SECRET_ACCESS_KEY=rustfs-local-secret AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
-export OBS_BUCKET=$bucket OBS_S3_ENDPOINT=rustfs:9000 OBS_S3_INSECURE=true
+# 주소·키는 덧붙임 파일의 기본값(로컬 compose 의 RustFS) 그대로, 버킷 이름만 바꾼다
+export OBS_BUCKET=$bucket
+# 확인용 aws cli (호스트에서 RustFS 를 본다)
+export AWS_ACCESS_KEY_ID=rustfs-local AWS_SECRET_ACCESS_KEY=rustfs-local-secret AWS_DEFAULT_REGION=us-east-1
 
 # 포트는 비어 있는 것을 받는다 (로컬 compose 가 떠 있어도 된다)
 cat > "$work/ports.yml" <<'EOF'
@@ -45,22 +48,22 @@ wait_ready() { # 서비스, 포트
   echo "  FAIL $1 이 준비되지 않음"; compose logs "$1" | tail -20; exit 1
 }
 start() {
-  compose up -d --wait rustfs > /dev/null
-  compose up -d --no-deps loki tempo > /dev/null
+  compose up -d loki tempo > /dev/null
   wait_ready loki 3100
   wait_ready tempo 3200
 }
 keys() { aws s3api list-objects-v2 --bucket "$bucket" --query 'Contents[].Key' --output text | tr '\t' '\n'; }
 
-echo "RustFS 버킷 + 화면 파일 (같은 버킷을 쓰는 화면)"
-compose up -d --wait rustfs > /dev/null
+echo "Loki·Tempo 를 S3 저장으로 띄우면 버킷을 만든다"
+start
 AWS_ENDPOINT_URL="http://$(addr rustfs 9000)"
 export AWS_ENDPOINT_URL
-aws s3 mb "s3://$bucket" > /dev/null
+check "버킷 $bucket" "true" "$(aws s3api head-bucket --bucket "$bucket" > /dev/null 2>&1 && echo true || echo false)"
+check "obs-bucket-init 이 만듦" "true" "$(compose logs obs-bucket-init | grep -q "버킷 $bucket 만듦" && echo true || echo false)"
+# 같은 버킷을 쓰는 화면 파일
 echo "<html>" | aws s3 cp - "s3://$bucket/web/index.html" > /dev/null
 
-echo "Loki·Tempo 를 S3 저장으로 띄우고 로그·trace 하나씩"
-start
+echo "로그·trace 하나씩"
 marker="obs-s3-$(date +%s)-$$"
 now=$(date +%s%N)
 curl -sf -H 'Content-Type: application/json' "http://$(addr loki 3100)/loki/api/v1/push" \
@@ -82,9 +85,10 @@ check "tempo/ 아래 block" "true" "$(keys | grep -q '^tempo/single-tenant/.*/me
 check "그 밖의 키는 화면 파일뿐" "web/index.html" "$(keys | grep -v -e '^loki/' -e '^tempo/' | paste -sd, -)"
 
 echo "볼륨(WAL)까지 지우고 다시 띄워도 S3 에서 찾는다"
-compose rm -f loki tempo > /dev/null
+compose rm -f loki tempo obs-bucket-init > /dev/null
 docker volume rm "${project}_loki-data" "${project}_tempo-data" > /dev/null
 start
+check "있는 버킷은 그대로 씀" "true" "$(compose logs obs-bucket-init | grep -q "버킷 $bucket 있음" && echo true || echo false)"
 since=$(( $(date +%s) - 3600 ))
 found_log=false
 for _ in $(seq 30); do

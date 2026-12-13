@@ -2,7 +2,7 @@
 
 - 상태: 제안 (2026-12-13)
 - 날짜: 2026-12-13
-- 잇는 것: [ADR 0013](0013-observability.md) "남는 한계"(Tempo·Loki 로컬 디스크), [k8s 운영 정리](../k8s-operations.md) 9절, [ADR 0039](0039-ec2-screens-cloudfront-s3.md) 화면 버킷
+- 잇는 것: [ADR 0013](0013-observability.md) "남는 한계"(Tempo·Loki 로컬 디스크), [k8s 운영 정리](../k8s-operations.md) 9절
 
 ## 배경
 
@@ -16,29 +16,28 @@ Loki(로그)·Tempo(trace)는 모든 환경이 로컬 확인용 설정 하나를
 
 ### 1. 기준: 버킷이 있는 환경만 S3
 
-환경 이름(`ec2`, `eks`)으로 나누지 않고 **관측 데이터를 둘 버킷이 있는지**로 정한다. 새 환경이 생겨도 분기가 늘지 않고,
-"운영할 만한 환경인가"는 버킷을 만드는 인프라 코드 한 곳에서 정해진다(후속 25 의 `SCREENS_BUCKET` 과 같은 방식).
+환경 이름(`ec2`, `eks`)으로 나누지 않고 **관측 데이터를 둘 버킷이 있는지**로 정한다. 새 환경이 생겨도 분기가 늘지 않는다
+(후속 25 의 `SCREENS_BUCKET` 과 같은 방식). S3 로 띄우는 것은 `infra/docker-compose.obs-s3.yml` 을 얹을 때뿐이다.
 
 | 환경 | 버킷 | 저장 |
 |---|---|---|
-| 로컬 compose·로컬 k8s | 없음 | 로컬 디스크 (지금 그대로) |
-| CI | RustFS 버킷 | S3 설정을 RustFS 로 확인 (`scripts/smoke-obs-s3.sh`) |
-| EC2 | 화면 버킷 (아래 2) | **S3** |
+| 로컬 compose·로컬 k8s | 기본은 쓰지 않음 | 로컬 디스크 (지금 그대로). 덧붙임 파일을 얹으면 RustFS 의 `observability` |
+| CI | `obs-smoke` (RustFS) | S3 설정을 RustFS 로 확인 (`scripts/smoke-obs-s3.sh`) |
+| EC2 | 사이트 설정의 `OBS_BUCKET` (예: `tfd-dev`) | **S3** (26-2) |
 | EKS | 따로 결정 (26-3) | 지금 그대로 |
 
-### 2. 버킷: 화면 버킷을 같이 쓰고 키 접두사로 나눈다
+### 2. 버킷: 입력받은 버킷, 없으면 yml 기본값. 키는 접두사로 나눈다
 
-새 버킷은 만들지 않는다(사용자 결정 2026-12-13). ADR 0039 의 화면 버킷을 같이 쓰고 **Loki 는 `loki/`, Tempo 는 `tempo/` 아래에만** 쓴다.
-같이 쓰면 생기는 위험은 접두사 단위로 막는다(26-2).
+버킷 이름은 `OBS_BUCKET` 으로 받고, 주지 않으면 덧붙임 파일의 기본값(`observability`, 로컬 compose 의 RustFS)을 쓴다.
+주소·키도 같다(product-service 의 `PRODUCT_IMAGES_*` 와 같은 방식). 관측 전용 버킷을 새로 만들지 않고 이미 있는 버킷을 같이 쓸 수 있게,
+**Loki 는 `loki/`, Tempo 는 `tempo/` 아래에만** 쓴다.
 
-| 위험 | 막는 법 |
-|---|---|
-| CloudFront(OAC)가 버킷 전체(`/*`)를 읽는다. 원본 경로 설정 하나가 잘못되면 로그가 CDN 으로 나갈 수 있다 | 버킷 정책의 CloudFront 읽기를 화면 접두사(`web/*`·`admin/*`·`auth/*`)로 좁힌다 |
-| 화면 쪽은 배포 역할에 쓰기만(지우기 없음), 관측 쪽은 지우기까지 필요하다 | 인스턴스 역할에 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, 목록은 같은 접두사 조건으로 |
-| 화면은 옛 자산을 남기고 관측 데이터는 지운다 | 수명 주기 규칙은 `loki/`·`tempo/` 접두사 필터로만 |
-| 화면 버킷은 CloudFront 를 쓸 때만 있다(`local.cdn`) | 기준(1)대로 버킷이 없으면 로컬 디스크다. 버킷은 `force_destroy` 가 없어 CDN 을 꺼도 비어 있지 않으면 Terraform 이 지우지 못한다 |
-
-화면 업로드(`upload-screens.sh`)는 화면 접두사 아래만 쓰고 지우지 않으므로 `loki/`·`tempo/` 를 건드리지 않는다.
+- **없으면 만든다**: Loki·Tempo 는 버킷을 만들지 않으므로 `obs-bucket-init` 이 먼저 확인한다. 404 일 때만 만들고(product-service 의 `ensureBucket` 과 같다),
+  이미 있거나 확인할 권한이 없으면(403) 그대로 둔다. EC2 처럼 버킷이 이미 있는 곳에서는 아무것도 만들지 않는다
+- **같이 쓰는 버킷은 접두사 단위로 막는다**(26-2)
+  - 인스턴스 역할에는 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, 목록은 같은 접두사 조건으로 준다
+  - S3 수명 주기 설정은 버킷에 하나뿐이라 Terraform 이 쓰면 그 버킷에 있던 규칙을 통째로 덮는다. Terraform 이 만들지 않은 버킷에는 걸지 않는다(보존은 3 의 compactor 로 충분하다)
+  - 화면 버킷(ADR 0039)을 같이 쓰면 CloudFront(OAC)가 버킷 전체(`/*`)를 읽으므로, 버킷 정책의 읽기를 화면 접두사(`web/*`·`admin/*`·`auth/*`)로 좁힌다
 
 ### 3. 키·롤링·보존은 Loki·Tempo 가 맡는다
 
@@ -59,12 +58,14 @@ S3 에 올리기 전(최근 수십 분~2시간)의 데이터는 로컬 WAL 에 �
 - 저장소 종류에 따라 설정 블록이 달라 한 파일에서 환경변수로 바꾸면 지저분해진다. 로컬 디스크용(지금 파일)과 S3 용(`loki.s3.yaml`·`tempo.s3.yaml`)을 둔다
 - S3 용은 `-config.expand-env=true` 로 `OBS_BUCKET`·`OBS_S3_ENDPOINT`·`OBS_S3_INSECURE`·`AWS_REGION` 을 받는다. AWS 와 RustFS 가 같은 파일을 쓴다
   (주소 방식은 기본값 auto: AWS 주소면 virtual-host, 그 밖이면 path)
-- 자격 증명: 환경변수가 있으면 그것(CI 의 RustFS 키), 없으면 EC2 인스턴스 역할(IMDS, hop limit 2 라 컨테이너에서도 받는다). 키를 설정에 넣지 않는다
+- 자격 증명: 환경변수가 있으면 그것, 없으면 EC2 인스턴스 역할(IMDS, hop limit 2 라 컨테이너에서도 받는다).
+  덧붙임 파일의 키 기본값은 로컬 RustFS 개발용 값이라, EC2 는 26-2 에서 그 키를 빼(compose `!reset`) 인스턴스 역할로 가게 한다. 실제 키는 어디에도 넣지 않는다
 - compose 는 `infra/docker-compose.obs-s3.yml` 을 얹으면 S3 용으로 바뀐다. Loki 는 Thanos objstore 클라이언트(`use_thanos_objstore`)라야 접두사(`storage_prefix`)를 붙일 수 있다
 
 ## 고려한 다른 안
 
-- **관측 전용 버킷**: 권한·정책·수명 주기가 섞이지 않아 더 깔끔하다. 새 버킷을 만들 수 없어 접어 두었고, 나중에 옮기려면 `OBS_BUCKET` 만 바꾸면 된다(옛 데이터는 보존 기간이 지나면 의미가 없다)
+- **관측 전용 버킷**: 권한·정책·수명 주기가 섞이지 않아 더 깔끔하다. 지금은 있는 버킷을 쓰고, 나중에 옮기려면 `OBS_BUCKET` 만 바꾸면 된다(옛 데이터는 보존 기간이 지나면 의미가 없다)
+- **버킷 이름을 yml 에 고정**: 환경마다 버킷이 다르다. 기본값만 두고 입력으로 바꾼다
 - **EBS 볼륨에만 저장**: 컨테이너를 다시 만들어도 남지만 인스턴스를 바꾸면 잃고, 디스크 크기를 따로 관리해야 한다
 - **환경 이름으로 분기**: 환경이 늘 때마다 조건이 늘고, 버킷이 없는 환경에서 S3 설정이 켜질 수 있다
 - **S3 수명 주기로만 보존**: 위 3 의 이유로 조회가 깨진다
@@ -73,11 +74,11 @@ S3 에 올리기 전(최근 수십 분~2시간)의 데이터는 로컬 WAL 에 �
 
 - 메트릭(Prometheus)은 여전히 컨테이너 안(2일 보존, 볼륨 없음)이다. 오래 두려면 Thanos·Mimir 같은 다른 주제라 따로 둔다
 - Loki·Tempo 는 단일 바이너리 하나라 EC2 한 대(ADR 0037 의 SPOF)와 같이 멈춘다. 그동안 들어온 로그·trace 는 Alloy 가 잠시 버퍼링하는 만큼만 남는다
-- 관측 데이터가 화면 버킷(CloudFront 를 쓸 때만 있음)에 묶인다
+- 다른 용도와 같은 버킷을 쓰면 버킷 단위 설정(수명 주기·버전 관리·암호화)을 그 용도와 나눠 가진다
 
 ## 구현 메모
 
-- 26-1 설정과 확인: `infra/loki/loki.s3.yaml`·`infra/tempo/tempo.s3.yaml`·`infra/docker-compose.obs-s3.yml`.
-  CI `infra` 의 `obs-s3` 잡이 `scripts/smoke-obs-s3.sh` 로 로컬 compose 의 RustFS 에 띄워 로그·trace 하나씩 넣고,
+- 26-1 설정과 확인: `infra/loki/loki.s3.yaml`·`infra/tempo/tempo.s3.yaml`·`infra/docker-compose.obs-s3.yml`(기본값·`obs-bucket-init`·WAL 볼륨).
+  CI `infra` 의 `obs-s3` 잡이 `scripts/smoke-obs-s3.sh` 로 로컬 compose 의 RustFS 에 띄워 버킷이 없으면 만들고 다시 띄우면 그대로 쓰는지, 로그·trace 하나씩 넣고,
   정상 종료(exit 0) 뒤 `loki/`·`tempo/` 아래 chunk·인덱스·block 이 생기는지, 같은 버킷의 화면 파일 말고 다른 키가 없는지,
   WAL 볼륨까지 지우고 다시 띄워도 S3 에서 같은 로그·trace 를 찾는지 본다
