@@ -33,9 +33,18 @@ sed -n 's/^      \([a-z0-9-]*\): *\([0-9a-f]*\)$/\1 \2/p' "$TAGS_FILE" \
 log "배포: $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
 cat "$STATE/release.env"
 
-DC=(docker compose
-  -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml
-  --env-file "$STATE/site.env" --env-file "$STATE/release.env")
+# 사이트 설정의 값 하나 (없으면 빈 값)
+site() { sed -n "s/^$1=//p" "$STATE/site.env" | tail -1; }
+
+COMPOSE_FILES=(-f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml)
+# 관측 버킷이 있으면 Loki·Tempo 를 S3 에 (ADR 0040). 없으면 서버 디스크
+if [ -n "$(site OBS_BUCKET)" ]; then
+  COMPOSE_FILES+=(-f infra/docker-compose.obs-s3.yml -f deploy/ec2/docker-compose.ec2-obs-s3.yml)
+  log "Loki·Tempo 저장: S3 $(site OBS_BUCKET) (loki/·tempo/)"
+else
+  log "Loki·Tempo 저장: 서버 디스크 (사이트 설정에 OBS_BUCKET 없음)"
+fi
+DC=(docker compose "${COMPOSE_FILES[@]}" --env-file "$STATE/site.env" --env-file "$STATE/release.env")
 
 # 백엔드 → Gateway → 화면 순 (Gateway·화면이 새 API 를 부르기 전에 서비스가 먼저 바뀌게)
 APP_SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway web admin auth"
@@ -124,7 +133,7 @@ log "compose up"
 # Caddyfile 은 디렉터리 마운트라 내용만 바뀌면 compose 가 Caddy 를 다시 만들지 않는다. 늘 reload 한다
 # (바뀐 게 없으면 그대로, 연결을 끊지 않는다)
 # 방식(CADDY_MODE)이 바뀌면 Caddy 명령이 달라져 위 compose up 이 Caddy 를 다시 만든다(몇 초 끊김, ADR 0037)
-CADDY_MODE=$(sed -n 's/^CADDY_MODE=//p' "$STATE/site.env" | tail -1)
+CADDY_MODE=$(site CADDY_MODE)
 log "Caddy reload (${CADDY_MODE:?site.env 에 CADDY_MODE 가 없다})"
 "${DC[@]}" exec -T caddy caddy reload --config "/etc/caddy/Caddyfile.$CADDY_MODE" --adapter caddyfile
 

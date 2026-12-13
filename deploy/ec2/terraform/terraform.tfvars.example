@@ -20,6 +20,9 @@
 # DNS 를 CloudFront 로 옮긴 뒤: ALB 는 우리 CloudFront 를 거친 요청만 (직접 오면 403)
 # alb_cloudfront_only = true
 
+# Loki·Tempo 를 이미 있는 S3 버킷에 (ADR 0040). 그 버킷의 loki/·tempo/ 아래만 쓰고, 비우면 서버 디스크(컨테이너를 다시 만들면 사라짐)
+# observability_bucket = "tfd-dev"
+
 # Cloudflare 프록시(주황 구름)를 켜면 ALB 에는 Cloudflare 만 들어오게 (https://www.cloudflare.com/ips/)
 # alb_ingress_cidrs = ["173.245.48.0/20", "103.21.244.0/22", "..."]
 
