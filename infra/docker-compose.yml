@@ -311,7 +311,7 @@ services:
 
   # 컨슈머 그룹 lag·토픽 오프셋 (서비스가 죽어 있어도 브로커 기준으로 보인다)
   kafka-exporter:
-    image: danielqsj/kafka-exporter:v1.11.0
+    image: danielqsj/kafka-exporter:v1.12.0
     command: ["--kafka.server=kafka:29092"]
     depends_on:
       kafka:
