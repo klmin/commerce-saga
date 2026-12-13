@@ -60,4 +60,4 @@ CI(PR #28, `e2e` run 45154167233)에서 relay 두 모드 모두 통과했다.
 
 - `SagaStatsPersistenceAdapterTest`(order), `PaymentStatsPersistenceAdapterTest`(payment): 집계 쿼리 (Testcontainers)
 - `OutboxWriterIntegrationTest`: outbox 미발행 행, 아무도 읽지 않는 slot이 WAL을 붙잡는 것 (`OutboxMetrics`)
-- 규칙 문법: `promtool check rules infra/prometheus/rules/commerce.yml`
+- 규칙 문법: `scripts/check-alert-rules.sh` (문턱값 프로필 demo·prod 마다 채워 promtool, ADR 0013 "경보 문턱값"). 이 시나리오는 기본 프로필 demo 의 값으로 돈다

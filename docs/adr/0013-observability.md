@@ -63,7 +63,7 @@ trace는 "이 주문이 어떻게 지나갔나"를 답하지만, "지금 어딘�
 - 메트릭 이름 앞에 `commerce_`를 붙여 JVM·HTTP·Kafka 클라이언트 기본 메트릭과 구분한다. 주문 id 같은 high cardinality 값은 태그로 넣지 않는다(trace에만)
 - 집계 쿼리를 애플리케이션이 Micrometer를 모르게 두었다: `adapter.in.metrics`(MeterBinder) → `port.in`(`GetSagaStatsUseCase`) → `port.out` → 영속성 어댑터. 헥사고날 규칙(ArchUnit) 그대로
 
-**경보 규칙** (`infra/prometheus/rules/commerce.yml`). 문턱값은 로컬·CI 시나리오(단계 타임아웃 10초)에서 바로 보이도록 짧게 잡았다. 운영 값은 오른쪽 열처럼 늘린다.
+**경보 규칙** (`infra/prometheus/rules/commerce.yml`). 문턱값은 로컬·CI 시나리오(단계 타임아웃 10초)에서 바로 보이도록 짧게 잡았다. 운영 값은 오른쪽 열처럼 늘린다. 둘은 프로필 `demo`·`prod` 로 고른다(아래 "경보 문턱값").
 
 | 경보 | 조건 (이 저장소) | 운영이라면 | 무엇을 의심하나 |
 |---|---|---|---|
@@ -133,6 +133,18 @@ replicas 만 늘리면 해결되지 않는다.
 
 운영(EKS)에서 수집 공백이 문제가 되면 위 순서로 HA 를 붙인다(clustering 으로 scrape 분산 → 2단 trace 수집). 노드마다 하나씩 도는 DaemonSet(파일 로그·kubelet 수집)과 중앙 Deployment(OTLP 수신·tail sampling)로 나누는 구성이 흔하다
 
+### 경보 문턱값: 프로필 demo·prod (2026-12-13 추가)
+
+문턱값이 규칙 파일에 숫자로 박혀 있어 EC2·EKS 도 시연용 짧은 값(결제 `UNKNOWN` 30초 등)으로 울렸다. Prometheus 는 규칙 파일에서 환경 변수를 읽지 않는다.
+
+- 규칙 파일은 하나다. 바뀌는 자리만 `${ALERT_<이름>}` 으로 두고, Prometheus entrypoint(`infra/prometheus/entrypoint.sh`)가 기동 때 채워 `/tmp/prometheus-rules` 에 둔다(Alertmanager entrypoint 와 같은 방식)
+- 값은 프로필 파일 `infra/prometheus/alert-profiles/<프로필>.env` 에서 온다. `demo` 는 지금까지의 값(로컬·CI 기본, 시나리오 12 가 기대하는 값), `prod` 는 위 표의 "운영이라면" 열이다. 같은 이름의 환경 변수가 있으면 그 값이 먼저다(값 하나만 바꿀 때)
+- 값은 숫자·시간 단위만 받는다. 빈 자리가 남거나, 숫자가 아니거나, 없는 프로필이면 기동하지 않는다. 조용히 경보가 꺼지는 것보다 뜨지 않는 편이 낫다
+- 고르는 곳: compose `ALERT_PROFILE`(기본 demo), EC2 Terraform `alert_profile`(기본 prod, 사이트 설정으로), 차트 `observability.alerts.profile`(기본 demo, EKS 는 `values-eks.yaml` 에서 prod)·`observability.alerts.overrides`
+- lag·slot 은 처리량·디스크에 달려 prod 값(1000건·1 GiB)은 시작 값이다. 환경에 맞춰 overrides 로 바꾼다
+- `scripts/check-alert-rules.sh`(CI `infra / alert-rules`)가 프로필마다 채워 promtool 로 검사하고, demo·prod 의 값과 거절 경로를 확인한다
+- 다른 방법: 환경마다 규칙 파일을 따로 두면 경보 내용이 둘로 갈라진다. 문턱값을 recording rule 시계열로 두는 방법은 `for` 기간을 바꾸지 못한다
+
 ### 경보 전달: Prometheus → Alertmanager → Discord (2026-11-25 추가)
 
 경보 규칙은 있었지만 받을 곳이 없어 Prometheus `/alerts`·Grafana 를 열어 봐야만 보였다. 로컬 클러스터에서 컨테이너가 몇 시간 `OOMKilled` 를 반복해도 아무도 모른 것과 같은 문제다. 경보를 사람에게 보낸다.
@@ -160,5 +172,5 @@ Prometheus (규칙 평가) ──firing/resolved──▶ Alertmanager (묶기·
   - DB 쿼리(JDBC) span은 없다. 서비스 안에서 느린 곳은 지금은 처리 span 길이로만 본다
   - Tempo는 로컬 디스크·24시간 보존이다. 운영이면 오브젝트 스토리지와 보존 기간을 정한다. Loki 도 로컬 디스크이고 컨테이너를 내리면 사라진다. 운영(버킷이 있는 환경)은 S3 로: [ADR 0040](0040-observability-s3-storage.md)
   - 로그 appender 는 기동이 끝난 뒤 붙으므로 기동 중 로그는 Loki 에 없다(콘솔에는 있다). trace 문맥 밖의 로그(주기 작업, 기동)는 trace_id 없이 들어간다
-  - 경보 문턱값은 시연용으로 짧다(위 표). Prometheus 규칙 파일은 환경 변수를 받지 않으므로 운영에서는 규칙 파일을 따로 둔다
+  - ~~경보 문턱값은 시연용으로 짧다(위 표). Prometheus 규칙 파일은 환경 변수를 받지 않으므로 운영에서는 규칙 파일을 따로 둔다~~ → 2026-12-13 프로필 `demo`·`prod` 로 나눴다(위 "경보 문턱값"). lag·slot 의 prod 값은 시작 값이라 환경에 맞춰 바꾼다
   - 메트릭 게이지는 스크레이프마다 DB 집계 쿼리를 한 번 돈다(2초 캐시). 인스턴스가 여럿이면 같은 값이 인스턴스마다 나오므로 경보는 `max`로 묶는다

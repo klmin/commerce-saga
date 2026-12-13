@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# 경보 규칙을 문턱값 프로필마다 채워 promtool 로 검사한다 (ADR 0013 "경보 문턱값")
+#   - 프로필(infra/prometheus/alert-profiles/*.env)마다 빈 자리 없이 채워지고 규칙 문법이 맞는지
+#   - demo 프로필이 바꾸기 전 값(로컬·CI 시나리오가 기대하는 문턱값)인지, prod 가 운영 값인지
+#   - 값 하나만 환경 변수로 바꿀 수 있고, 숫자·시간이 아닌 값과 없는 프로필은 기동하지 않는지
+# 쓰는 법: scripts/check-alert-rules.sh   (Docker 필요. Prometheus 이미지는 infra/docker-compose.yml 의 것)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+image=$(docker compose -f infra/docker-compose.yml config --format json | jq -r .services.prometheus.image)
+# entrypoint 로 채운 규칙을 출력한다. 인자: docker run 의 -e 옵션들
+render() {
+  docker run --rm "$@" -v "$PWD/infra/prometheus:/etc/prometheus:ro" --entrypoint /bin/sh "$image" \
+    -c 'sh /etc/prometheus/entrypoint.sh --check >&2 && cat /tmp/prometheus-rules/*.yml'
+}
+# 경보 하나의 expr·for 줄 (alert 줄부터 다음 alert 줄 전까지)
+rule() { awk -v a="- alert: $2" '$0 ~ a {on=1; next} /- alert:/ {on=0} on && /(expr|for):/' <<< "$1"; }
+expect() { # 규칙들 경보 기대하는-글자
+  # 값 뒤가 줄 끝이나 공백이어야 한다 (60 이 600 에 걸리지 않게)
+  local pattern=${3//\*/\\*}
+  rule "$1" "$2" | grep -qE -- "${pattern//./\\.}( |$)" || { echo "FAIL $2: '$3' 가 없다" >&2; rule "$1" "$2" >&2; exit 1; }
+}
+
+for p in infra/prometheus/alert-profiles/*.env; do
+  name=$(basename "$p" .env)
+  echo "== 프로필 $name"
+  render -e "ALERT_PROFILE=$name" > /dev/null
+done
+
+demo=$(render)
+expect "$demo" ServiceDown "for: 30s"
+expect "$demo" SagaStuck "> 60"
+expect "$demo" SagaCompensationStuck "> 120"
+expect "$demo" PaymentResultUnknown "> 30"
+expect "$demo" PaymentRefundPending "> 60"
+expect "$demo" ConsumerLagHigh "> 20"
+expect "$demo" ConsumerLagHigh "for: 30s"
+expect "$demo" OutboxBacklog "> 30"
+expect "$demo" ReplicationSlotLag "> 100 * 1024 * 1024"
+echo "  ok  기본(demo)은 로컬·CI 시나리오의 문턱값"
+
+prod=$(render -e ALERT_PROFILE=prod)
+expect "$prod" ServiceDown "for: 2m"
+expect "$prod" SagaStuck "> 180"
+expect "$prod" PaymentResultUnknown "> 300"
+expect "$prod" PaymentRefundPending "> 600"
+echo "  ok  prod 는 운영 문턱값"
+
+lag=$(render -e ALERT_PROFILE=prod -e ALERT_CONSUMER_LAG=5000)
+expect "$lag" ConsumerLagHigh "> 5000"
+expect "$lag" SagaStuck "> 180"
+echo "  ok  값 하나만 환경 변수로 바꾼다"
+
+if render -e 'ALERT_SAGA_STUCK_SECONDS=1 or vector(1)' > /dev/null 2>&1; then echo "FAIL 숫자가 아닌 값을 받았다" >&2; exit 1; fi
+if render -e ALERT_PROFILE=staging > /dev/null 2>&1; then echo "FAIL 없는 프로필로 떴다" >&2; exit 1; fi
+echo "  ok  숫자·시간이 아닌 값, 없는 프로필은 거절"

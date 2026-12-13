@@ -86,6 +86,8 @@ kubectl -n commerce rollout restart deploy/alertmanager      # URL 은 기동 �
 kubectl -n commerce logs deploy/alertmanager | head -1       # "Discord 웹훅으로 보낸다"
 ```
 
+경보 문턱값은 `values-eks.yaml` 에서 운영 값(`observability.alerts.profile: prod`)이다. 차트 기본은 시연용 짧은 값(`demo`)이다. 값 하나만 바꾸려면 `observability.alerts.overrides` 에 프로필 파일(`files/observability/alert-profiles/*.env`)과 같은 이름으로 준다(예: `ALERT_CONSUMER_LAG: "5000"`). 확인은 `kubectl -n commerce logs deploy/prometheus | head -1` 의 "경보 문턱값 프로필 prod" (ADR 0013 "경보 문턱값").
+
 Secret 이름·키는 `observability.alertmanager.discordWebhookSecret` 으로 바꾼다. ArgoCD 는 이 Secret 을 관리하지 않으므로(차트에 없음) 직접 만든 것이 sync 로 지워지지 않는다. 테스트 경보는 `scripts/k8s-port-forward.sh` 뒤 `curl -X POST localhost:9095/api/v2/alerts -H 'Content-Type: application/json' -d '[{"labels":{"alertname":"Test","severity":"critical"},"annotations":{"summary":"테스트"}}]'`. compose 는 `DISCORD_WEBHOOK_URL` 을 셸에서 export 하거나 `infra/.env` 에 두고 `docker compose -f infra/docker-compose.yml up -d alertmanager`
 
 서비스의 trace·로그에는 `service.name`(= `spring.application.name`) 말고도 OTel 표준 resource 속성이 붙는다: `service.namespace`, `service.version`(이미지 태그), `deployment.environment.name`(`observability.environment`, 기본 `local`, EKS 는 `eks`), `service.instance.id`·`k8s.pod.name`·`k8s.node.name`·`k8s.namespace.name`. 파드 값은 Downward API 로 넣은 `OTEL_RESOURCE_ATTRIBUTES` 를 Spring Boot 가 읽는다(`templates/services.yaml`). replica 가 여럿이어도 어느 파드·노드의 trace·로그인지 보인다

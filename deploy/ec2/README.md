@@ -255,5 +255,6 @@ $(terraform output -raw ssm_grafana)
 - **데이터는 루트 EBS**: Postgres·Kafka 등이 Docker 볼륨에 있다. 인스턴스가 교체되면 데이터가 사라지므로 Terraform 이 AMI·user-data 변경으로 인스턴스를 교체하지 않게 했다. 백업은 EBS 스냅샷(Data Lifecycle Manager)을 붙일 자리, 운영이면 RDS 등 관리형으로
 - **NAT 는 선택**(`private_app`): EC2 가 밖으로 나가야 하는 곳(GHCR·GitHub·SSM·Debezium 플러그인)이 있어 private 이면 NAT 가 필요하다. 연습·비용 절약이면 public 서브넷 + 보안 그룹(ALB 에서 오는 80 만)
 - **도메인이 있으면 호스트 방식, 없으면 경로 방식**([ADR 0037](../../docs/adr/0037-ec2-host-mode.md)): 사이트 설정의 `CADDY_MODE` 로 고른다. 호스트 방식은 Caddy 가 Host 로 관리자·인증을 나누고 나머지는 사용자 화면, 경로 방식은 주소 하나로 끝난다. 어느 쪽이든 Caddy 는 `:80` 으로 받고(ALB 헬스체크 `/healthz` 는 Host 가 IP 라 사용자 화면 사이트로 오고, Caddy 가 직접 답한다), VPC 대역(ALB)이 붙인 `X-Forwarded-Proto` 를 믿어 https 가 SAS·Gateway 까지 간다. 브라우저가 넣은 `X-Forwarded-Host` 는 버린다
+- **경보 문턱값은 운영 값**: Terraform `alert_profile`(기본 `prod`)이 사이트 설정 `ALERT_PROFILE` 로 간다. 시연용 짧은 값은 `demo` (ADR 0013 "경보 문턱값")
 - **관측성은 같은 인스턴스**: Grafana 는 익명 관리자라 127.0.0.1 에만 열고 SSM 포트 포워딩으로 본다. Prometheus·Loki·Tempo 는 compose 네트워크 안에만. Discord 경보는 아직 잇지 않았다(웹훅 URL 은 비밀값이라 Parameter Store `SecureString` 에 두고 deploy.sh 가 읽어 `DISCORD_WEBHOOK_URL` 로 넘길 자리)
 - **Terraform 상태는 로컬 파일**: 혼자 쓰는 연습용. 여럿이면 S3 backend(+ 잠금)로

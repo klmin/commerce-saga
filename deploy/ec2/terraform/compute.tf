@@ -39,6 +39,8 @@ locals {
     "PUBLIC_WEB_URL=${local.public_url}",
     "PUBLIC_ADMIN_URL=${local.admin_url}",
     "PUBLIC_AUTH_URL=${local.auth_url}",
+    # 경보 문턱값 프로필 (ADR 0013 "경보 문턱값"). Prometheus entrypoint 가 infra/prometheus/alert-profiles/<프로필>.env 로 규칙을 채운다
+    "ALERT_PROFILE=${var.alert_profile}",
     # CloudFront 를 거치면 ALB 가 X-Forwarded-For 에 CloudFront 원본 주소를 붙인다. Gateway·auth-service 가 그 주소를 건너뛰어야
     # 실제 사용자 IP 로 rate limit·로그인 잠금을 센다(docker-compose.ec2.yml). CloudFront 는 사용자 주소를 붙인 뒤 넘기므로
     # 그 왼쪽(브라우저가 넣은 값)까지는 가지 않는다. 목록은 AWS 가 바꾼다: 가끔 apply 후 다시 배포한다
