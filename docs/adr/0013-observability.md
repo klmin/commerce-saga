@@ -131,7 +131,7 @@ replicas 만 늘리면 해결되지 않는다.
 - trace: tail sampling 은 한 trace 의 span 이 **같은 Alloy** 에 모여야 판단할 수 있다. 여러 개면 앞단에 trace id 로 나눠 주는 계층(`otelcol.exporter.loadbalancing`)이 필요하다
 - 로그: 상태가 없어 Service 뒤에 여러 개를 둬도 된다
 
-운영(EKS)에서 수집 공백이 문제가 되면 위 순서로 HA 를 붙인다(clustering 으로 scrape 분산 → 2단 trace 수집). 노드마다 하나씩 도는 DaemonSet(파일 로그·kubelet 수집)과 중앙 Deployment(OTLP 수신·tail sampling)로 나누는 구성이 흔하다
+운영(EKS)에서 수집 공백이 문제가 되면 위 순서로 HA 를 붙인다(clustering 으로 scrape 분산 → 2단 trace 수집). → EKS 는 Alloy 두 개로 했다([ADR 0041](0041-alloy-high-availability.md): clustering + 같은 Deployment 안에서 trace id 로 나눠 보내기, 경보 `CollectorPeerMissing`. compose·EC2 는 하나 그대로). 노드마다 하나씩 도는 DaemonSet(파일 로그·kubelet 수집)과 중앙 Deployment(OTLP 수신·tail sampling)로 나누는 구성이 흔하다
 
 ### 경보 문턱값: 프로필 demo·prod (2026-12-13 추가)
 

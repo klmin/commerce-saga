@@ -96,6 +96,7 @@ jobs:
 
       # 스모크 시나리오 9i 가 429 를 볼 수 있게 사용자별 rate limit 을 낮춘다 (e2e 워크플로와 같은 값)
       # Loki·Tempo 는 차트 안 RustFS 의 observability 버킷에 (ADR 0040, 버킷은 initContainer 가 만든다). 기본(emptyDir)은 argocd 잡이 본다
+      # 수집기 Alloy 는 EKS 처럼 두 개 (ADR 0041): 시나리오 11 의 trace 가 trace id 로 나눠 보내는 길을 지나고, 아래에서 수집 대상이 겹치지 않는지 본다
       - name: 배포 (이미지 빌드 → kind → Strimzi → 차트)
         run: |
           bash scripts/k8s-deploy.sh \
@@ -105,7 +106,8 @@ jobs:
             --set observability.storage.endpoint=rustfs:9000 \
             --set observability.storage.insecure=true \
             --set observability.storage.credentialsSecret=rustfs-credentials \
-            --set observability.storage.createBucket=true
+            --set observability.storage.createBucket=true \
+            --set observability.alloy.replicas=2
 
       - name: port-forward
         run: bash scripts/k8s-port-forward.sh
@@ -206,6 +208,24 @@ jobs:
           echo "경보 규칙 $rules 개"
           [ "$rules" -gt 0 ]
 
+      # Alloy 둘이 한 클러스터로 묶여 수집 대상을 겹치지 않게 나눠 긁는지 (ADR 0041). 각 Pod 의 수집 대상 수를 API 서버 프록시로 읽는다
+      - name: 수집기 두 개 (clustering)
+        run: |
+          set -euo pipefail
+          q() { curl -sf -G http://localhost:9091/api/v1/query --data-urlencode "query=$1" | jq -r '.data.result[0].value[1] // "none"'; }
+          for _ in $(seq 1 30); do peers=$(q 'min(cluster_node_peers{job="alloy", state="participant"})'); [ "$peers" = 2 ] && break; sleep 2; done
+          echo "클러스터 참여 $peers/2"
+          [ "$peers" = 2 ]
+          total=0
+          for pod in $(kubectl -n commerce get pods -l app.kubernetes.io/name=alloy -o jsonpath='{.items[*].metadata.name}'); do
+            n=$(kubectl get --raw "/api/v1/namespaces/commerce/pods/$pod:12345/proxy/api/v0/web/components/prometheus.scrape.services" | jq '.debugInfo | length')
+            echo "$pod 서비스 수집 대상 $n"
+            total=$((total + n))
+          done
+          echo "합 $total/9"
+          [ "$total" = 9 ]
+          [ "$(q 'ALERTS{alertname="CollectorPeerMissing"}')" = none ]
+
       - name: 상태·로그
         if: always()
         run: |
@@ -221,6 +241,7 @@ jobs:
             echo "===== $d"
             kubectl -n commerce logs deployment/$d --all-containers --tail=30 || true
           done
+          kubectl -n commerce logs -l app.kubernetes.io/name=alloy --prefix --tail=30 || true
 
   # 후속 3 K-3: 같은 구성을 ArgoCD(GitOps)로. root Application 하나만 apply 하면 ArgoCD 가 이 PR 의 커밋을 GitHub 에서 가져와
   # Strimzi·Envoy Gateway·commerce-saga 를 sync 한다. 외부 입구는 edge(Gateway API) 하나이고 화면만 연다

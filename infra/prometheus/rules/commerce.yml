@@ -98,6 +98,17 @@ groups:
           summary: "Alloy 에서 메트릭이 1분 넘게 들어오지 않음"
           description: "수집기가 멈췄거나 Prometheus 로 보내지 못한다. 그동안 다른 경보는 판단할 데이터가 없다. trace·로그도 같은 수집기를 지난다"
 
+      # Alloy 가 여럿일 때(EKS, ADR 0041) 하나가 빠짐. 남은 쪽이 받아 수집은 이어지지만, 하나 더 빠지면 MetricsPipelineDown 이다.
+      # 각 Alloy 가 보는 클러스터 참여 수 중 가장 작은 값. clustering 을 끈 compose·EC2 에는 이 지표가 없어 울리지 않는다.
+      # 기대 개수는 차트가 띄운 개수로 넘긴다. 롤링(수십 초)은 5분 안에 끝난다
+      - alert: CollectorPeerMissing
+        expr: min(cluster_node_peers{job="alloy", state="participant"}) < ${ALERT_COLLECTOR_PEERS}
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "수집기 Alloy 가 {{ $value }} 개만 떠 있음 (기대 ${ALERT_COLLECTOR_PEERS})"
+          description: "남은 Alloy 가 수집을 넘겨받았다. Pod 상태(Pending·CrashLoop·OOMKilled)를 본다. 그동안 하나 더 빠지면 trace·로그·메트릭이 모두 끊긴다"
+
       - alert: ObservabilityTargetDown
         expr: up{job=~"tempo|loki|alertmanager"} == 0
         for: 1m

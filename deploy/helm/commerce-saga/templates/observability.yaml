@@ -102,8 +102,12 @@ metadata:
   name: alloy
   labels: {{- include "commerce.labels" (dict "name" "alloy" "root" $root) | nindent 4 }}
 spec:
-  # 한 개. 여러 개면 같은 대상을 겹쳐 긁고 tail sampling 이 trace 를 나눠 받는다 (ADR 0013 "수집기 하나")
-  replicas: 1
+  # 여러 개면 clustering 으로 수집 대상을 나눠 긁고, trace 는 trace id 로 정한 Pod 에서 tail sampling 한다 (ADR 0041).
+  # 롤링은 새 Pod 가 뜬 뒤 옛 Pod 를 내린다(하나일 때도 수집이 비지 않게)
+  replicas: {{ $o.alloy.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   selector:
     matchLabels:
       app.kubernetes.io/name: alloy
@@ -114,12 +118,30 @@ spec:
         checksum/config: {{ printf "%s%s" (.Files.Get (printf "%s/config.alloy" $files)) (include "commerce.kubernetesAlloy" .) | sha256sum }}
     spec:
       serviceAccountName: alloy
+      # 노드 하나가 빠질 때 둘이 같이 빠지지 않게 나눠 둔다(맞출 수 없으면 그대로 띄운다)
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy
       containers:
         - name: alloy
           image: {{ $o.alloy.image }}
-          # 폴더를 주면 안의 *.alloy 를 한 설정으로 읽는다 (config.alloy 는 compose 와 같은 사본, kubernetes.alloy 는 k8s 만)
-          args: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy"]
+          # 폴더를 주면 안의 *.alloy 를 한 설정으로 읽는다 (config.alloy 는 compose 와 같은 사본, kubernetes.alloy 는 k8s 만).
+          # clustering 은 개수와 상관없이 켠다: 서로를 헤드리스 Service alloy-cluster 로 찾고, 하나면 혼자 다 긁는다
+          args:
+            - run
+            - --server.http.listen-addr=0.0.0.0:12345
+            - --storage.path=/var/lib/alloy/data
+            - --cluster.enabled=true
+            - --cluster.join-addresses=alloy-cluster:12345
+            - /etc/alloy
           env:
+            # trace 를 trace id 로 나눠 보낼 곳: Pod 주소 각각 (config.alloy 의 otelcol.exporter.loadbalancing)
+            - name: ALLOY_PEERS
+              value: alloy-cluster
             - name: TRACE_SAMPLING_PERCENT
               value: {{ $o.traceSamplingPercent | quote }}
             - name: METRICS_SERVICE_TARGETS
@@ -127,6 +149,7 @@ spec:
           ports:
             - { name: otlp-http, containerPort: 4318 }
             - { name: otlp-grpc, containerPort: 4317 }
+            - { name: sampler, containerPort: 4319 }
             - { name: http, containerPort: 12345 }
           readinessProbe:
             httpGet: { path: /-/ready, port: http }
@@ -153,6 +176,34 @@ spec:
     - { name: otlp-http, port: 4318, targetPort: otlp-http }
     - { name: otlp-grpc, port: 4317, targetPort: otlp-grpc }
     - { name: http, port: 12345, targetPort: http }
+---
+# Alloy Pod 주소를 하나씩 주는 헤드리스 Service: clustering 의 서로 찾기(12345)와 trace id 로 나눠 보내기(4319). 서비스는 위 alloy 로 보낸다
+apiVersion: v1
+kind: Service
+metadata:
+  name: alloy-cluster
+  labels: {{- include "commerce.labels" (dict "name" "alloy" "root" $root) | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: alloy
+  ports:
+    - { name: http, port: 12345, targetPort: http }
+    - { name: sampler, port: 4319, targetPort: sampler }
+{{- if gt (int $o.alloy.replicas) 1 }}
+---
+# 노드 비우기·축소 때 한 번에 하나만 내린다
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: alloy
+  labels: {{- include "commerce.labels" (dict "name" "alloy" "root" $root) | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -374,6 +425,10 @@ spec:
             - --web.enable-remote-write-receiver
           env:
             - { name: ALERT_PROFILE, value: {{ $alerts.profile | quote }} }
+            {{- if not (hasKey $alerts.overrides "ALERT_COLLECTOR_PEERS") }}
+            # CollectorPeerMissing 의 기대 개수 = 띄운 Alloy 수 (ADR 0041)
+            - { name: ALERT_COLLECTOR_PEERS, value: {{ $o.alloy.replicas | toString | quote }} }
+            {{- end }}
             {{- range $k, $v := $alerts.overrides }}
             - { name: {{ $k }}, value: {{ $v | toString | quote }} }
             {{- end }}

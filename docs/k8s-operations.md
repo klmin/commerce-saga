@@ -89,11 +89,11 @@
 
 ## 9. 관측성 (Alloy · Tempo · Loki · Prometheus · Grafana)
 
-현재: 모두 replicas 1, 저장은 emptyDir(파드가 바뀌면 사라짐). Loki·Tempo 는 `observability.storage.bucket` 을 주면 S3 + WAL PVC([ADR 0040](adr/0040-observability-s3-storage.md), deploy/README.md). 로컬에서 1 시간 관찰했을 때 상한 대비 Grafana 81~88%, Alloy 52→72%, tempo 는 상위 5 위 밖.
+현재: Alloy 만 EKS 2(차트 기본 1), 나머지는 모두 replicas 1, 저장은 emptyDir(파드가 바뀌면 사라짐). Loki·Tempo 는 `observability.storage.bucket` 을 주면 S3 + WAL PVC([ADR 0040](adr/0040-observability-s3-storage.md), deploy/README.md). 로컬에서 1 시간 관찰했을 때 상한 대비 Grafana 81~88%, Alloy 52→72%, tempo 는 상위 5 위 밖.
 
 | 구성 요소 | 현재 위험 | 운영 |
 |---|---|---|
-| **Alloy** | 하나가 모든 trace·로그·메트릭을 받는다(SPOF). 죽으면 그동안 수집이 끊긴다 | 역할을 나눈다. 수집(OTLP 받기)은 Deployment 2+ 뒤에 Service. 메트릭 긁기는 clustering 으로 대상 나눠 갖기. tail sampling 을 하면 앞단에 `otelcol.exporter.loadbalancing`(routing_key = traceID)을 두어 같은 trace 가 같은 파드로 가게 |
+| **Alloy** | 차트 기본 하나(SPOF). EKS 는 두 개([ADR 0041](adr/0041-alloy-high-availability.md)): clustering 으로 대상을 나눠 긁고, trace 는 `otelcol.exporter.loadbalancing`(trace id)으로 정한 Pod 의 내부 포트 4319 에서 tail sampling, PDB·노드 분산. Pod 가 바뀌는 순간 판단을 기다리던 trace(10초어치)는 잃을 수 있다 | 받는 양이 tail sampling 보다 훨씬 많아지면 받는 쪽(Deployment)과 tail sampling(StatefulSet)을 나눈다. `observability.alloy.replicas` 를 늘리면 경보의 기대 개수도 따라간다 |
 | **Tempo** | 검색이 메모리를 많이 쓴다(512Mi 에서 1 시간 검색 한 번에 OOM). 기본 emptyDir(S3 는 값으로 켬, 보존 7일) | 저장은 S3(차트에 있음). 규모가 크면 분산 모드(distributor·ingester·querier 분리). limit 과 `GOMEMLIMIT`(limit 의 ~90%)을 함께 |
 | **Loki** | 기본 emptyDir(S3 는 값으로 켬, 보존 14일) | 저장은 S3(차트에 있음). 규모가 크면 SimpleScalable(read/write/backend) |
 | **Prometheus** | 보존 2 일, emptyDir, 하나 | 장기 보존·이중화는 Mimir 또는 Thanos(S3). 또는 관리형(Amazon Managed Prometheus)으로 remote_write |
