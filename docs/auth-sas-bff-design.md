@@ -74,6 +74,10 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
 2. SAS 의 로그인 화면은 `/signin`(인증 화면), 로그인 처리는 `POST /login`(auth-service)으로 **경로를 나눈다**: `formLogin().loginPage("/signin").loginProcessingUrl("/login").failureUrl("/signin?error")`. 같은 `/login` 을 메서드로 나누는 라우팅은 하지 않는다
 3. 인증 화면은 정적 파일이라 CSRF 토큰을 만들 수 없다 → 화면을 열 때 `GET csrf`(auth-service)로 토큰을 **응답 본문**(`{parameterName, token}`)으로 받고, 로그인은 **`<form method="post" action="login">` + 숨은 필드 `_csrf`** 로 보낸다(주소는 `<base>` 기준 상대 경로, 7-4). auth-service 는 CSRF 토큰을 쿠키가 아니라 **세션 ①(`HttpSessionCsrfTokenRepository`)** 에 둔다. SCG 의 `XSRF-TOKEN` 쿠키와 이름·경로가 겹치지 않게 하려는 것이다(로컬 개발은 포트만 다른 `localhost`, 경로 방식은 같은 호스트라 쿠키가 섞인다). `fetch` 로 보내면 302 를 브라우저가 화면 이동으로 따라가지 않아 ⑤ 로 이어지지 않는다
 4. 실패하면 `/signin?error` 로 돌아오고 화면이 오류 문구를 보인다. 로그인 실패 제한(아이디 + 클라이언트 IP 15분 5회, 아이디 전체 30회, ADR 0032)은 ④ 단계에서
+5. **인증 화면에 바로 온 경우**(돌아갈 곳 없음): 성공하면 역할로 고른 화면(ADMIN 은 관리자 화면, 그 밖은 사용자 화면, `RoleHome`)으로 간다.
+   인증 화면의 `/`(그 밖의 화면 아닌 주소 포함)는 auth-service 의 **`GET /login`** 으로 보내고, 로그인돼 있으면 역할 화면으로, 아니면 `/signin` 으로 보낸다(요청을 저장하지 않아 진행 중인 인가 요청을 덮지 않는다).
+   `/signin` 도 이미 로그인했으면(`GET sessions` 200) 로그인 창 대신 `GET /login` 으로 간다. 앱에서 시작한 로그인은 로그인 안 한 브라우저만 `/signin` 에 오므로 그대로 폼이다.
+   Google 계정·Keycloak 은 이때 계정 화면으로 보내지만, 우리 인증 쪽 화면은 기기 목록뿐이라 로그인 직후와 같은 곳(역할 화면)으로 맞췄다
 
 **SSO (관리자 화면으로 이동)**: 호스트 방식이면 ② 에서 세션 ① 이 이미 있으므로 **로그인 화면 없이** 바로 인가 코드가 온다. 관리자 화면은 클라이언트 `gateway-admin`, 세션 ② 도 `admin.example.com` 쿠키로 따로다. 경로 방식이면 세션 ② 를 사용자 화면과 같이 쓰므로 다시 로그인할 일 자체가 없다(클라이언트도 `gateway-web` 하나, 7-4).
 
