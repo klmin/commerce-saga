@@ -1,5 +1,6 @@
 package com.klmin.commerce.authservice;
 
+import io.lettuce.core.resource.ClientResources;
 import com.klmin.commerce.authservice.common.web.SessionStoreUnavailable;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.time.Duration;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
@@ -62,6 +64,15 @@ class SessionStoreUnavailableIntegrationTest {
 
     @Value("${local.server.port}")
     int port;
+
+    @Autowired
+    ClientResources redisClientResources;
+
+    @Test
+    void Redis_가_돌아오면_1초_안에_다시_붙는다() {
+        // Lettuce 기본값이면 오래 멈춘 뒤 다음 시도까지 최대 30초 (RedisReconnectConfig)
+        assertThat(redisClientResources.reconnectDelay().createDelay(16)).isEqualTo(Duration.ofSeconds(1));
+    }
 
     @Autowired
     MeterRegistry meters;

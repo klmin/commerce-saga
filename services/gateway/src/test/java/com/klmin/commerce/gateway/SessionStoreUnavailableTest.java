@@ -1,5 +1,6 @@
 package com.klmin.commerce.gateway;
 
+import io.lettuce.core.resource.ClientResources;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -19,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import java.time.Duration;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -59,6 +61,15 @@ class SessionStoreUnavailableTest {
 
     @Value("${local.server.port}")
     int port;
+
+    @Autowired
+    ClientResources redisClientResources;
+
+    @Test
+    void Redis_가_돌아오면_1초_안에_다시_붙는다() {
+        // Lettuce 기본값이면 오래 멈춘 뒤 다음 시도까지 최대 30초 (RedisReconnectConfig)
+        assertThat(redisClientResources.reconnectDelay().createDelay(16)).isEqualTo(Duration.ofSeconds(1));
+    }
 
     @Autowired
     MeterRegistry meters;
