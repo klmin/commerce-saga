@@ -1,0 +1,65 @@
+# Loki 단일 바이너리, S3 저장 (운영: EC2. ADR 0040). 로컬·CI 의 기본은 loki.yaml(로컬 디스크)
+# 값은 환경변수로 받는다(-config.expand-env=true). infra/docker-compose.obs-s3.yml 이 이 파일로 바꿔 띄운다
+#   OBS_BUCKET       버킷 이름. 화면 버킷을 같이 쓰고 키는 loki/ 아래만 쓴다
+#   OBS_S3_ENDPOINT  S3 주소 (예: s3.ap-northeast-2.amazonaws.com, CI 는 RustFS)
+#   OBS_S3_INSECURE  http 면 true (RustFS)
+#   AWS_REGION       리전
+#   LOKI_RETENTION   보존 기간 (기본 14일)
+# 자격 증명은 환경변수가 있으면 그것(CI), 없으면 EC2 인스턴스 역할(IMDS)
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  log_level: warn
+
+# WAL·compactor 작업 파일은 /loki (볼륨). S3 에 올리기 전 로그가 컨테이너를 다시 만들어도 남는다
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+storage_config:
+  use_thanos_objstore: true
+  object_store:
+    storage_prefix: loki
+    s3:
+      bucket_name: ${OBS_BUCKET}
+      endpoint: ${OBS_S3_ENDPOINT}
+      region: ${AWS_REGION}
+      insecure: ${OBS_S3_INSECURE:-false}
+  tsdb_shipper:
+    active_index_directory: /loki/tsdb-index
+    cache_location: /loki/tsdb-cache
+
+# OTLP 로그의 trace_id·span_id 는 structured metadata 로 들어간다 (tsdb + v13 스키마가 필요). 인덱스는 하루마다 새 테이블
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: s3
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+ingester:
+  wal:
+    dir: /loki/wal
+    # 정상 종료 때 메모리의 chunk 를 올린다 (WAL 은 비정상 종료 대비)
+    flush_on_shutdown: true
+
+# 보존은 compactor 가 지킨다: 기간이 지난 chunk 와 인덱스를 함께 지운다. S3 lifecycle 은 이보다 긴 안전망
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: s3
+
+limits_config:
+  allow_structured_metadata: true
+  retention_period: ${LOKI_RETENTION:-336h}
+
+analytics:
+  reporting_enabled: false

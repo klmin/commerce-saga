@@ -1,0 +1,37 @@
+# Loki·Tempo 를 S3 저장으로 바꿔 띄울 때 infra/docker-compose.yml 위에 얹는 파일 (ADR 0040)
+# 버킷이 있는 환경만 쓴다: EC2 는 사이트 설정에 OBS_BUCKET 이 있으면 deploy.sh 가 붙이고, CI 는 RustFS 로 확인한다
+#   OBS_BUCKET · OBS_S3_ENDPOINT · AWS_REGION 은 꼭, OBS_S3_INSECURE · LOKI_RETENTION · TEMPO_RETENTION 은 필요하면
+# 자격 증명은 환경변수(AWS_ACCESS_KEY_ID 등)가 있으면 그것, 없으면 EC2 인스턴스 역할(IMDS, hop limit 2)
+# WAL 은 볼륨에 둔다: S3 에 올리기 전 로그·trace 가 컨테이너를 다시 만들어도 남고, 다시 뜨면 이어서 올린다
+
+x-obs-s3: &obs-s3
+  OBS_BUCKET: ${OBS_BUCKET:?OBS_BUCKET 이 필요하다}
+  OBS_S3_ENDPOINT: ${OBS_S3_ENDPOINT:?OBS_S3_ENDPOINT 가 필요하다}
+  OBS_S3_INSECURE: ${OBS_S3_INSECURE:-false}
+  AWS_REGION: ${AWS_REGION:?AWS_REGION 이 필요하다}
+  # 값을 비워 두면 셸에 있을 때만 넘긴다 (CI 의 RustFS 키). EC2 에는 없어 인스턴스 역할로 간다
+  AWS_ACCESS_KEY_ID:
+  AWS_SECRET_ACCESS_KEY:
+
+services:
+  loki:
+    command: ["-config.file=/etc/loki/loki.yaml", "-config.expand-env=true"]
+    volumes: !override
+      - ./loki/loki.s3.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    environment:
+      <<: *obs-s3
+      LOKI_RETENTION: ${LOKI_RETENTION:-336h}
+
+  tempo:
+    command: ["-config.file=/etc/tempo.yaml", "-config.expand-env=true"]
+    volumes: !override
+      - ./tempo/tempo.s3.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    environment:
+      <<: *obs-s3
+      TEMPO_RETENTION: ${TEMPO_RETENTION:-168h}
+
+volumes:
+  loki-data:
+  tempo-data:
