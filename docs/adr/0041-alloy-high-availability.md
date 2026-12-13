@@ -84,5 +84,7 @@ replicas 만 늘리면 안 되는 이유는 ADR 0013 에 적었다. 메트릭은
   - 수집 대상 4개가 3 + 1 로 나뉘고 `up` 은 대상마다 하나, Alloy 자기 지표는 `instance` 가 달라 둘 다 남음
   - 하나를 멈추자 남은 쪽이 `cluster_node_peers` 1 로 대상 4개를 모두 긁고, 이어 보낸 trace 20개를 오류 없이 자기에게 보냄
   - `--cluster.enabled` 없이 같은 설정을 하나로 띄우면 대상을 모두 긁고 trace 도 자기에게 보냄(`cluster_node_peers` 지표 없음)
-- 한 PR 로 한다: `config.alloy`(compose·차트 사본), 차트(replicas·헤드리스 Service·PDB·분산·cluster 인자·`ALLOY_PEERS`), compose `ALLOY_PEERS`, 경보 규칙·프로필, `values-eks.yaml` replicas 2
-- CI `k8s / kind` 는 Alloy 를 2개로 띄워 지금 확인(`up{job="services"}`=7 등)에 더해 두 Pod 의 수집 대상 수 합이 전체와 같은지(겹치지 않음)를 본다
+- 27-1 에서 한 PR 로 구현: `config.alloy`(compose·차트 사본), 차트(`observability.alloy.replicas`·헤드리스 Service `alloy-cluster`·PDB·노드 분산·롤링 `maxUnavailable: 0`·cluster 인자·`ALLOY_PEERS`), compose `ALLOY_PEERS: alloy`, 경보 `CollectorPeerMissing`·프로필 `ALERT_COLLECTOR_PEERS=1`(차트는 replicas 를 넘기고, `alerts.overrides` 에 있으면 그 값), `values-eks.yaml` replicas 2
+- 구현한 `config.alloy` 그대로 다시 확인(Alloy 두 개 + Tempo·Loki·Prometheus): trace 20개가 12 + 8 로 나뉨, `up` 은 대상마다 하나, Prometheus 에서 `min(cluster_node_peers{job="alloy", state="participant"})` 2 → 하나를 멈추면 1(경보식 참), 로그가 Loki 에 들어감. compose 의 Alloy 하나로도 trace 가 자기에게 가서 tail sampling 됨
+- 헤드리스 Service 는 `publishNotReadyAddresses: true`: 첫 CI 에서 처음 뜬 Alloy 가 자기 주소를 찾기 전에 받은 trace 를 보낼 곳이 없어 503(`couldn't find the exporter`)으로 답했다(agent 가 다시 보냄)
+- CI `k8s / kind` 는 Alloy 를 2개로 띄운다: 시나리오 11(trace·로그)이 나눠 보내는 길을 지나고, "수집기 두 개" 단계가 참여 수 2, 두 Pod 의 서비스 수집 주소가 겹치지 않고 합이 `up{job="services"}` 시계열 수와 같음, `CollectorPeerMissing` 이 없음을 본다

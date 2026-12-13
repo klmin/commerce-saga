@@ -287,6 +287,8 @@ observability:
     walStorage: 2Gi
   alloy:
     image: grafana/alloy:v1.21.3
+    # 수집기 개수. 2 이상이면 수집 대상을 나눠 긁고 하나가 빠져도 남은 쪽이 받는다(PDB 가 생긴다). EKS 는 2 (ADR 0041)
+    replicas: 1
     # trace·로그에 더해 메트릭 수집(서비스·관측성 스택·노드 컨테이너 지표)까지 한다. 트래픽 없이 ~170Mi,
     # tail sampling 이 trace 를 decision_wait 동안 들고 있어 부하 때 더 쓴다 → 256Mi 는 빠듯해 올린다
     resources:
