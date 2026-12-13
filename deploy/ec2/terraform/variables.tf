@@ -112,6 +112,12 @@ variable "s3_screens" {
   }
 }
 
+variable "observability_bucket" {
+  description = "Loki·Tempo 를 저장할 이미 있는 S3 버킷 (예: tfd-dev). 그 버킷의 loki/·tempo/ 아래만 쓴다. 비우면 서버 디스크 (ADR 0040)"
+  type        = string
+  default     = ""
+}
+
 variable "alb_cloudfront_only" {
   description = "ALB 가 우리 CloudFront 를 거친 요청만 받는다(들어오는 대역 = CloudFront 접두사 목록, 비밀 헤더가 없으면 403). DNS 를 CloudFront 로 옮긴 뒤 켠다 (ADR 0039)"
   type        = bool

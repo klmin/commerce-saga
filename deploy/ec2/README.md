@@ -207,6 +207,24 @@ Terraform 을 바꾸면 `terraform test` 로 설정 조합을 확인한다(mock 
 
 Cloudflare 프록시(주황 구름)를 켜면: SSL/TLS 모드는 Full(strict), `alb_ingress_cidrs` 를 [Cloudflare IP 대역](https://www.cloudflare.com/ips/)으로 좁혀 ALB 주소로 직접 들어오는 길을 막는다. 사용자 IP 제한은 Cloudflare(WAF·Access)에서 건다(ALB 에는 Cloudflare IP 만 보인다).
 
+## Loki·Tempo 를 S3 에 ([ADR 0040](../../docs/adr/0040-observability-s3-storage.md))
+
+기본은 서버 디스크(컨테이너 안)라 Loki·Tempo 컨테이너를 다시 만들면 로그·trace 가 사라진다. 이미 있는 버킷을 주면 그 버킷의 `loki/`·`tempo/` 아래에 남긴다.
+
+```hcl
+observability_bucket = "tfd-dev"   # terraform.tfvars
+```
+
+1. `terraform apply`: 버킷이 있는지 보고(없으면 plan 에서 실패) 그 리전을 읽어 사이트 설정에 `OBS_BUCKET`·`OBS_S3_REGION`·`OBS_S3_ENDPOINT` 를 넣는다.
+   인스턴스 역할에는 그 버킷의 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기와 버킷 목록(없는 객체가 403 이 아니라 404 가 되게. 다른 키 이름도 보인다)을 준다. 키는 만들지 않는다(인스턴스 역할)
+2. deploy-ec2 를 다시 돌린다. `deploy.sh` 가 `OBS_BUCKET` 을 보고 `infra/docker-compose.obs-s3.yml`·`deploy/ec2/docker-compose.ec2-obs-s3.yml` 을 붙여
+   Loki·Tempo 를 다시 만든다(그 전까지 디스크에 있던 로그·trace 는 옮기지 않는다)
+3. 확인: Grafana 에서 로그·trace 가 보이고, 몇 시간 뒤 `aws s3 ls s3://tfd-dev/loki/`·`aws s3 ls s3://tfd-dev/tempo/` 에 객체가 생긴다
+   (Loki chunk 는 최대 2시간, Tempo block 은 수십 분 모았다가 올린다. 정상 종료할 때는 바로 올린다)
+
+- 보존은 Loki·Tempo compactor 가 지킨다(로그 14일, trace 7일). 버킷의 수명 주기·버킷 정책은 건드리지 않는다(버킷에 하나뿐인 설정이라 다른 규칙을 덮는다)
+- 되돌리기: `observability_bucket` 을 비우고 apply → 다시 배포. 버킷의 `loki/`·`tempo/` 는 그대로 남으니 필요 없으면 지운다
+
 ## 운영
 
 ```bash
@@ -214,6 +232,8 @@ Cloudflare 프록시(주황 구름)를 켜면: SSL/TLS 모드는 Full(strict), `
 $(terraform output -raw ssm_shell)
 sudo -i && cd /opt/commerce-saga
 DC="docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml --env-file /var/lib/commerce-saga/site.env --env-file /var/lib/commerce-saga/release.env"
+# Loki·Tempo 를 S3 에 두면(사이트 설정에 OBS_BUCKET) 두 파일을 더 붙인다. 빼고 up 하면 디스크 저장으로 다시 만든다
+# DC="${DC/ --env-file/ -f infra/docker-compose.obs-s3.yml -f deploy/ec2/docker-compose.ec2-obs-s3.yml --env-file}"
 $DC ps
 $DC logs -f --tail 100 order-service
 

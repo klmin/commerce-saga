@@ -1,5 +1,6 @@
 # 두 역할
-#   app   : EC2 가 쓰는 역할 (인스턴스 프로파일). SSM 에이전트 연결 + 사이트 설정(Parameter Store) 읽기
+#   app   : EC2 가 쓰는 역할 (인스턴스 프로파일). SSM 에이전트 연결 + 사이트 설정(Parameter Store) 읽기,
+#           observability_bucket 이 있으면 그 버킷의 loki/·tempo/ (ADR 0040)
 #   deploy: GitHub Actions 가 OIDC 로 빌려 쓰는 역할. 이 EC2 에만 SSM Run Command 를 보낼 수 있고,
 #           CloudFront 를 쓰면 화면 버킷에 파일을 올릴 수 있다(ADR 0039. 지우기는 없다)
 # 액세스 키는 어디에도 만들지 않는다
@@ -36,6 +37,42 @@ resource "aws_iam_role_policy" "app_site_env" {
   name   = "read-site-env"
   role   = aws_iam_role.app.id
   policy = data.aws_iam_policy_document.app_site_env.json
+}
+
+# Loki·Tempo 저장 (ADR 0040). 이미 있는 버킷을 같이 쓰므로 loki/·tempo/ 아래만. 버킷 정책·수명 주기는 건드리지 않는다
+# (수명 주기 설정은 버킷에 하나뿐이라 여기서 쓰면 그 버킷의 다른 규칙을 덮는다. 보존은 Loki·Tempo compactor 가 지킨다)
+data "aws_s3_bucket" "observability" {
+  count = var.observability_bucket != "" ? 1 : 0
+
+  bucket = var.observability_bucket
+}
+
+data "aws_iam_policy_document" "app_observability" {
+  count = var.observability_bucket != "" ? 1 : 0
+
+  statement {
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [for p in local.observability_prefixes : "${data.aws_s3_bucket.observability[0].arn}/${p}/*"]
+  }
+  # 목록은 접두사 조건 없이 이 버킷 하나에만. S3 는 버킷 ListBucket 권한이 없으면 없는 객체 조회에 404 대신 403 을 낸다.
+  # 객체 조회에는 s3:prefix 가 없어 조건부 권한이 적용되지 않으므로, 조건을 걸면 Tempo 가 "없음"(compaction 으로 사라진 meta.json 등)을
+  # 권한 오류로 받는다. 대신 이 역할은 버킷의 다른 키 이름도 볼 수 있다(내용은 못 읽는다)
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [data.aws_s3_bucket.observability[0].arn]
+  }
+}
+
+locals {
+  observability_prefixes = ["loki", "tempo"]
+}
+
+resource "aws_iam_role_policy" "app_observability" {
+  count = var.observability_bucket != "" ? 1 : 0
+
+  name   = "s3-observability"
+  role   = aws_iam_role.app.id
+  policy = data.aws_iam_policy_document.app_observability[0].json
 }
 
 resource "aws_iam_instance_profile" "app" {

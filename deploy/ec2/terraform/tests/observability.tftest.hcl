@@ -1,0 +1,85 @@
+# Loki·Tempo S3 저장 설정 (ADR 0040). AWS 계정 없이 mock 공급자로 돈다(cdn.tftest.hcl 과 같다). 사이트 설정은 ALB 주소에 달려 apply(mock)로 본다
+
+mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+  mock_data "aws_ssm_parameter" {
+    defaults = { insecure_value = "ami-12345678" }
+  }
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{}" }
+  }
+  # 이미 있는 버킷 (EC2 와 다른 리전이어도 버킷의 리전을 쓴다)
+  mock_data "aws_s3_bucket" {
+    defaults = { arn = "arn:aws:s3:::tfd-dev", bucket_region = "us-west-2" }
+  }
+  mock_data "aws_ec2_managed_prefix_list" {
+    defaults = { entries = [{ cidr = "130.176.0.0/18", description = "" }, { cidr = "3.172.0.0/18", description = "" }] }
+  }
+  # 공급자가 ARN 형식을 검사하는 곳만 그럴듯한 값을 준다
+  mock_resource "aws_lb" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:123456789012:loadbalancer/app/test/1", dns_name = "test-1.ap-northeast-2.elb.amazonaws.com" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:123456789012:targetgroup/test/1" }
+  }
+  mock_resource "aws_lb_listener" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:123456789012:listener/app/test/1/1" }
+  }
+  mock_resource "aws_cloudfront_function" {
+    defaults = { arn = "arn:aws:cloudfront::123456789012:function/test" }
+  }
+}
+
+mock_provider "random" {}
+
+variables {
+  create_github_oidc_provider = true
+}
+
+run "no_bucket_disk" {
+  command = apply
+
+  assert {
+    condition     = length(aws_iam_role_policy.app_observability) == 0 && !strcontains(aws_ssm_parameter.site_env.value, "OBS_")
+    error_message = "버킷이 없으면 권한도 사이트 설정도 없다 (서버 디스크)"
+  }
+}
+
+run "existing_bucket" {
+  command = apply
+
+  variables {
+    observability_bucket = "tfd-dev"
+  }
+
+  assert {
+    condition = alltrue([for line in [
+      "OBS_BUCKET=tfd-dev",
+      "OBS_S3_REGION=us-west-2",
+      "OBS_S3_ENDPOINT=s3.us-west-2.amazonaws.com",
+      "OBS_S3_INSECURE=false",
+    ] : contains(split("\n", aws_ssm_parameter.site_env.value), line)])
+    error_message = "사이트 설정에 버킷·버킷의 리전·AWS 주소가 들어간다"
+  }
+  assert {
+    condition     = !strcontains(aws_ssm_parameter.site_env.value, "OBS_S3_ACCESS_KEY") && !strcontains(aws_ssm_parameter.site_env.value, "OBS_S3_SECRET_KEY")
+    error_message = "키는 넣지 않는다 (인스턴스 역할)"
+  }
+  assert {
+    condition     = length(aws_iam_role_policy.app_observability) == 1
+    error_message = "인스턴스 역할에 버킷 권한"
+  }
+  assert {
+    condition     = toset(data.aws_iam_policy_document.app_observability[0].statement[0].resources) == toset(["arn:aws:s3:::tfd-dev/loki/*", "arn:aws:s3:::tfd-dev/tempo/*"])
+    error_message = "객체 권한은 loki/·tempo/ 아래만"
+  }
+  assert {
+    condition = (
+      data.aws_iam_policy_document.app_observability[0].statement[1].resources == toset(["arn:aws:s3:::tfd-dev"])
+      && length(data.aws_iam_policy_document.app_observability[0].statement[1].condition) == 0
+    )
+    error_message = "목록은 그 버킷 하나에 조건 없이 (조건을 걸면 없는 객체가 404 가 아니라 403)"
+  }
+}
