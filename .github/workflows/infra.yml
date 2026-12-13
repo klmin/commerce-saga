@@ -5,7 +5,7 @@ name: infra
 on:
   push:
     branches: [main]
-    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', '.github/workflows/infra.yml']
+    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', '.github/workflows/infra.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -78,3 +78,23 @@ jobs:
       # 정상 종료로 S3 에 올라가고, WAL 볼륨까지 지워도 S3 에서 다시 찾는지. 같은 버킷의 화면 파일은 그대로
       - name: Loki·Tempo S3 저장 (RustFS)
         run: scripts/smoke-obs-s3.sh
+
+      # EC2 조합(deploy.sh 가 OBS_BUCKET 이 있을 때 붙이는 파일)에서 로컬 키가 빠지고 입력값이 들어가는지
+      - name: EC2 조합 (키 없음 → 인스턴스 역할)
+        run: |
+          set -euo pipefail
+          env_file="$RUNNER_TEMP/site.env"
+          printf '%s\n' OBS_BUCKET=tfd-dev OBS_S3_REGION=us-west-2 OBS_S3_ENDPOINT=s3.us-west-2.amazonaws.com OBS_S3_INSECURE=false \
+            REGISTRY=ghcr.io/example/commerce-saga CADDY_MODE=host VPC_CIDR=10.0.0.0/16 > "$env_file"
+          for s in admin auth auth-service coupon-service gateway inventory-service notification-service order-service payment-service point-service product-service search-service web; do
+            n=${s//-/_}; echo "${n^^}_TAG=test" >> "$env_file"
+          done
+          config=$(docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml \
+            -f infra/docker-compose.obs-s3.yml -f deploy/ec2/docker-compose.ec2-obs-s3.yml --env-file "$env_file" \
+            config --format json obs-bucket-init loki tempo)
+          for svc in obs-bucket-init loki tempo; do
+            env=$(jq -c --arg s "$svc" '.services[$s].environment' <<< "$config")
+            echo "$svc $env"
+            jq -e 'has("AWS_ACCESS_KEY_ID") or has("AWS_SECRET_ACCESS_KEY") | not' <<< "$env" > /dev/null
+            jq -e '.OBS_BUCKET == "tfd-dev" and .AWS_REGION == "us-west-2" and .OBS_S3_ENDPOINT == "s3.us-west-2.amazonaws.com" and .OBS_S3_INSECURE == "false"' <<< "$env" > /dev/null
+          done

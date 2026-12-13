@@ -23,7 +23,7 @@ Loki(로그)·Tempo(trace)는 모든 환경이 로컬 확인용 설정 하나를
 |---|---|---|
 | 로컬 compose·로컬 k8s | 기본은 쓰지 않음 | 로컬 디스크 (지금 그대로). 덧붙임 파일을 얹으면 RustFS 의 `observability` |
 | CI | `obs-smoke` (RustFS) | S3 설정을 RustFS 로 확인 (`scripts/smoke-obs-s3.sh`) |
-| EC2 | 사이트 설정의 `OBS_BUCKET` (예: `tfd-dev`) | **S3** (26-2) |
+| EC2 | Terraform `observability_bucket` → 사이트 설정의 `OBS_BUCKET` (예: `tfd-dev`) | **S3** (26-2). 비우면 서버 디스크 |
 | EKS | 따로 결정 (26-3) | 지금 그대로 |
 
 ### 2. 버킷: 입력받은 버킷, 없으면 yml 기본값. 키는 접두사로 나눈다
@@ -37,7 +37,7 @@ Loki(로그)·Tempo(trace)는 모든 환경이 로컬 확인용 설정 하나를
 - **같이 쓰는 버킷은 접두사 단위로 막는다**(26-2)
   - 인스턴스 역할에는 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, 목록은 같은 접두사 조건으로 준다
   - S3 수명 주기 설정은 버킷에 하나뿐이라 Terraform 이 쓰면 그 버킷에 있던 규칙을 통째로 덮는다. Terraform 이 만들지 않은 버킷에는 걸지 않는다(보존은 3 의 compactor 로 충분하다)
-  - 화면 버킷(ADR 0039)을 같이 쓰면 CloudFront(OAC)가 버킷 전체(`/*`)를 읽으므로, 버킷 정책의 읽기를 화면 접두사(`web/*`·`admin/*`·`auth/*`)로 좁힌다
+  - 화면 버킷(ADR 0039)을 같이 쓰게 되면 CloudFront(OAC)가 버킷 전체(`/*`)를 읽으므로, 그때는 버킷 정책의 읽기를 화면 접두사(`web/*`·`admin/*`·`auth/*`)로 좁힌다. 지금 EC2 는 화면 버킷이 아닌 버킷을 쓴다
 
 ### 3. 키·롤링·보존은 Loki·Tempo 가 맡는다
 
@@ -82,3 +82,9 @@ S3 에 올리기 전(최근 수십 분~2시간)의 데이터는 로컬 WAL 에 �
   CI `infra` 의 `obs-s3` 잡이 `scripts/smoke-obs-s3.sh` 로 로컬 compose 의 RustFS 에 띄워 버킷이 없으면 만들고 다시 띄우면 그대로 쓰는지, 로그·trace 하나씩 넣고,
   정상 종료(exit 0) 뒤 `loki/`·`tempo/` 아래 chunk·인덱스·block 이 생기는지, 같은 버킷의 화면 파일 말고 다른 키가 없는지,
   WAL 볼륨까지 지우고 다시 띄워도 S3 에서 같은 로그·trace 를 찾는지 본다
+- 26-2 EC2: Terraform `observability_bucket`(이미 있는 버킷 이름, 비우면 서버 디스크).
+  `data "aws_s3_bucket"` 으로 있는지 보고(없으면 plan 실패) 버킷의 리전(`bucket_region`, EC2 와 다를 수 있다)으로 사이트 설정에 `OBS_BUCKET`·`OBS_S3_REGION`·`OBS_S3_ENDPOINT`·`OBS_S3_INSECURE=false` 를 넣는다.
+  인스턴스 역할 정책 `s3-observability`: 객체는 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, `ListBucket` 은 `s3:prefix` 가 `loki`·`loki/*`·`tempo`·`tempo/*` 일 때만
+  (그래서 `obs-bucket-init` 의 HeadBucket 은 403 이고, 있는 것으로 보고 넘어간다).
+  `deploy.sh` 는 사이트 설정에 `OBS_BUCKET` 이 있으면 `infra/docker-compose.obs-s3.yml` + `deploy/ec2/docker-compose.ec2-obs-s3.yml`(키 기본값을 `!reset` 으로 빼 인스턴스 역할로) 을 붙인다.
+  설정 조합은 `terraform test`(`tests/observability.tftest.hcl`, mock), compose 는 `docker compose config` 로 확인했다. 실제 AWS 에서의 권한은 apply·배포 뒤 README 의 확인 순서로 본다

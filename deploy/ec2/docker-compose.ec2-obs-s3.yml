@@ -1,0 +1,15 @@
+# EC2 에서 Loki·Tempo 를 S3 에 저장할 때 infra/docker-compose.obs-s3.yml 다음에 얹는 파일 (ADR 0040)
+# deploy.sh 가 사이트 설정에 OBS_BUCKET 이 있을 때만 붙인다
+# 덧붙임 파일의 키 기본값(로컬 RustFS 개발용)을 빼서 인스턴스 역할(IMDS, hop limit 2)로 가게 한다
+
+x-no-keys: &no-keys
+  AWS_ACCESS_KEY_ID: !reset null
+  AWS_SECRET_ACCESS_KEY: !reset null
+
+services:
+  obs-bucket-init:
+    environment: *no-keys
+  loki:
+    environment: *no-keys
+  tempo:
+    environment: *no-keys
