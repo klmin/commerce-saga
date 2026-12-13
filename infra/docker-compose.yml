@@ -265,6 +265,16 @@ services:
     entrypoint: ["/bin/sh", "/etc/prometheus/entrypoint.sh"]
     environment:
       ALERT_PROFILE: ${ALERT_PROFILE:-demo}
+      # 값 하나만 바꿀 때 (비우면 프로필 값). 이름은 alert-profiles/*.env 와 같다 (scripts/check-alert-rules.sh 가 맞춰 본다)
+      ALERT_SERVICE_DOWN_FOR: ${ALERT_SERVICE_DOWN_FOR:-}
+      ALERT_SAGA_STUCK_SECONDS: ${ALERT_SAGA_STUCK_SECONDS:-}
+      ALERT_SAGA_COMPENSATION_STUCK_SECONDS: ${ALERT_SAGA_COMPENSATION_STUCK_SECONDS:-}
+      ALERT_PAYMENT_UNKNOWN_SECONDS: ${ALERT_PAYMENT_UNKNOWN_SECONDS:-}
+      ALERT_REFUND_PENDING_SECONDS: ${ALERT_REFUND_PENDING_SECONDS:-}
+      ALERT_CONSUMER_LAG: ${ALERT_CONSUMER_LAG:-}
+      ALERT_CONSUMER_LAG_FOR: ${ALERT_CONSUMER_LAG_FOR:-}
+      ALERT_OUTBOX_BACKLOG_SECONDS: ${ALERT_OUTBOX_BACKLOG_SECONDS:-}
+      ALERT_SLOT_LAG_MIB: ${ALERT_SLOT_LAG_MIB:-}
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=2d

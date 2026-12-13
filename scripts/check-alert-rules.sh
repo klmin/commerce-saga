@@ -2,7 +2,7 @@
 # 경보 규칙을 문턱값 프로필마다 채워 promtool 로 검사한다 (ADR 0013 "경보 문턱값")
 #   - 프로필(infra/prometheus/alert-profiles/*.env)마다 빈 자리 없이 채워지고 규칙 문법이 맞는지
 #   - demo 프로필이 바꾸기 전 값(로컬·CI 시나리오가 기대하는 문턱값)인지, prod 가 운영 값인지
-#   - 값 하나만 환경 변수로 바꿀 수 있고, 숫자·시간이 아닌 값과 없는 프로필은 기동하지 않는지
+#   - 값 하나만 환경 변수로 바꿀 수 있고(compose 가 실제로 넘기는지까지), 숫자·시간이 아닌 값과 없는 프로필은 기동하지 않는지
 # 쓰는 법: scripts/check-alert-rules.sh   (Docker 필요. Prometheus 이미지는 infra/docker-compose.yml 의 것)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -50,6 +50,22 @@ lag=$(render -e ALERT_PROFILE=prod -e ALERT_CONSUMER_LAG=5000)
 expect "$lag" ConsumerLagHigh "> 5000"
 expect "$lag" SagaStuck "> 180"
 echo "  ok  값 하나만 환경 변수로 바꾼다"
+
+# compose 가 프로필의 이름을 모두 컨테이너로 넘기는지, 셸에서 준 값이 실제로 가는지 (docker run -e 가 아니라 compose 경로)
+names=$(sed -n 's/^\(ALERT_[A-Z0-9_]*\)=.*/\1/p' infra/prometheus/alert-profiles/*.env | sort -u)
+passed=$(ALERT_CONSUMER_LAG=5000 docker compose -f infra/docker-compose.yml config --format json prometheus | jq -c .services.prometheus.environment)
+for n in $names; do
+  jq -e --arg n "$n" 'has($n)' <<< "$passed" > /dev/null || { echo "FAIL compose 가 $n 을 넘기지 않는다" >&2; exit 1; }
+done
+jq -e '.ALERT_CONSUMER_LAG == "5000" and .ALERT_SAGA_STUCK_SECONDS == ""' <<< "$passed" > /dev/null \
+  || { echo "FAIL compose 가 셸의 값을 넘기지 않는다: $passed" >&2; exit 1; }
+# 빈 값은 없는 것으로 본다 (compose 가 넘긴 빈 이름들 + 값 하나)
+empty=$(for n in $names; do printf -- '-e %s= ' "$n"; done)
+# shellcheck disable=SC2086 # -e 옵션들로 나눈다
+lag=$(render $empty -e ALERT_CONSUMER_LAG=5000)
+expect "$lag" ConsumerLagHigh "> 5000"
+expect "$lag" SagaStuck "> 60"
+echo "  ok  compose 가 프로필의 이름을 모두 넘기고, 빈 값은 프로필 값"
 
 if render -e 'ALERT_SAGA_STUCK_SECONDS=1 or vector(1)' > /dev/null 2>&1; then echo "FAIL 숫자가 아닌 값을 받았다" >&2; exit 1; fi
 if render -e ALERT_PROFILE=staging > /dev/null 2>&1; then echo "FAIL 없는 프로필로 떴다" >&2; exit 1; fi

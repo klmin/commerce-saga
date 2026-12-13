@@ -140,9 +140,9 @@ replicas 만 늘리면 해결되지 않는다.
 - 규칙 파일은 하나다. 바뀌는 자리만 `${ALERT_<이름>}` 으로 두고, Prometheus entrypoint(`infra/prometheus/entrypoint.sh`)가 기동 때 채워 `/tmp/prometheus-rules` 에 둔다(Alertmanager entrypoint 와 같은 방식)
 - 값은 프로필 파일 `infra/prometheus/alert-profiles/<프로필>.env` 에서 온다. `demo` 는 지금까지의 값(로컬·CI 기본, 시나리오 12 가 기대하는 값), `prod` 는 위 표의 "운영이라면" 열이다. 같은 이름의 환경 변수가 있으면 그 값이 먼저다(값 하나만 바꿀 때)
 - 값은 숫자·시간 단위만 받는다. 빈 자리가 남거나, 숫자가 아니거나, 없는 프로필이면 기동하지 않는다. 조용히 경보가 꺼지는 것보다 뜨지 않는 편이 낫다
-- 고르는 곳: compose `ALERT_PROFILE`(기본 demo), EC2 Terraform `alert_profile`(기본 prod, 사이트 설정으로), 차트 `observability.alerts.profile`(기본 demo, EKS 는 `values-eks.yaml` 에서 prod)·`observability.alerts.overrides`
+- 고르는 곳: compose `ALERT_PROFILE`(기본 demo)과 `ALERT_<이름>`(셸·`infra/.env`), EC2 Terraform `alert_profile`(기본 prod)·`alert_overrides`(사이트 설정으로, 이름은 프로필 파일에서 읽어 검사), 차트 `observability.alerts.profile`(기본 demo, EKS 는 `values-eks.yaml` 에서 prod)·`observability.alerts.overrides`
 - lag·slot 은 처리량·디스크에 달려 prod 값(1000건·1 GiB)은 시작 값이다. 환경에 맞춰 overrides 로 바꾼다
-- `scripts/check-alert-rules.sh`(CI `infra / alert-rules`)가 프로필마다 채워 promtool 로 검사하고, demo·prod 의 값과 거절 경로를 확인한다
+- `scripts/check-alert-rules.sh`(CI `infra / alert-rules`)가 프로필마다 채워 promtool 로 검사하고, demo·prod 의 값과 거절 경로, compose 가 프로필의 이름을 모두 컨테이너로 넘기는지 확인한다
 - 다른 방법: 환경마다 규칙 파일을 따로 두면 경보 내용이 둘로 갈라진다. 문턱값을 recording rule 시계열로 두는 방법은 `for` 기간을 바꾸지 못한다
 
 ### 경보 전달: Prometheus → Alertmanager → Discord (2026-11-25 추가)

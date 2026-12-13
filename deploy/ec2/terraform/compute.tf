@@ -45,7 +45,10 @@ locals {
     # 실제 사용자 IP 로 rate limit·로그인 잠금을 센다(docker-compose.ec2.yml). CloudFront 는 사용자 주소를 붙인 뒤 넘기므로
     # 그 왼쪽(브라우저가 넣은 값)까지는 가지 않는다. 목록은 AWS 가 바꾼다: 가끔 apply 후 다시 배포한다
     "CDN_TRUSTED_PROXIES=${local.cdn ? join(",", sort([for e in data.aws_ec2_managed_prefix_list.cloudfront[0].entries : e.cidr])) : ""}",
-  ], local.mode_env, local.observability_env, [""]))
+  ], [for k in sort(keys(var.alert_overrides)) : "${k}=${var.alert_overrides[k]}"], local.mode_env, local.observability_env, [""]))
+
+  # 경보 문턱값 이름 (alert_overrides 검사). 프로필 파일이 기준이다: 이름을 더하면 여기도 따라온다
+  alert_threshold_names = regexall("(?m)^(ALERT_[A-Z0-9_]+)=", file("${path.module}/../../../infra/prometheus/alert-profiles/prod.env"))[*][0]
 
   # Loki·Tempo S3 저장 (ADR 0040). deploy.sh 는 OBS_BUCKET 이 있으면 infra/docker-compose.obs-s3.yml 을 붙인다.
   # 리전은 버킷의 것(EC2 와 다를 수 있다). 키는 넣지 않는다: 인스턴스 역할(IMDS)로 간다

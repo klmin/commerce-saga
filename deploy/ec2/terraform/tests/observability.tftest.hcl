@@ -115,3 +115,37 @@ run "alert_profile_unknown" {
 
   expect_failures = [var.alert_profile]
 }
+
+run "alert_overrides" {
+  command = apply
+
+  variables {
+    alert_overrides = { ALERT_CONSUMER_LAG = "5000", ALERT_SLOT_LAG_MIB = "4096" }
+  }
+
+  assert {
+    condition = alltrue([for line in ["ALERT_PROFILE=prod", "ALERT_CONSUMER_LAG=5000", "ALERT_SLOT_LAG_MIB=4096"] :
+    contains(split("\n", aws_ssm_parameter.site_env.value), line)])
+    error_message = "프로필은 그대로, 준 값만 사이트 설정에"
+  }
+}
+
+run "alert_overrides_unknown_name" {
+  command = plan
+
+  variables {
+    alert_overrides = { ALERT_CONSUMER_LAGG = "5000" }
+  }
+
+  expect_failures = [var.alert_overrides]
+}
+
+run "alert_overrides_not_a_number" {
+  command = plan
+
+  variables {
+    alert_overrides = { ALERT_CONSUMER_LAG = "1 or vector(1)" }
+  }
+
+  expect_failures = [var.alert_overrides]
+}
