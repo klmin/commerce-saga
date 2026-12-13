@@ -6,7 +6,7 @@ name: k8s
 on:
   push:
     branches: [main]
-    paths: ['deploy/**', 'services/**', 'libs/**', 'build-logic/**', 'frontend/**', 'infra/postgres/**', 'infra/alloy/**', 'infra/tempo/**', 'infra/loki/**', 'infra/prometheus/**', 'infra/grafana/**', 'infra/alertmanager/**', 'scripts/k8s-*.sh', 'scripts/smoke-tracing.sh', 'scripts/smoke-bff-login.sh', 'scripts/lib/bff.sh', '.github/workflows/k8s.yml']
+    paths: ['deploy/**', 'services/**', 'libs/**', 'build-logic/**', 'frontend/**', 'infra/postgres/**', 'infra/alloy/**', 'infra/tempo/**', 'infra/loki/**', 'infra/obs-s3/**', 'infra/prometheus/**', 'infra/grafana/**', 'infra/alertmanager/**', 'scripts/k8s-*.sh', 'scripts/smoke-tracing.sh', 'scripts/smoke-bff-login.sh', 'scripts/lib/bff.sh', '.github/workflows/k8s.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
   # argocd 잡은 PR 에서 배포 설정이 바뀔 때만 돈다 → main 에 들어간 결과는 매일 한 번 다시 본다
@@ -59,6 +59,9 @@ jobs:
           diff infra/alloy/config.alloy $d/config.alloy
           diff infra/tempo/tempo.yaml $d/tempo.yaml
           diff infra/loki/loki.yaml $d/loki.yaml
+          diff infra/tempo/tempo.s3.yaml $d/tempo.s3.yaml
+          diff infra/loki/loki.s3.yaml $d/loki.s3.yaml
+          diff infra/obs-s3/ensure-bucket.sh $d/obs-ensure-bucket.sh
           diff infra/prometheus/prometheus.yml $d/prometheus.yml
           diff infra/prometheus/rules/commerce.yml $d/commerce.yml
           diff infra/alertmanager/alertmanager.yml $d/alertmanager.yml
@@ -90,11 +93,17 @@ jobs:
           cluster_name: commerce-saga
 
       # 스모크 시나리오 9i 가 429 를 볼 수 있게 사용자별 rate limit 을 낮춘다 (e2e 워크플로와 같은 값)
+      # Loki·Tempo 는 차트 안 RustFS 의 observability 버킷에 (ADR 0040, 버킷은 initContainer 가 만든다). 기본(emptyDir)은 argocd 잡이 본다
       - name: 배포 (이미지 빌드 → kind → Strimzi → 차트)
         run: |
           bash scripts/k8s-deploy.sh \
             --set services.gateway.env.GATEWAY_USER_RATE=5 \
-            --set services.gateway.env.GATEWAY_USER_BURST=10
+            --set services.gateway.env.GATEWAY_USER_BURST=10 \
+            --set observability.storage.bucket=observability \
+            --set observability.storage.endpoint=rustfs:9000 \
+            --set observability.storage.insecure=true \
+            --set observability.storage.credentialsSecret=rustfs-credentials \
+            --set observability.storage.createBucket=true
 
       - name: port-forward
         run: bash scripts/k8s-port-forward.sh
@@ -164,6 +173,22 @@ jobs:
       - name: 분산 트레이싱·로그 (시나리오 11)
         run: bash scripts/smoke-tracing.sh
 
+      # 다시 띄우면(Recreate: 옛 Pod 가 먼저 정상 종료) 시나리오 11 의 로그·trace 를 버킷의 loki/·tempo/ 로 올린다
+      - name: Loki·Tempo S3 저장 (ADR 0040)
+        run: |
+          set -euo pipefail
+          for d in loki tempo; do
+            kubectl -n commerce rollout restart deployment/$d
+            kubectl -n commerce rollout status deployment/$d --timeout=180s
+          done
+          keys=$(kubectl -n commerce run obs-s3-check --rm -i --restart=Never --quiet --image=amazon/aws-cli:2.43.7 \
+            --env=AWS_ACCESS_KEY_ID=rustfs-local --env=AWS_SECRET_ACCESS_KEY=rustfs-local-secret --env=AWS_DEFAULT_REGION=us-east-1 \
+            --command -- aws --endpoint-url http://rustfs:9000 s3api list-objects-v2 --bucket observability --query 'Contents[].Key' --output text | tr '\t' '\n')
+          printf '%s\n' "$keys" | sed -E 's#^((loki|tempo)/[^/]+).*#\1#' | sort | uniq -c
+          grep -q '^loki/fake/' <<< "$keys"
+          grep -q '^loki/index/index_' <<< "$keys"
+          grep -q '^tempo/single-tenant/.*/meta.json$' <<< "$keys"
+
       # alloy 가 서비스 9개와 kafka-exporter 를 긁어 Prometheus 로 보내고 있는지 (경보 규칙이 이 job 들을 본다)
       - name: 메트릭 대상
         run: |
@@ -192,7 +217,7 @@ jobs:
           done
           for d in alloy loki tempo prometheus; do
             echo "===== $d"
-            kubectl -n commerce logs deployment/$d --tail=30 || true
+            kubectl -n commerce logs deployment/$d --all-containers --tail=30 || true
           done
 
   # 후속 3 K-3: 같은 구성을 ArgoCD(GitOps)로. root Application 하나만 apply 하면 ArgoCD 가 이 PR 의 커밋을 GitHub 에서 가져와

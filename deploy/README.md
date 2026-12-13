@@ -54,6 +54,27 @@ compose 로 띄운 서비스와 포트가 겹치므로 둘 중 하나만 띄운�
 
 메트릭은 alloy 가 모두 긁어 Prometheus 로 보낸다(ADR 0013 "메트릭도 Alloy 로"). 서비스·kafka-exporter 에 더해 tempo·loki·prometheus·alloy 자신과, k8s 에서는 이 namespace 컨테이너의 메모리·limit·CPU(노드 kubelet, `kubernetes.alloy`)도 들어온다. 그래서 Prometheus 의 `/targets` 는 비어 있고, 수집 상태는 `up{job="services"}` 같은 쿼리나 `kubectl -n commerce port-forward svc/alloy 12346:12345` 뒤 Alloy UI 로 본다. 컨테이너가 limit 에 가까우면 `ContainerMemoryNearLimit`, alloy 가 멈추면 `MetricsPipelineDown` 경보가 뜬다. alloy 는 한 개라 멈추면 메트릭·trace·로그가 같이 빈다(SPOF, 여러 개로 늘리는 방법은 ADR 0013)
 
+### Loki·Tempo 를 S3 에 ([ADR 0040](../docs/adr/0040-observability-s3-storage.md))
+
+기본은 emptyDir 이라 loki·tempo Pod 가 바뀌면 로그·trace 가 사라진다. `observability.storage.bucket` 을 주면 그 버킷의 `<prefix>loki/`·`<prefix>tempo/` 아래에 두고,
+아직 안 올린 WAL 은 PVC(`loki-wal`·`tempo-wal`, `walStorage`)에 둔다. 보존은 compactor(로그 `observability.loki.retention` 14일, trace `observability.tempo.retention` 7일).
+
+EKS 에서 이미 있는 버킷(예: `tfd-dev`)을 쓰려면:
+
+1. IAM 역할을 만든다. 신뢰 정책은 IRSA(클러스터 OIDC 공급자, `system:serviceaccount:commerce:observability-storage`) 또는 EKS Pod Identity. 권한:
+   ```json
+   {"Version": "2012-10-17", "Statement": [
+     {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": ["arn:aws:s3:::tfd-dev/eks-loki/*", "arn:aws:s3:::tfd-dev/eks-tempo/*"]},
+     {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::tfd-dev"}]}
+   ```
+   목록에 접두사 조건을 걸지 않는다: 버킷 목록 권한이 없으면 S3 는 없는 객체 조회에 404 대신 403 을 내 Tempo 가 정상적인 "없음"을 권한 오류로 받는다
+2. `values-eks.yaml` 의 `observability.storage` 주석을 푼다(`bucket`·`prefix`·`region`, IRSA 면 `serviceAccountAnnotations` 에 역할 ARN. Pod Identity 면 annotations 없이 `observability-storage` 에 연결)
+3. main 에 머지 → ArgoCD 가 loki·tempo 를 다시 만든다. Grafana 에서 로그·trace 가 보이고 몇 시간 뒤 `aws s3 ls s3://tfd-dev/eks-loki/` 에 객체가 생기는지 본다
+
+- **EC2 와 같은 버킷이면 `prefix` 를 꼭 다르게**: 두 Loki 가 같은 인덱스에 쓰고 두 compactor 가 서로의 데이터를 지운다. Loki 가 영문·숫자·대시만 받아 `eks/` 가 아니라 `eks-` 다
+- 클러스터 안 RustFS 로도 된다(CI kind 가 이렇게 돈다): `endpoint: rustfs:9000`, `insecure: true`, `credentialsSecret: rustfs-credentials`, `createBucket: true`
+
 ### 경보 알림 (Alertmanager → Discord)
 
 Prometheus 가 firing 경보를 alertmanager 로 보내고, alertmanager 가 심각도별로 묶어 Discord 웹훅으로 보낸다(ADR 0013 "경보 전달"). critical 은 바로·30분마다 다시, warning 은 2분 모았다가 보내고, 풀리면 `[RESOLVED]` 를 보낸다. 웹훅 URL 은 비밀값이라 차트·Git 에 넣지 않고 Secret 으로 만든다. Secret 이 없으면 null receiver 로 떠서 경보는 alertmanager UI 에서만 보인다

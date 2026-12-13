@@ -3,6 +3,8 @@
 # CI 는 scripts/smoke-obs-s3.sh 로 확인한다
 # 값을 주지 않으면 로컬 compose 의 RustFS 를 쓴다 (product-service 의 PRODUCT_IMAGES_* 와 같은 방식)
 #   OBS_BUCKET          버킷 (기본 observability). 키는 그 아래 loki/·tempo/ 만 쓴다
+#   OBS_PREFIX          loki·tempo 앞에 붙일 말 (기본 없음, 예: eks- → eks-loki/·eks-tempo/). 같은 버킷을 환경 여럿이 쓸 때 나눈다.
+#                       Loki 가 영문·숫자·대시만 받아 / 는 쓸 수 없다
 #   OBS_S3_ENDPOINT     S3 주소 (기본 rustfs:9000, AWS 는 s3.<리전>.amazonaws.com)
 #   OBS_S3_INSECURE     http 면 true (기본 true, AWS 는 false)
 #   OBS_S3_REGION       버킷 리전 (기본 us-east-1). 컨테이너에는 AWS_REGION 으로
@@ -12,6 +14,7 @@
 
 x-obs-s3: &obs-s3
   OBS_BUCKET: ${OBS_BUCKET:-observability}
+  OBS_PREFIX: ${OBS_PREFIX:-}
   OBS_S3_ENDPOINT: ${OBS_S3_ENDPOINT:-rustfs:9000}
   OBS_S3_INSECURE: ${OBS_S3_INSECURE:-true}
   AWS_REGION: ${OBS_S3_REGION:-us-east-1}
@@ -19,30 +22,16 @@ x-obs-s3: &obs-s3
   AWS_SECRET_ACCESS_KEY: ${OBS_S3_SECRET_KEY:-rustfs-local-secret}
 
 services:
-  # 버킷이 없으면 만든다 (product-service 의 ensureBucket 과 같다: 404 일 때만 만들고, 이미 있거나 확인할 권한이 없으면 그대로 둔다)
+  # 버킷이 없으면 만든다 (obs-s3/ensure-bucket.sh, 차트도 같은 파일)
   obs-bucket-init:
     image: amazon/aws-cli:2.43.7
     depends_on:
       rustfs:
         condition: service_healthy
     environment: *obs-s3
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        set -eu
-        scheme=https; [ "$$OBS_S3_INSECURE" = true ] && scheme=http
-        export AWS_ENDPOINT_URL="$$scheme://$$OBS_S3_ENDPOINT"
-        if out=$$(aws s3api head-bucket --bucket "$$OBS_BUCKET" 2>&1); then echo "버킷 $$OBS_BUCKET 있음"; exit 0; fi
-        case "$$out" in
-          *"(404)"*) ;;
-          *) echo "버킷 $$OBS_BUCKET 을 확인하지 못해 있는 것으로 보고 진행: $$out"; exit 0 ;;
-        esac
-        location=""; [ "$$AWS_REGION" = us-east-1 ] || location="--create-bucket-configuration LocationConstraint=$$AWS_REGION"
-        # 동시에 만들어 내가 먼저 만든 것이면 그대로 쓴다
-        if ! out=$$(aws s3api create-bucket --bucket "$$OBS_BUCKET" $$location 2>&1); then
-          case "$$out" in *BucketAlreadyOwnedByYou*) ;; *) echo "$$out"; exit 1 ;; esac
-        fi
-        echo "버킷 $$OBS_BUCKET 만듦"
+    volumes:
+      - ./obs-s3/ensure-bucket.sh:/ensure-bucket.sh:ro
+    entrypoint: ["sh", "/ensure-bucket.sh"]
 
   loki:
     command: ["-config.file=/etc/loki/loki.yaml", "-config.expand-env=true"]

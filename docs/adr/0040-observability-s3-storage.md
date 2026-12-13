@@ -24,7 +24,7 @@ Loki(로그)·Tempo(trace)는 모든 환경이 로컬 확인용 설정 하나를
 | 로컬 compose·로컬 k8s | 기본은 쓰지 않음 | 로컬 디스크 (지금 그대로). 덧붙임 파일을 얹으면 RustFS 의 `observability` |
 | CI | `obs-smoke` (RustFS) | S3 설정을 RustFS 로 확인 (`scripts/smoke-obs-s3.sh`) |
 | EC2 | Terraform `observability_bucket` → 사이트 설정의 `OBS_BUCKET` (예: `tfd-dev`) | **S3** (26-2). 비우면 서버 디스크 |
-| EKS | 따로 결정 (26-3) | 지금 그대로 |
+| EKS | 차트 `observability.storage.bucket` (예: `tfd-dev`, 접두사 `eks-`) | **S3** + WAL PVC (26-3). 비우면 emptyDir |
 
 ### 2. 버킷: 입력받은 버킷, 없으면 yml 기본값. 키는 접두사로 나눈다
 
@@ -58,7 +58,7 @@ S3 에 올리기 전(최근 수십 분~2시간)의 데이터는 로컬 WAL 에 �
 ### 5. 설정: 도구마다 두 벌, 값은 환경변수
 
 - 저장소 종류에 따라 설정 블록이 달라 한 파일에서 환경변수로 바꾸면 지저분해진다. 로컬 디스크용(지금 파일)과 S3 용(`loki.s3.yaml`·`tempo.s3.yaml`)을 둔다
-- S3 용은 `-config.expand-env=true` 로 `OBS_BUCKET`·`OBS_S3_ENDPOINT`·`OBS_S3_INSECURE`·`AWS_REGION` 을 받는다. AWS 와 RustFS 가 같은 파일을 쓴다
+- S3 용은 `-config.expand-env=true` 로 `OBS_BUCKET`·`OBS_PREFIX`·`OBS_S3_ENDPOINT`·`OBS_S3_INSECURE`·`AWS_REGION` 을 받는다. AWS 와 RustFS 가 같은 파일을 쓴다
   (주소 방식은 기본값 auto: AWS 주소면 virtual-host, 그 밖이면 path)
 - 자격 증명: 환경변수가 있으면 그것, 없으면 EC2 인스턴스 역할(IMDS, hop limit 2 라 컨테이너에서도 받는다).
   덧붙임 파일의 키 기본값은 로컬 RustFS 개발용 값이라, EC2 는 26-2 에서 그 키를 빼(compose `!reset`) 인스턴스 역할로 가게 한다. 실제 키는 어디에도 넣지 않는다
@@ -90,3 +90,9 @@ S3 에 올리기 전(최근 수십 분~2시간)의 데이터는 로컬 WAL 에 �
   `deploy.sh` 는 사이트 설정에 `OBS_BUCKET` 이 있으면 `infra/docker-compose.obs-s3.yml` + `deploy/ec2/docker-compose.ec2-obs-s3.yml`(키 기본값을 `!reset` 으로 빼 인스턴스 역할로) 을 붙인다.
   `!reset` 은 서비스마다 직접 적는다(YAML 별칭으로 묶으면 Compose v2 는 무시한다. CI 러너가 v2 라 `obs-s3` 의 EC2 조합 확인에서 드러났다).
   설정 조합은 `terraform test`(`tests/observability.tftest.hcl`, mock), compose 는 `docker compose config` 로 확인했다. 실제 AWS 에서의 권한은 apply·배포 뒤 README 의 확인 순서로 본다
+- 26-3 EKS(차트): `observability.storage`(bucket·prefix·region·endpoint·insecure·credentialsSecret·serviceAccountAnnotations·createBucket·walStorage).
+  bucket 이 있으면 `files/observability/*.s3.yaml`(infra 사본, CI diff)로 바꾸고, ServiceAccount `observability-storage`(IRSA annotation 또는 Pod Identity 연결),
+  WAL PVC `loki-wal`·`tempo-wal`(Deployment 는 이미 Recreate, PVC 권한은 `fsGroup: 10001`), createBucket 이면 initContainer 가 `infra/obs-s3/ensure-bucket.sh`(compose 와 같은 파일)로 버킷을 만든다.
+  **환경 여럿이 한 버킷을 쓰면 접두사를 나눈다**(`OBS_PREFIX`, 예: `eks-` → `eks-loki/`·`eks-tempo/`): 두 Loki 가 같은 인덱스에 쓰고 compactor 가 서로의 데이터를 지운다.
+  Loki 는 접두사에 영문·숫자·대시만 받는다(`eks/` 는 기동 때 설정 오류).
+  CI kind 는 차트 안 RustFS 로 S3 모드를 켜고 시나리오 11 뒤 loki·tempo 를 다시 띄워 버킷에 chunk·인덱스·block 이 생기는지 본다(기본 emptyDir 은 argocd 잡)
