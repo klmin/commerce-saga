@@ -48,5 +48,13 @@ OK: Redis 장애 (시나리오 27)
 auth-service 도 Gateway 와 같게 `spring.data.redis.timeout`·`connect-timeout` 2초로 두고(`/csrf` 6초, `POST /login` 4초), 스크립트는
 503 을 15초 안에 받지 못하면 실패하게 해 다시 길어지면 CI 가 잡는다.
 
+**찾아서 고친 것: 되살린 직후 가끔 로그아웃됐다(2026-12-13).** CI 에서 가끔 `FAIL: Redis 복구 뒤 /api/points/me → 401` 이 났다
+(main 2026-12-12 두 번, PR #244 한 번). 실패한 실행의 로그로 보면 Gateway 는 Redis 를 다시 잡았는데 auth-service 는 아직 다시 잡는 중이었고,
+그 사이 access token(CI 45초)이 끝나 Gateway 가 갱신을 부르자 auth-service 가 503 을 냈다. Gateway 의 `RefreshFailureFilter` 는 갱신 실패를
+모두 "이 로그인을 더 쓸 수 없음"으로 보고 세션을 끝냈다(`BFF 토큰 갱신 실패(server_error), 세션을 끝내고 401`). `/api/me` 는 Gateway 가 세션만 보고
+답해 200 이고, 토큰을 붙여 보내는 `/api/points/me` 에서만 드러났다. 토큰이 끝나는 때와 두 서비스가 다시 잡는 때가 겹칠 때만이라 가끔이었다.
+이제 거절(`invalid_grant`·`invalid_token` 등, 다시 해도 같은 답)만 세션을 끝내고 401 이고, 그 밖(`server_error` 등 인증 서버가 잠시 답하지 못함)은
+세션과 토큰을 두고 503 + `Retry-After` 로 답해 다음 요청이 같은 refresh token 으로 다시 갱신한다(`GatewayBffTest`, 고치기 전 코드로는 실패).
+
 멈춘 동안 쿠키 없이 로그인을 시작하면 Gateway 는 503 과 함께 저장하지 못한 새 세션의 쿠키를 준다. 원래 세션이 없던 요청이라 잃는 것은 없고,
 Redis 가 돌아오면 그 쿠키는 없는 세션이라 새로 로그인을 시작한다. 로그인한 쿠키를 가진 요청(API·로그인 시작)은 쿠키를 건드리지 않는다.

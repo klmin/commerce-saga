@@ -70,6 +70,15 @@ class SessionStoreUnavailableHandler implements WebExceptionHandler, Ordered {
         unavailable.increment();
         log.warn("세션 저장소(Redis)를 쓸 수 없어 503: {} {} ({})", exchange.getRequest().getMethod(),
                 exchange.getRequest().getPath().value().replaceAll("[\r\n]", "_"), rootMessage(error));
+        return respond(exchange);
+    }
+
+    /**
+     * 503 + {@code Retry-After} 로 "잠시 후 다시"를 답한다. 세션·쿠키는 건드리지 않는다.
+     * 인증 서버가 토큰 갱신에 잠시 답하지 못한 경우({@link RefreshFailureFilter})도 화면에는 같은 일이라 같이 쓴다
+     */
+    static Mono<Void> respond(ServerWebExchange exchange) {
+        ServerHttpResponse response = exchange.getResponse();
         boolean page = wantsPage(exchange.getRequest().getHeaders().getAccept());
         // 프록시하던 응답의 헤더가 남아 있을 수 있다. 보안 헤더·쿠키는 내보낼 때 다시 붙는다
         response.getHeaders().clear();
