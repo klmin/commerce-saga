@@ -1,11 +1,11 @@
-# 경보 규칙 (ADR 0013). 문턱값은 로컬·CI 시나리오(단계 타임아웃 10초)에서 바로 보이도록 짧게 잡았다.
-# 운영 값은 ADR 0013 표를 따른다 (예: 결제 UNKNOWN 30s → 5m)
+# 경보 규칙 (ADR 0013). 그대로 읽지 않는다: Prometheus entrypoint 가 ${ALERT_*} 를 문턱값 프로필로 채운다
+# 프로필은 ../alert-profiles/ (demo = 로컬·CI 의 짧은 값, prod = 운영), 고르는 값은 ALERT_PROFILE
 groups:
   - name: commerce-saga
     rules:
       - alert: ServiceDown
         expr: up{job="services"} == 0
-        for: 30s
+        for: ${ALERT_SERVICE_DOWN_FOR}
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.service }} 가 응답하지 않음"
@@ -21,14 +21,14 @@ groups:
           description: "로그인한 사용자의 API·로그인이 멈췄다(세션은 남아 있어 Redis 가 돌아오면 그대로 이어진다). Redis 컨테이너·Pod 상태, 메모리(noeviction 이면 OOM 거절), AOF 디스크를 본다"
 
       - alert: SagaStuck
-        expr: max by (state) (commerce_saga_oldest_active_age_seconds{phase="forward"}) > 60
+        expr: max by (state) (commerce_saga_oldest_active_age_seconds{phase="forward"}) > ${ALERT_SAGA_STUCK_SECONDS}
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.state }} 단계 Saga 가 {{ $value | humanizeDuration }} 째 끝나지 않음"
           description: "정상 주문은 몇 초 안에 끝난다. 참여 서비스 장애·relay 중단을 의심. Tempo 에서 주문 id 로 trace 검색"
 
       - alert: SagaCompensationStuck
-        expr: max by (state) (commerce_saga_oldest_active_age_seconds{phase="compensating"}) > 120
+        expr: max by (state) (commerce_saga_oldest_active_age_seconds{phase="compensating"}) > ${ALERT_SAGA_COMPENSATION_STUCK_SECONDS}
         labels: {severity: critical}
         annotations:
           summary: "보상 단계 {{ $labels.state }} 가 {{ $value | humanizeDuration }} 째 끝나지 않음"
@@ -42,14 +42,14 @@ groups:
           description: "참여 서비스가 오래 응답하지 않아 주문이 취소됐다 (ADR 0007)"
 
       - alert: PaymentResultUnknown
-        expr: commerce_payment_oldest_unknown_age_seconds > 30
+        expr: commerce_payment_oldest_unknown_age_seconds > ${ALERT_PAYMENT_UNKNOWN_SECONDS}
         labels: {severity: warning}
         annotations:
           summary: "PG 결과를 모르는 결제가 {{ $value | humanizeDuration }} 째 남아 있음"
           description: "PG 조회로 확정되지 않고 있다. PG 장애·지연을 의심 (시나리오 2)"
 
       - alert: PaymentRefundPending
-        expr: commerce_payment_oldest_refund_pending_age_seconds > 60
+        expr: commerce_payment_oldest_refund_pending_age_seconds > ${ALERT_REFUND_PENDING_SECONDS}
         labels: {severity: critical}
         annotations:
           summary: "취소된 주문의 승인 결제 환불이 {{ $value | humanizeDuration }} 째 안 됨"
@@ -64,22 +64,22 @@ groups:
 
       - alert: ConsumerLagHigh
         # kafka_consumergroup_lag 는 한 번도 커밋하지 않은 파티션을 -1 로 내보내 합이 실제보다 작아진다. 그 파티션을 뺀 _sum 을 쓴다
-        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag_sum) > 20
-        for: 30s
+        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag_sum) > ${ALERT_CONSUMER_LAG}
+        for: ${ALERT_CONSUMER_LAG_FOR}
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.consumergroup }} 가 {{ $labels.topic }} 에서 {{ $value }}건 밀림"
           description: "컨슈머가 죽었거나 느리거나, 분류되지 않은 영구 오류로 파티션이 막혔다 (제자리 재시도)"
 
       - alert: OutboxBacklog
-        expr: max by (service) (commerce_outbox_oldest_pending_age_seconds) > 30
+        expr: max by (service) (commerce_outbox_oldest_pending_age_seconds) > ${ALERT_OUTBOX_BACKLOG_SECONDS}
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.service }} outbox 가 {{ $value | humanizeDuration }} 째 발행되지 않음"
           description: "스케줄러 relay 가 Kafka 에 보내지 못하고 있다 (Debezium 모드는 항상 0)"
 
       - alert: ReplicationSlotLag
-        expr: max by (service) (commerce_outbox_replication_slot_lag_bytes) > 100 * 1024 * 1024
+        expr: max by (service) (commerce_outbox_replication_slot_lag_bytes) > ${ALERT_SLOT_LAG_MIB} * 1024 * 1024
         for: 1m
         labels: {severity: critical}
         annotations:

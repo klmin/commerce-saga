@@ -2,10 +2,11 @@ name: infra
 
 # 로컬 인프라(docker-compose)가 실제로 뜨고 토픽·서비스 DB가 만들어지는지 확인한다
 # obs-s3: Loki·Tempo 의 S3 저장(infra/docker-compose.obs-s3.yml)을 RustFS 로 확인 (ADR 0040)
+# alert-rules: 경보 규칙을 문턱값 프로필(demo·prod)마다 채워 검사 (ADR 0013 "경보 문턱값")
 on:
   push:
     branches: [main]
-    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', '.github/workflows/infra.yml']
+    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', '.github/workflows/infra.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -98,3 +99,31 @@ jobs:
             jq -e 'has("AWS_ACCESS_KEY_ID") or has("AWS_SECRET_ACCESS_KEY") | not' <<< "$env" > /dev/null
             jq -e '.OBS_BUCKET == "tfd-dev" and .AWS_REGION == "us-west-2" and .OBS_S3_ENDPOINT == "s3.us-west-2.amazonaws.com" and .OBS_S3_INSECURE == "false"' <<< "$env" > /dev/null
           done
+
+  alert-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: shellcheck infra/prometheus/entrypoint.sh scripts/check-alert-rules.sh
+
+      # 프로필마다 빈 자리 없이 채워지고 promtool 을 통과하는지, demo 는 시나리오가 기대하는 값인지
+      - name: 경보 규칙 (프로필별 promtool)
+        run: scripts/check-alert-rules.sh
+
+      # EC2 는 사이트 설정(site.env)의 ALERT_PROFILE 로 고른다 (Terraform alert_profile)
+      - name: EC2 조합 (사이트 설정의 프로필)
+        run: |
+          set -euo pipefail
+          env_file="$RUNNER_TEMP/site.env"
+          printf '%s\n' ALERT_PROFILE=prod REGISTRY=ghcr.io/example/commerce-saga CADDY_MODE=host VPC_CIDR=10.0.0.0/16 > "$env_file"
+          for s in admin auth auth-service coupon-service gateway inventory-service notification-service order-service payment-service point-service product-service search-service web; do
+            n=${s//-/_}; echo "${n^^}_TAG=test" >> "$env_file"
+          done
+          profile=$(docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml \
+            --env-file "$env_file" config --format json prometheus | jq -r .services.prometheus.environment.ALERT_PROFILE)
+          echo "ALERT_PROFILE=$profile"
+          [ "$profile" = prod ]
+          [ "$(docker compose -f infra/docker-compose.yml config --format json prometheus | jq -r .services.prometheus.environment.ALERT_PROFILE)" = demo ]

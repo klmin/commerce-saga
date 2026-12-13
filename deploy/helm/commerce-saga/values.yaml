@@ -315,6 +315,12 @@ observability:
     resources:
       requests: { cpu: 50m, memory: 128Mi }
       limits: { memory: 512Mi }
+  # 경보 문턱값 (ADR 0013 "경보 문턱값"). profile 은 files/observability/alert-profiles/<이름>.env:
+  #   demo = 로컬·CI 시나리오에서 바로 보이는 짧은 값, prod = 운영 값 (EKS 는 values-eks.yaml 에서 prod)
+  # overrides 는 값 하나만 바꾼다. 이름은 프로필 파일과 같고 값은 숫자·시간만 (예: ALERT_CONSUMER_LAG: "5000")
+  alerts:
+    profile: demo
+    overrides: {}
   # 경보 전달(Discord 웹훅). URL 은 비밀값이라 여기 두지 않고 Secret 으로 만든다(deploy/README.md "경보 알림").
   # Secret 이 없으면 null receiver 로 떠서 경보는 Alertmanager UI 에서만 보인다
   alertmanager:

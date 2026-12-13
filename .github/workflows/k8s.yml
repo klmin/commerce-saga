@@ -64,6 +64,8 @@ jobs:
           diff infra/obs-s3/ensure-bucket.sh $d/obs-ensure-bucket.sh
           diff infra/prometheus/prometheus.yml $d/prometheus.yml
           diff infra/prometheus/rules/commerce.yml $d/commerce.yml
+          diff infra/prometheus/entrypoint.sh $d/prometheus-entrypoint.sh
+          diff -r infra/prometheus/alert-profiles $d/alert-profiles
           diff infra/alertmanager/alertmanager.yml $d/alertmanager.yml
           diff infra/alertmanager/entrypoint.sh $d/alertmanager-entrypoint.sh
           diff infra/grafana/provisioning/datasources/datasources.yaml $d/datasources.yaml

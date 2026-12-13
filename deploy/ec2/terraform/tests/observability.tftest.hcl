@@ -1,4 +1,4 @@
-# Loki·Tempo S3 저장 설정 (ADR 0040). AWS 계정 없이 mock 공급자로 돈다(cdn.tftest.hcl 과 같다). 사이트 설정은 ALB 주소에 달려 apply(mock)로 본다
+# 관측성 사이트 설정: Loki·Tempo S3 저장 (ADR 0040), 경보 문턱값 프로필 (ADR 0013). AWS 계정 없이 mock 공급자로 돈다(cdn.tftest.hcl 과 같다). 사이트 설정은 ALB 주소에 달려 apply(mock)로 본다
 
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -82,4 +82,70 @@ run "existing_bucket" {
     )
     error_message = "목록은 그 버킷 하나에 조건 없이 (조건을 걸면 없는 객체가 404 가 아니라 403)"
   }
+}
+
+run "alert_profile_prod_by_default" {
+  command = apply
+
+  assert {
+    condition     = contains(split("\n", aws_ssm_parameter.site_env.value), "ALERT_PROFILE=prod")
+    error_message = "EC2 는 기본으로 운영 문턱값"
+  }
+}
+
+run "alert_profile_demo" {
+  command = apply
+
+  variables {
+    alert_profile = "demo"
+  }
+
+  assert {
+    condition     = contains(split("\n", aws_ssm_parameter.site_env.value), "ALERT_PROFILE=demo")
+    error_message = "시연용 짧은 문턱값도 고를 수 있다"
+  }
+}
+
+run "alert_profile_unknown" {
+  command = plan
+
+  variables {
+    alert_profile = "staging"
+  }
+
+  expect_failures = [var.alert_profile]
+}
+
+run "alert_overrides" {
+  command = apply
+
+  variables {
+    alert_overrides = { ALERT_CONSUMER_LAG = "5000", ALERT_SLOT_LAG_MIB = "4096" }
+  }
+
+  assert {
+    condition = alltrue([for line in ["ALERT_PROFILE=prod", "ALERT_CONSUMER_LAG=5000", "ALERT_SLOT_LAG_MIB=4096"] :
+    contains(split("\n", aws_ssm_parameter.site_env.value), line)])
+    error_message = "프로필은 그대로, 준 값만 사이트 설정에"
+  }
+}
+
+run "alert_overrides_unknown_name" {
+  command = plan
+
+  variables {
+    alert_overrides = { ALERT_CONSUMER_LAGG = "5000" }
+  }
+
+  expect_failures = [var.alert_overrides]
+}
+
+run "alert_overrides_not_a_number" {
+  command = plan
+
+  variables {
+    alert_overrides = { ALERT_CONSUMER_LAG = "1 or vector(1)" }
+  }
+
+  expect_failures = [var.alert_overrides]
 }

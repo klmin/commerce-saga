@@ -317,7 +317,15 @@ metadata:
 data:
   prometheus.yml: |-
 {{ $promConfig | indent 4 }}
+  entrypoint.sh: |-
+{{ .Files.Get (printf "%s/prometheus-entrypoint.sh" $files) | indent 4 }}
 ---
+# 경보 규칙은 ${ALERT_*} 자리가 있는 원본이다. entrypoint 가 프로필(alert-profiles)과 env 로 채워 /tmp/prometheus-rules 에 둔다 (ADR 0013 "경보 문턱값")
+{{- $alerts := $o.alerts }}
+{{- $profiles := .Files.Glob (printf "%s/alert-profiles/*.env" $files) }}
+{{- if not (.Files.Get (printf "%s/alert-profiles/%s.env" $files $alerts.profile)) }}
+{{- fail (printf "observability.alerts.profile=%s: 없는 프로필 (files/observability/alert-profiles/*.env)" $alerts.profile) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -326,6 +334,17 @@ metadata:
 data:
   commerce.yml: |-
 {{ .Files.Get (printf "%s/commerce.yml" $files) | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-alert-profiles
+  labels: {{- include "commerce.labels" (dict "name" "prometheus" "root" $root) | nindent 4 }}
+data:
+{{- range $path, $_ := $profiles }}
+  {{ base $path }}: |-
+{{ $root.Files.Get $path | indent 4 }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -342,16 +361,22 @@ spec:
     metadata:
       labels: {{- include "commerce.labels" (dict "name" "prometheus" "root" $root) | nindent 8 }}
       annotations:
-        checksum/config: {{ printf "%s%s" $promConfig (.Files.Get (printf "%s/commerce.yml" $files)) | sha256sum }}
+        checksum/config: {{ printf "%s%s%s%s" $promConfig (.Files.Get (printf "%s/commerce.yml" $files)) (.Files.Get (printf "%s/prometheus-entrypoint.sh" $files)) ($profiles.AsConfig) | sha256sum }}
     spec:
       containers:
         - name: prometheus
           image: {{ $o.prometheus.image }}
+          command: ["/bin/sh", "/etc/prometheus/entrypoint.sh"]
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
             - --storage.tsdb.retention.time=2d
             - --web.enable-remote-write-receiver
+          env:
+            - { name: ALERT_PROFILE, value: {{ $alerts.profile | quote }} }
+            {{- range $k, $v := $alerts.overrides }}
+            - { name: {{ $k }}, value: {{ $v | toString | quote }} }
+            {{- end }}
           ports:
             - { name: http, containerPort: 9090 }
           readinessProbe:
@@ -359,7 +384,9 @@ spec:
             periodSeconds: 5
           volumeMounts:
             - { name: config, mountPath: /etc/prometheus/prometheus.yml, subPath: prometheus.yml }
+            - { name: config, mountPath: /etc/prometheus/entrypoint.sh, subPath: entrypoint.sh }
             - { name: rules, mountPath: /etc/prometheus/rules }
+            - { name: alert-profiles, mountPath: /etc/prometheus/alert-profiles }
             - { name: data, mountPath: /prometheus }
           resources: {{- toYaml $o.prometheus.resources | nindent 12 }}
       volumes:
@@ -367,6 +394,8 @@ spec:
           configMap: { name: prometheus-config }
         - name: rules
           configMap: { name: prometheus-rules }
+        - name: alert-profiles
+          configMap: { name: prometheus-alert-profiles }
         - name: data
           emptyDir: {}
 ---
