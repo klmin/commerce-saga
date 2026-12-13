@@ -1,10 +1,11 @@
 name: infra
 
 # 로컬 인프라(docker-compose)가 실제로 뜨고 토픽·서비스 DB가 만들어지는지 확인한다
+# obs-s3: Loki·Tempo 의 S3 저장(infra/docker-compose.obs-s3.yml)을 RustFS 로 확인 (ADR 0040)
 on:
   push:
     branches: [main]
-    paths: ['infra/**', '.github/workflows/infra.yml']
+    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', '.github/workflows/infra.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -64,3 +65,16 @@ jobs:
       - name: Logs
         if: failure()
         run: docker compose -f infra/docker-compose.yml logs
+
+  obs-s3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: shellcheck scripts/smoke-obs-s3.sh
+
+      # 정상 종료로 S3 에 올라가고, WAL 볼륨까지 지워도 S3 에서 다시 찾는지. 같은 버킷의 화면 파일은 그대로
+      - name: Loki·Tempo S3 저장 (RustFS)
+        run: scripts/smoke-obs-s3.sh

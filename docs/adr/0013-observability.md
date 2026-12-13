@@ -158,7 +158,7 @@ Prometheus (규칙 평가) ──firing/resolved──▶ Alertmanager (묶기·
 - 한계
   - 문맥 없이 시작하는 작업은 새 trace가 된다: 단계 타임아웃 재전송(`SagaTimeoutService`), 결제 보정 후 응답(`PaymentReconcileService`), traceparent가 없던 예전 메시지. 이때도 리스너 span에 orderId가 붙어 있어 주문 id 검색으로 같은 주문의 trace들을 모아 볼 수 있다. 재전송까지 원래 trace에 잇고 싶다면 Saga 행에 처음 traceparent를 저장해 두는 방법이 있다(필요해지면) → 후속 10 에서 Saga·결제 행에 마지막 trace 문맥을 저장해 재전송·보정도 같은 trace 에 잇는다 ([ADR 0022](0022-saga-trace-continuity.md))
   - DB 쿼리(JDBC) span은 없다. 서비스 안에서 느린 곳은 지금은 처리 span 길이로만 본다
-  - Tempo는 로컬 디스크·24시간 보존이다. 운영이면 오브젝트 스토리지와 보존 기간을 정한다. Loki 도 로컬 디스크이고 컨테이너를 내리면 사라진다
+  - Tempo는 로컬 디스크·24시간 보존이다. 운영이면 오브젝트 스토리지와 보존 기간을 정한다. Loki 도 로컬 디스크이고 컨테이너를 내리면 사라진다. 운영(버킷이 있는 환경)은 S3 로: [ADR 0040](0040-observability-s3-storage.md)
   - 로그 appender 는 기동이 끝난 뒤 붙으므로 기동 중 로그는 Loki 에 없다(콘솔에는 있다). trace 문맥 밖의 로그(주기 작업, 기동)는 trace_id 없이 들어간다
   - 경보 문턱값은 시연용으로 짧다(위 표). Prometheus 규칙 파일은 환경 변수를 받지 않으므로 운영에서는 규칙 파일을 따로 둔다
   - 메트릭 게이지는 스크레이프마다 DB 집계 쿼리를 한 번 돈다(2초 캐시). 인스턴스가 여럿이면 같은 값이 인스턴스마다 나오므로 경보는 `max`로 묶는다
