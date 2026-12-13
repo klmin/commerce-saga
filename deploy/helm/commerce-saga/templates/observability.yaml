@@ -185,6 +185,9 @@ metadata:
   labels: {{- include "commerce.labels" (dict "name" "alloy" "root" $root) | nindent 4 }}
 spec:
   clusterIP: None
+  # 준비 전 Pod 도 내준다: 첫 Pod 가 자기 주소를 찾기 전에 받은 trace 를 보낼 곳이 없어 503 으로 답했다(CI kind).
+  # clustering 도 서로 찾기 전에 준비를 기다리지 않는다
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: alloy
   ports:

@@ -216,14 +216,16 @@ jobs:
           for _ in $(seq 1 30); do peers=$(q 'min(cluster_node_peers{job="alloy", state="participant"})'); [ "$peers" = 2 ] && break; sleep 2; done
           echo "클러스터 참여 $peers/2"
           [ "$peers" = 2 ]
-          total=0
+          urls=""
           for pod in $(kubectl -n commerce get pods -l app.kubernetes.io/name=alloy -o jsonpath='{.items[*].metadata.name}'); do
-            n=$(kubectl get --raw "/api/v1/namespaces/commerce/pods/$pod:12345/proxy/api/v0/web/components/prometheus.scrape.services" | jq '.debugInfo | length')
-            echo "$pod 서비스 수집 대상 $n"
-            total=$((total + n))
+            mine=$(kubectl get --raw "/api/v1/namespaces/commerce/pods/$pod:12345/proxy/api/v0/web/components/prometheus.scrape.services" \
+              | jq -r '.debugInfo[].body[] | select(.name == "url") | .value.value')
+            echo "$pod 서비스 수집 대상 $(grep -c . <<< "$mine")"
+            urls+="$mine"$'\n'
           done
-          echo "합 $total/9"
-          [ "$total" = 9 ]
+          all=$(grep -c . <<< "$urls"); distinct=$(grep . <<< "$urls" | sort -u | wc -l); series=$(q 'count(up{job="services"})')
+          echo "두 Pod 합 $all, 서로 다른 주소 $distinct, up 시계열 $series"
+          [ "$all" = "$distinct" ] && [ "$distinct" = "$series" ]
           [ "$(q 'ALERTS{alertname="CollectorPeerMissing"}')" = none ]
 
       - name: 상태·로그
