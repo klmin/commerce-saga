@@ -89,13 +89,13 @@
 
 ## 9. 관측성 (Alloy · Tempo · Loki · Prometheus · Grafana)
 
-현재: 모두 replicas 1, 저장은 emptyDir(파드가 바뀌면 사라짐). 로컬에서 1 시간 관찰했을 때 상한 대비 Grafana 81~88%, Alloy 52→72%, tempo 는 상위 5 위 밖.
+현재: 모두 replicas 1, 저장은 emptyDir(파드가 바뀌면 사라짐). Loki·Tempo 는 `observability.storage.bucket` 을 주면 S3 + WAL PVC([ADR 0040](adr/0040-observability-s3-storage.md), deploy/README.md). 로컬에서 1 시간 관찰했을 때 상한 대비 Grafana 81~88%, Alloy 52→72%, tempo 는 상위 5 위 밖.
 
 | 구성 요소 | 현재 위험 | 운영 |
 |---|---|---|
 | **Alloy** | 하나가 모든 trace·로그·메트릭을 받는다(SPOF). 죽으면 그동안 수집이 끊긴다 | 역할을 나눈다. 수집(OTLP 받기)은 Deployment 2+ 뒤에 Service. 메트릭 긁기는 clustering 으로 대상 나눠 갖기. tail sampling 을 하면 앞단에 `otelcol.exporter.loadbalancing`(routing_key = traceID)을 두어 같은 trace 가 같은 파드로 가게 |
-| **Tempo** | 검색이 메모리를 많이 쓴다(512Mi 에서 1 시간 검색 한 번에 OOM). emptyDir | 저장은 S3. 규모가 크면 분산 모드(distributor·ingester·querier 분리). limit 과 `GOMEMLIMIT`(limit 의 ~90%)을 함께 |
-| **Loki** | emptyDir | 저장은 S3, 보존 기간 설정. 규모가 크면 SimpleScalable(read/write/backend) |
+| **Tempo** | 검색이 메모리를 많이 쓴다(512Mi 에서 1 시간 검색 한 번에 OOM). 기본 emptyDir(S3 는 값으로 켬, 보존 7일) | 저장은 S3(차트에 있음). 규모가 크면 분산 모드(distributor·ingester·querier 분리). limit 과 `GOMEMLIMIT`(limit 의 ~90%)을 함께 |
+| **Loki** | 기본 emptyDir(S3 는 값으로 켬, 보존 14일) | 저장은 S3(차트에 있음). 규모가 크면 SimpleScalable(read/write/backend) |
 | **Prometheus** | 보존 2 일, emptyDir, 하나 | 장기 보존·이중화는 Mimir 또는 Thanos(S3). 또는 관리형(Amazon Managed Prometheus)으로 remote_write |
 | **Grafana** | sqlite(파드 안), 하나 | 대시보드·데이터소스는 프로비저닝(이미 파일로 관리). 사용자·설정을 남기려면 외부 DB. 메모리는 대시보드를 그릴 때 쓰니 limit 512Mi 이상 |
 

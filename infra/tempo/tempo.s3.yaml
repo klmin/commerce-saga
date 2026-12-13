@@ -27,7 +27,7 @@ storage:
       path: /var/tempo/wal
     s3:
       bucket: ${OBS_BUCKET}
-      prefix: tempo
+      prefix: ${OBS_PREFIX:-}tempo
       endpoint: ${OBS_S3_ENDPOINT}
       region: ${AWS_REGION}
       insecure: ${OBS_S3_INSECURE:-false}

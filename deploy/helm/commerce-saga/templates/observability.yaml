@@ -5,11 +5,54 @@
 #   prometheus ──firing 경보──▶ alertmanager (심각도별 묶기) ──▶ Discord 웹훅 (Secret 이 없으면 null receiver)
 #   grafana: Tempo·Loki·Prometheus 데이터 소스(span ↔ 로그 링크)와 대시보드 commerce-saga
 # Service 이름이 compose 의 컨테이너 이름과 같아서 설정 파일(files/observability, infra/ 의 사본)을 그대로 쓴다.
-# 저장은 emptyDir 이다(Pod 가 바뀌면 사라짐). 로컬·CI 확인용이고 운영이면 오브젝트 스토리지·보존 기간을 정한다
+# Loki·Tempo 저장은 기본 emptyDir 이다(Pod 가 바뀌면 사라짐, 로컬 확인용). observability.storage.bucket 이 있으면 S3 + WAL PVC (ADR 0040)
 {{- if .Values.observability.enabled }}
 {{- $root := . }}
 {{- $o := .Values.observability }}
 {{- $files := "files/observability" }}
+{{- $s3 := ne $o.storage.bucket "" }}
+{{- $tempoFile := ternary "tempo.s3.yaml" "tempo.yaml" $s3 }}
+{{- $lokiFile := ternary "loki.s3.yaml" "loki.yaml" $s3 }}
+{{- if $s3 }}
+---
+# loki·tempo 가 S3 에 접근할 때 쓰는 계정. IRSA 면 annotations 에 역할, Pod Identity 면 이 이름에 역할을 연결한다
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: observability-storage
+  labels: {{- include "commerce.labels" (dict "name" "observability-storage" "root" $root) | nindent 4 }}
+  {{- with $o.storage.serviceAccountAnnotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- if $o.storage.createBucket }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: obs-scripts
+  labels: {{- include "commerce.labels" (dict "name" "observability-storage" "root" $root) | nindent 4 }}
+data:
+  ensure-bucket.sh: |-
+{{ .Files.Get (printf "%s/obs-ensure-bucket.sh" $files) | indent 4 }}
+{{- end }}
+{{- range $name := list "loki" "tempo" }}
+---
+# S3 에 올리기 전 WAL. Pod 가 바뀌어도 남고 다시 뜨면 이어서 올린다 (RWO 라 Deployment 는 Recreate)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-wal
+  labels: {{- include "commerce.labels" (dict "name" $name "root" $root) | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with $root.Values.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $o.storage.walStorage }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -118,7 +161,7 @@ metadata:
   labels: {{- include "commerce.labels" (dict "name" "tempo" "root" $root) | nindent 4 }}
 data:
   tempo.yaml: |-
-{{ .Files.Get (printf "%s/tempo.yaml" $files) | indent 4 }}
+{{ .Files.Get (printf "%s/%s" $files $tempoFile) | indent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -135,16 +178,23 @@ spec:
     metadata:
       labels: {{- include "commerce.labels" (dict "name" "tempo" "root" $root) | nindent 8 }}
       annotations:
-        checksum/config: {{ .Files.Get (printf "%s/tempo.yaml" $files) | sha256sum }}
+        checksum/config: {{ .Files.Get (printf "%s/%s" $files $tempoFile) | sha256sum }}
     spec:
+      {{- if $s3 }}
+      {{- include "commerce.obsStoragePod" $root | nindent 6 }}
+      {{- end }}
       containers:
         - name: tempo
           image: {{ $o.tempo.image }}
-          args: ["-config.file=/etc/tempo/tempo.yaml"]
-          {{- with $o.tempo.goMemLimit }}
+          args: ["-config.file=/etc/tempo/tempo.yaml"{{ if $s3 }}, "-config.expand-env=true"{{ end }}]
           env:
+            {{- with $o.tempo.goMemLimit }}
             - { name: GOMEMLIMIT, value: {{ . | quote }} }
-          {{- end }}
+            {{- end }}
+            {{- if $s3 }}
+            {{- include "commerce.obsStorageEnv" $root | nindent 12 }}
+            - { name: TEMPO_RETENTION, value: {{ $o.tempo.retention | quote }} }
+            {{- end }}
           ports:
             - { name: http, containerPort: 3200 }
             - { name: otlp-http, containerPort: 4318 }
@@ -154,13 +204,22 @@ spec:
             periodSeconds: 5
           volumeMounts:
             - { name: config, mountPath: /etc/tempo }
-            - { name: data, mountPath: /tmp/tempo }
+            - { name: data, mountPath: {{ ternary "/var/tempo" "/tmp/tempo" $s3 }} }
           resources: {{- toYaml $o.tempo.resources | nindent 12 }}
       volumes:
         - name: config
           configMap: { name: tempo-config }
+        {{- if $s3 }}
+        - name: data
+          persistentVolumeClaim: { claimName: tempo-wal }
+        {{- if $o.storage.createBucket }}
+        - name: obs-scripts
+          configMap: { name: obs-scripts }
+        {{- end }}
+        {{- else }}
         - name: data
           emptyDir: {}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -182,7 +241,7 @@ metadata:
   labels: {{- include "commerce.labels" (dict "name" "loki" "root" $root) | nindent 4 }}
 data:
   loki.yaml: |-
-{{ .Files.Get (printf "%s/loki.yaml" $files) | indent 4 }}
+{{ .Files.Get (printf "%s/%s" $files $lokiFile) | indent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -199,12 +258,20 @@ spec:
     metadata:
       labels: {{- include "commerce.labels" (dict "name" "loki" "root" $root) | nindent 8 }}
       annotations:
-        checksum/config: {{ .Files.Get (printf "%s/loki.yaml" $files) | sha256sum }}
+        checksum/config: {{ .Files.Get (printf "%s/%s" $files $lokiFile) | sha256sum }}
     spec:
+      {{- if $s3 }}
+      {{- include "commerce.obsStoragePod" $root | nindent 6 }}
+      {{- end }}
       containers:
         - name: loki
           image: {{ $o.loki.image }}
-          args: ["-config.file=/etc/loki/loki.yaml"]
+          args: ["-config.file=/etc/loki/loki.yaml"{{ if $s3 }}, "-config.expand-env=true"{{ end }}]
+          {{- if $s3 }}
+          env:
+            {{- include "commerce.obsStorageEnv" $root | nindent 12 }}
+            - { name: LOKI_RETENTION, value: {{ $o.loki.retention | quote }} }
+          {{- end }}
           ports:
             - { name: http, containerPort: 3100 }
           readinessProbe:
@@ -212,13 +279,22 @@ spec:
             periodSeconds: 5
           volumeMounts:
             - { name: config, mountPath: /etc/loki }
-            - { name: data, mountPath: /tmp/loki }
+            - { name: data, mountPath: {{ ternary "/loki" "/tmp/loki" $s3 }} }
           resources: {{- toYaml $o.loki.resources | nindent 12 }}
       volumes:
         - name: config
           configMap: { name: loki-config }
+        {{- if $s3 }}
+        - name: data
+          persistentVolumeClaim: { claimName: loki-wal }
+        {{- if $o.storage.createBucket }}
+        - name: obs-scripts
+          configMap: { name: obs-scripts }
+        {{- end }}
+        {{- else }}
         - name: data
           emptyDir: {}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
