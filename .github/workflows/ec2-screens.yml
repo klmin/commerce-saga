@@ -1,0 +1,39 @@
+name: ec2-screens
+
+# EC2 화면 정적 파일을 S3 에 올리는 스크립트·CloudFront Function 확인 (ADR 0039). AWS 계정 없이 돈다
+# - SPA 함수(deploy/ec2/terraform/spa-index.js): node --test
+# - upload-screens.sh: release/eks 의 release-tags.yaml 이 가리키는 GHCR 이미지를 RustFS(S3 호환)에 실제로 올려 Cache-Control·Content-Type 확인
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/ec2/upload-screens.sh'
+      - 'deploy/ec2/check-cdn.sh'
+      - 'deploy/ec2/tests/**'
+      - 'deploy/ec2/terraform/spa-index.js'
+      - '.github/workflows/ec2-screens.yml'
+  # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: shellcheck deploy/ec2/upload-screens.sh deploy/ec2/check-cdn.sh deploy/ec2/tests/upload-screens-test.sh
+
+      - name: SPA 함수
+        run: node --test deploy/ec2/tests/spa-index.test.mjs
+
+      - name: 업로드 (RustFS)
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin release/eks
+          git show FETCH_HEAD:deploy/argocd/apps/release-tags.yaml > "$RUNNER_TEMP/release-tags.yaml"
+          deploy/ec2/tests/upload-screens-test.sh "$RUNNER_TEMP/release-tags.yaml" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/commerce-saga"

@@ -114,3 +114,5 @@ S3 로 옮긴 화면의 nginx 컨테이너도 당분간 띄운다(작다, 약 10
   CloudFront 는 사용자 주소를 붙인 뒤 넘기므로 그 왼쪽(브라우저가 넣은 값)까지는 믿지 않는다
 - 25-2 업로드(`deploy/ec2/upload-screens.sh`, deploy-ec2 의 "화면 파일 S3 에 올리기"): 저장소 변수 `SCREENS_BUCKET` 이 있으면 서버 배포 뒤 세 화면을 올린다.
   GHCR 이미지는 공개라 로그인 없이 받는다. 이미지의 `index.html` 이 `<base href="/">`(호스트 방식)인지 확인하고, nginx 기본 이미지의 `50x.html` 은 올리지 않는다
+- 25-3 확인 도구: CI `ec2-screens` 가 업로드 스크립트를 RustFS(S3 호환)에 실제로 돌려(release/eks 의 화면 이미지) Cache-Control·Content-Type·옛 자산 남김을 보고,
+  SPA 함수는 `node --test` 로 본다. 전환한 도메인은 `deploy/ec2/check-cdn.sh` 로 확인한다(S3 응답은 `Server: AmazonS3`·`x-amz-request-id` 로 가린다)
