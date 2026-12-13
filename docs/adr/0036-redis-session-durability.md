@@ -120,6 +120,8 @@ StatefulSet 만 쓴다. EC2 는 Docker 볼륨이 루트 EBS 에 있고 그 디�
   인증 화면은 CSRF·기기 API 가 이 503 이면 "잠시 후 다시"를 보여 준다
 - Gateway 가 토큰을 갱신하다 auth-service 가 503(그쪽 Redis 를 다시 잡는 중) 등으로 잠시 답하지 못하면, 세션을 끝내지 않고 같은 503 으로 답한다.
   세션을 끝내고 401 로 답하는 것은 거절(`invalid_grant`·`invalid_token` 등)뿐이다(`RefreshFailureFilter`, 시나리오 27 "되살린 직후 가끔 로그아웃")
+- Redis 가 돌아오면 Gateway·auth-service 모두 1초 안에 다시 붙는다(`RedisReconnectConfig`, `REDIS_RECONNECT_MAX_DELAY`). Lettuce 기본은 1ms 부터
+  두 배씩 최대 30초를 기다려, Redis 가 수십 초 멈추면 돌아와도 한쪽이 몇 초~30초 더 503 이었다(시나리오 27)
 - 지표 `gateway_session_store_unavailable_total`·`auth_session_store_unavailable_total`, 경보 `SessionStoreUnavailable`(1분 동안 늘고 1분 더 이어지면, critical)
 
 ## 결과
