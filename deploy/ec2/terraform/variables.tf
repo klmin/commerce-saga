@@ -118,6 +118,28 @@ variable "observability_bucket" {
   default     = ""
 }
 
+variable "alert_profile" {
+  description = "경보 문턱값 프로필: prod(운영 값) 또는 demo(로컬·CI 의 짧은 값, 시연용). infra/prometheus/alert-profiles/ (ADR 0013 \"경보 문턱값\")"
+  type        = string
+  default     = "prod"
+
+  validation {
+    condition     = contains(["prod", "demo"], var.alert_profile)
+    error_message = "alert_profile 은 prod 또는 demo"
+  }
+}
+
+variable "alert_overrides" {
+  description = "경보 문턱값 하나씩 바꾸기 (예: { ALERT_CONSUMER_LAG = \"5000\" }). 이름은 infra/prometheus/alert-profiles/*.env 와 같고 값은 숫자·시간 단위"
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for k, v in var.alert_overrides : contains(local.alert_threshold_names, k) && can(regex("^[0-9]+(\\.[0-9]+)?(ms|s|m|h|d)?$", v))])
+    error_message = "alert_overrides 의 이름은 alert-profiles/*.env 에 있는 것, 값은 숫자·시간 단위 (예: 5000, 2m)"
+  }
+}
+
 variable "alb_cloudfront_only" {
   description = "ALB 가 우리 CloudFront 를 거친 요청만 받는다(들어오는 대역 = CloudFront 접두사 목록, 비밀 헤더가 없으면 403). DNS 를 CloudFront 로 옮긴 뒤 켠다 (ADR 0039)"
   type        = bool

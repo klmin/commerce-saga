@@ -22,6 +22,8 @@
 
 # Loki·Tempo 를 이미 있는 S3 버킷에 (ADR 0040). 그 버킷의 loki/·tempo/ 아래만 쓰고, 비우면 서버 디스크(컨테이너를 다시 만들면 사라짐)
 # observability_bucket = "tfd-dev"
+# alert_profile = "demo"   # 경보 문턱값. 기본 prod(운영 값), demo 는 시연용 짧은 값 (ADR 0013)
+# alert_overrides = { ALERT_CONSUMER_LAG = "5000" }   # 값 하나만 (이름은 infra/prometheus/alert-profiles/*.env)
 
 # Cloudflare 프록시(주황 구름)를 켜면 ALB 에는 Cloudflare 만 들어오게 (https://www.cloudflare.com/ips/)
 # alb_ingress_cidrs = ["173.245.48.0/20", "103.21.244.0/22", "..."]

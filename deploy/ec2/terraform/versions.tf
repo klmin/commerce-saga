@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.6"
+  required_version = ">= 1.9" # 변수 검사가 local 을 본다 (alert_overrides)
 
   required_providers {
     aws = {
