@@ -170,3 +170,42 @@ prometheus.relabel "kubelet" {
 {{- define "commerce.hostOf" -}}
 {{- (split ":" (urlParse .).host)._0 -}}
 {{- end -}}
+
+{{/*
+Loki·Tempo S3 저장 (ADR 0040). observability.storage.bucket 이 있을 때 loki·tempo Pod 에 같이 붙는 것.
+설정 파일(files/observability/*.s3.yaml)은 이 환경변수를 -config.expand-env 로 읽는다
+*/}}
+{{- define "commerce.obsStorageEnv" -}}
+{{- $s := .Values.observability.storage -}}
+- { name: OBS_BUCKET, value: {{ $s.bucket | quote }} }
+- { name: OBS_PREFIX, value: {{ $s.prefix | quote }} }
+- { name: OBS_S3_ENDPOINT, value: {{ $s.endpoint | default (printf "s3.%s.amazonaws.com" $s.region) | quote }} }
+- { name: OBS_S3_INSECURE, value: {{ $s.insecure | toString | quote }} }
+- { name: AWS_REGION, value: {{ $s.region | quote }} }
+{{- with $s.credentialsSecret }}
+- name: AWS_ACCESS_KEY_ID
+  valueFrom: { secretKeyRef: { name: {{ . }}, key: access-key } }
+- name: AWS_SECRET_ACCESS_KEY
+  valueFrom: { secretKeyRef: { name: {{ . }}, key: secret-key } }
+{{- end }}
+{{- end }}
+
+{{/* 버킷이 없으면 만드는 initContainer (createBucket) 와 Pod 공통 설정. 이미지가 uid 10001 이라 PVC 를 그 그룹으로 */}}
+{{- define "commerce.obsStoragePod" -}}
+{{- $s := .Values.observability.storage -}}
+serviceAccountName: observability-storage
+securityContext:
+  fsGroup: 10001
+{{- if $s.createBucket }}
+initContainers:
+  - name: ensure-bucket
+    image: {{ $s.bucketInitImage }}
+    command: ["sh", "/scripts/ensure-bucket.sh"]
+    env: {{- include "commerce.obsStorageEnv" . | nindent 6 }}
+    volumeMounts:
+      - { name: obs-scripts, mountPath: /scripts }
+    resources:
+      requests: { cpu: 10m, memory: 64Mi }
+      limits: { memory: 256Mi }
+{{- end }}
+{{- end }}

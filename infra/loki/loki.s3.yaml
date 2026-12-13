@@ -24,7 +24,7 @@ common:
 storage_config:
   use_thanos_objstore: true
   object_store:
-    storage_prefix: loki
+    storage_prefix: ${OBS_PREFIX:-}loki
     s3:
       bucket_name: ${OBS_BUCKET}
       endpoint: ${OBS_S3_ENDPOINT}

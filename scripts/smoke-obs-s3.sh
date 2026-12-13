@@ -17,6 +17,8 @@ bucket=obs-smoke
 
 # 주소·키는 덧붙임 파일의 기본값(로컬 compose 의 RustFS) 그대로, 버킷 이름만 바꾼다
 export OBS_BUCKET=$bucket
+# 접두사를 주면(예: OBS_PREFIX=eks- → eks-loki/·eks-tempo/) 그 아래로 본다
+prefix=${OBS_PREFIX:-}
 # 확인용 aws cli (호스트에서 RustFS 를 본다)
 export AWS_ACCESS_KEY_ID=rustfs-local AWS_SECRET_ACCESS_KEY=rustfs-local-secret AWS_DEFAULT_REGION=us-east-1
 
@@ -79,10 +81,10 @@ compose stop loki tempo > /dev/null
 for svc in loki tempo; do
   check "$svc 정상 종료 (강제 종료면 137)" "0" "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -aq "$svc")")"
 done
-check "loki/ 아래 chunk" "true" "$(keys | grep -q '^loki/fake/' && echo true || echo false)"
-check "loki/ 아래 인덱스" "true" "$(keys | grep -q '^loki/index/index_' && echo true || echo false)"
-check "tempo/ 아래 block" "true" "$(keys | grep -q '^tempo/single-tenant/.*/meta.json$' && echo true || echo false)"
-check "그 밖의 키는 화면 파일뿐" "web/index.html" "$(keys | grep -v -e '^loki/' -e '^tempo/' | paste -sd, -)"
+check "${prefix}loki/ 아래 chunk" "true" "$(keys | grep -q "^${prefix}loki/fake/" && echo true || echo false)"
+check "${prefix}loki/ 아래 인덱스" "true" "$(keys | grep -q "^${prefix}loki/index/index_" && echo true || echo false)"
+check "${prefix}tempo/ 아래 block" "true" "$(keys | grep -q "^${prefix}tempo/single-tenant/.*/meta.json$" && echo true || echo false)"
+check "그 밖의 키는 화면 파일뿐" "web/index.html" "$(keys | grep -v -e "^${prefix}loki/" -e "^${prefix}tempo/" | paste -sd, -)"
 
 echo "볼륨(WAL)까지 지우고 다시 띄워도 S3 에서 찾는다"
 compose rm -f loki tempo obs-bucket-init > /dev/null

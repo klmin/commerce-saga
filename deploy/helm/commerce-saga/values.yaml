@@ -265,6 +265,26 @@ observability:
   traceSamplingPercent: "100"
   # trace·로그의 deployment.environment.name. 같은 Loki·Tempo 에 여러 환경이 섞여도 나눠 볼 수 있게 한다
   environment: local
+  # Loki·Tempo 저장 (ADR 0040). bucket 이 비면 emptyDir(지금 그대로, Pod 가 바뀌면 사라짐).
+  # 있으면 그 버킷의 <prefix>loki/·<prefix>tempo/ 아래 S3 에 두고, 아직 안 올린 WAL 은 PVC 에 둔다(files/observability/*.s3.yaml)
+  storage:
+    bucket: ""
+    # 같은 버킷을 환경 여럿이 쓸 때 나눈다 (예: eks- → eks-loki/·eks-tempo/). Loki 가 영문·숫자·대시만 받아 / 는 못 쓴다
+    prefix: ""
+    region: us-east-1
+    # 비우면 s3.<region>.amazonaws.com. 클러스터 안 RustFS 면 rustfs:9000 + insecure
+    endpoint: ""
+    insecure: false
+    # 키 Secret(access-key·secret-key). 비우면 키 없이: IRSA·EKS Pod Identity·노드 역할 (AWS SDK 기본 순서)
+    credentialsSecret: ""
+    # loki·tempo 가 쓰는 ServiceAccount(observability-storage)의 annotations. IRSA 면 eks.amazonaws.com/role-arn,
+    # Pod Identity 면 비우고 클러스터에서 이 ServiceAccount 에 역할을 연결한다
+    serviceAccountAnnotations: {}
+    # 버킷이 없으면 만든다(404 일 때만, initContainer). 직접 띄운 저장소(RustFS)용. AWS 의 이미 있는 버킷이면 끈다
+    createBucket: false
+    bucketInitImage: amazon/aws-cli:2.43.7
+    # WAL PVC 크기 (S3 에 올리기 전 최대 2시간 분)
+    walStorage: 2Gi
   alloy:
     image: grafana/alloy:v1.21.3
     # trace·로그에 더해 메트릭 수집(서비스·관측성 스택·노드 컨테이너 지표)까지 한다. 트래픽 없이 ~170Mi,
@@ -281,11 +301,15 @@ observability:
       limits: { memory: 1Gi }
     # Go 런타임 메모리 목표(GOMEMLIMIT). limit 의 약 90% 로 두면 한도에 닿기 전에 GC 가 먼저 돈다. limit 을 바꾸면 같이 바꾼다
     goMemLimit: 900MiB
+    # S3 저장일 때 보존 기간 (compactor 가 지운다)
+    retention: 168h
   loki:
     image: grafana/loki:3.7.9
     resources:
       requests: { cpu: 50m, memory: 128Mi }
       limits: { memory: 512Mi }
+    # S3 저장일 때 보존 기간 (compactor 가 지운다)
+    retention: 336h
   prometheus:
     image: prom/prometheus:v3.15.1
     resources:
