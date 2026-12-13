@@ -35,7 +35,9 @@ Loki(로그)·Tempo(trace)는 모든 환경이 로컬 확인용 설정 하나를
 - **없으면 만든다**: Loki·Tempo 는 버킷을 만들지 않으므로 `obs-bucket-init` 이 먼저 확인한다. 404 일 때만 만들고(product-service 의 `ensureBucket` 과 같다),
   이미 있거나 확인할 권한이 없으면(403) 그대로 둔다. EC2 처럼 버킷이 이미 있는 곳에서는 아무것도 만들지 않는다
 - **같이 쓰는 버킷은 접두사 단위로 막는다**(26-2)
-  - 인스턴스 역할에는 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, 목록은 같은 접두사 조건으로 준다
+  - 인스턴스 역할에는 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, 목록(`ListBucket`)은 그 버킷 하나에 조건 없이 준다.
+    S3 는 버킷 목록 권한이 없으면 없는 객체 조회에 404 대신 403 을 내는데, 객체 조회에는 `s3:prefix` 가 없어 접두사 조건부 권한이 적용되지 않는다.
+    조건을 걸면 Tempo 가 compaction 으로 사라진 메타데이터 같은 정상적인 "없음"을 권한 오류로 받는다. 대신 이 역할은 버킷의 다른 키 이름도 볼 수 있다(내용은 못 읽는다)
   - S3 수명 주기 설정은 버킷에 하나뿐이라 Terraform 이 쓰면 그 버킷에 있던 규칙을 통째로 덮는다. Terraform 이 만들지 않은 버킷에는 걸지 않는다(보존은 3 의 compactor 로 충분하다)
   - 화면 버킷(ADR 0039)을 같이 쓰게 되면 CloudFront(OAC)가 버킷 전체(`/*`)를 읽으므로, 그때는 버킷 정책의 읽기를 화면 접두사(`web/*`·`admin/*`·`auth/*`)로 좁힌다. 지금 EC2 는 화면 버킷이 아닌 버킷을 쓴다
 
@@ -84,7 +86,7 @@ S3 에 올리기 전(최근 수십 분~2시간)의 데이터는 로컬 WAL 에 �
   WAL 볼륨까지 지우고 다시 띄워도 S3 에서 같은 로그·trace 를 찾는지 본다
 - 26-2 EC2: Terraform `observability_bucket`(이미 있는 버킷 이름, 비우면 서버 디스크).
   `data "aws_s3_bucket"` 으로 있는지 보고(없으면 plan 실패) 버킷의 리전(`bucket_region`, EC2 와 다를 수 있다)으로 사이트 설정에 `OBS_BUCKET`·`OBS_S3_REGION`·`OBS_S3_ENDPOINT`·`OBS_S3_INSECURE=false` 를 넣는다.
-  인스턴스 역할 정책 `s3-observability`: 객체는 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, `ListBucket` 은 `s3:prefix` 가 `loki`·`loki/*`·`tempo`·`tempo/*` 일 때만
-  (그래서 `obs-bucket-init` 의 HeadBucket 은 403 이고, 있는 것으로 보고 넘어간다).
+  인스턴스 역할 정책 `s3-observability`: 객체는 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, `ListBucket` 은 그 버킷에 조건 없이(위 2. 그래서 `obs-bucket-init` 의 HeadBucket 도 200).
   `deploy.sh` 는 사이트 설정에 `OBS_BUCKET` 이 있으면 `infra/docker-compose.obs-s3.yml` + `deploy/ec2/docker-compose.ec2-obs-s3.yml`(키 기본값을 `!reset` 으로 빼 인스턴스 역할로) 을 붙인다.
+  `!reset` 은 서비스마다 직접 적는다(YAML 별칭으로 묶으면 Compose v2 는 무시한다. CI 러너가 v2 라 `obs-s3` 의 EC2 조합 확인에서 드러났다).
   설정 조합은 `terraform test`(`tests/observability.tftest.hcl`, mock), compose 는 `docker compose config` 로 확인했다. 실제 AWS 에서의 권한은 apply·배포 뒤 README 의 확인 순서로 본다

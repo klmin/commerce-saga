@@ -76,7 +76,10 @@ run "existing_bucket" {
     error_message = "객체 권한은 loki/·tempo/ 아래만"
   }
   assert {
-    condition     = toset(one(data.aws_iam_policy_document.app_observability[0].statement[1].condition).values) == toset(["loki", "loki/*", "tempo", "tempo/*"])
-    error_message = "목록도 loki·tempo 접두사만"
+    condition = (
+      data.aws_iam_policy_document.app_observability[0].statement[1].resources == toset(["arn:aws:s3:::tfd-dev"])
+      && length(data.aws_iam_policy_document.app_observability[0].statement[1].condition) == 0
+    )
+    error_message = "목록은 그 버킷 하나에 조건 없이 (조건을 걸면 없는 객체가 404 가 아니라 403)"
   }
 }

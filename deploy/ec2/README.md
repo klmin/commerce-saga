@@ -216,7 +216,7 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 ```
 
 1. `terraform apply`: 버킷이 있는지 보고(없으면 plan 에서 실패) 그 리전을 읽어 사이트 설정에 `OBS_BUCKET`·`OBS_S3_REGION`·`OBS_S3_ENDPOINT` 를 넣는다.
-   인스턴스 역할에는 그 버킷의 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기, 목록도 그 접두사만 준다. 키는 만들지 않는다(인스턴스 역할)
+   인스턴스 역할에는 그 버킷의 `loki/*`·`tempo/*` 만 읽기·쓰기·지우기와 버킷 목록(없는 객체가 403 이 아니라 404 가 되게. 다른 키 이름도 보인다)을 준다. 키는 만들지 않는다(인스턴스 역할)
 2. deploy-ec2 를 다시 돌린다. `deploy.sh` 가 `OBS_BUCKET` 을 보고 `infra/docker-compose.obs-s3.yml`·`deploy/ec2/docker-compose.ec2-obs-s3.yml` 을 붙여
    Loki·Tempo 를 다시 만든다(그 전까지 디스크에 있던 로그·trace 는 옮기지 않는다)
 3. 확인: Grafana 에서 로그·trace 가 보이고, 몇 시간 뒤 `aws s3 ls s3://tfd-dev/loki/`·`aws s3 ls s3://tfd-dev/tempo/` 에 객체가 생긴다

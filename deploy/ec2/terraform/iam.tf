@@ -54,15 +54,12 @@ data "aws_iam_policy_document" "app_observability" {
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = [for p in local.observability_prefixes : "${data.aws_s3_bucket.observability[0].arn}/${p}/*"]
   }
-  # 목록도 같은 접두사만 (Tempo 는 끝에 / 없이도 본다)
+  # 목록은 접두사 조건 없이 이 버킷 하나에만. S3 는 버킷 ListBucket 권한이 없으면 없는 객체 조회에 404 대신 403 을 낸다.
+  # 객체 조회에는 s3:prefix 가 없어 조건부 권한이 적용되지 않으므로, 조건을 걸면 Tempo 가 "없음"(compaction 으로 사라진 meta.json 등)을
+  # 권한 오류로 받는다. 대신 이 역할은 버킷의 다른 키 이름도 볼 수 있다(내용은 못 읽는다)
   statement {
     actions   = ["s3:ListBucket"]
     resources = [data.aws_s3_bucket.observability[0].arn]
-    condition {
-      test     = "StringLike"
-      variable = "s3:prefix"
-      values   = flatten([for p in local.observability_prefixes : [p, "${p}/*"]])
-    }
   }
 }
 

@@ -92,7 +92,7 @@
 
 | PR | 내용 |
 |---|---|
-| #249 | 후속 26-2 EC2: Terraform `observability_bucket`(이미 있는 버킷, 리전은 버킷의 것)으로 사이트 설정 `OBS_*`·인스턴스 역할 `loki/*`·`tempo/*` 권한(수명 주기·버킷 정책은 건드리지 않음), `deploy.sh` 가 `OBS_BUCKET` 이 있으면 S3 덧붙임 파일 + `docker-compose.ec2-obs-s3.yml`(로컬 키 빼고 인스턴스 역할), 덧붙임 파일의 리전 입력은 `OBS_S3_REGION`. `terraform test` 에 `observability.tftest.hcl` |
+| #249 | 후속 26-2 EC2: Terraform `observability_bucket`(이미 있는 버킷, 리전은 버킷의 것)으로 사이트 설정 `OBS_*`·인스턴스 역할 `loki/*`·`tempo/*` 객체 권한 + 버킷 목록(없는 객체가 404 가 되게, 수명 주기·버킷 정책은 건드리지 않음), `deploy.sh` 가 `OBS_BUCKET` 이 있으면 S3 덧붙임 파일 + `docker-compose.ec2-obs-s3.yml`(로컬 키 빼고 인스턴스 역할), 덧붙임 파일의 리전 입력은 `OBS_S3_REGION`. `terraform test` 에 `observability.tftest.hcl` |
 | #248 | 후속 26-1 [ADR 0040](adr/0040-observability-s3-storage.md) 제안 + S3 설정: `infra/loki/loki.s3.yaml`·`infra/tempo/tempo.s3.yaml`(값은 환경변수, 접두사 `loki/`·`tempo/`, compactor 보존, 정상 종료 때 올림), `infra/docker-compose.obs-s3.yml`(기본값, 버킷이 없으면 만드는 `obs-bucket-init`, WAL 볼륨). CI `infra` 의 `obs-s3` 가 `scripts/smoke-obs-s3.sh` 로 RustFS 에 올라가고 WAL 을 지워도 S3 에서 다시 찾는지 확인 |
 | #247 | Gateway·auth-service 의 Redis 재연결 대기 상한을 1초로(Lettuce 기본은 30초까지 늘어 Redis 가 되살아나도 늦게 붙음, `REDIS_RECONNECT_MAX_DELAY`) |
 | #246 | 문서: 후속 25 코드 완료, #239~#245 기록 |
