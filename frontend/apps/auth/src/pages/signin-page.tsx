@@ -1,12 +1,33 @@
+import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 
+import { isSignedIn } from "@/lib/devices";
 import { signInError } from "@/lib/messages";
 
 import { AuthForm, Field } from "./auth-form";
 
-/** SAS 의 로그인 화면 (formLogin loginPage). 로그인 처리는 auth-service 의 POST login */
-export function SignInPage() {
+/** 화면 밖으로 이동 (기록을 남기지 않아 뒤로 가기로 로그인 화면에 돌아오지 않는다). 렌더마다 새로 만들지 않게 밖에 둔다 */
+const leave = (url: string) => window.location.replace(url);
+
+/**
+ * SAS 의 로그인 화면 (formLogin loginPage). 로그인 처리는 auth-service 의 POST login.
+ * 이미 로그인한 브라우저가 바로 오면 로그인 창 대신 auth-service 의 GET login 으로 보낸다(역할로 고른 앱으로 간다).
+ * 앱에서 시작한 로그인은 로그인하지 않은 브라우저만 여기로 오므로 그대로 폼이다
+ */
+export function SignInPage({
+  goTo = leave,
+}: {
+  /** 화면 이동 (테스트에서 바꾼다) */
+  goTo?: (url: string) => void;
+}) {
   const [params] = useSearchParams();
+  useEffect(() => {
+    let active = true;
+    void isSignedIn().then((signedIn) => active && signedIn && goTo("login"));
+    return () => {
+      active = false;
+    };
+  }, [goTo]);
   return (
     <AuthForm
       title="로그인"

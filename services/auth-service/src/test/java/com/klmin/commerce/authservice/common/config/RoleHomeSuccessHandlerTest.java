@@ -15,7 +15,7 @@ class RoleHomeSuccessHandlerTest {
     static final String WEB = "https://app.example.com/";
     static final String ADMIN = "https://admin.example.com/";
 
-    private final RoleHomeSuccessHandler handler = new RoleHomeSuccessHandler(WEB, ADMIN);
+    private final RoleHomeSuccessHandler handler = new RoleHomeSuccessHandler(new RoleHome(WEB, ADMIN));
 
     @Test
     void 저장된_인가_요청이_없으면_ADMIN_은_관리자_화면으로() throws Exception {

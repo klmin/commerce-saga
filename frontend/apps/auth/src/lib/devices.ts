@@ -34,6 +34,19 @@ export async function listDevices(fetcher: typeof fetch = fetch): Promise<Device
   return (await res.json()) as Device[];
 }
 
+/**
+ * 이 브라우저가 이미 로그인했나(SSO 세션). 기기 목록을 받을 수 있으면 로그인한 것이다.
+ * 로그인 화면이 "이미 로그인했으면 로그인 창 대신 앱으로"에 쓴다. 확인하지 못하면(오류·503) 로그인 안 한 것으로 보고 폼을 보인다
+ */
+export async function isSignedIn(fetcher: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const res = await fetcher("sessions", { ...json, headers: { Accept: "application/json" } });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** 다른 기기 하나(id) 또는 다른 기기 모두(id 없음)를 로그아웃 */
 export async function logoutDevices(id?: string, fetcher: typeof fetch = fetch): Promise<void> {
   const csrf = await fetchCsrf(fetcher);

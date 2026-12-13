@@ -69,6 +69,8 @@ class OAuthPathModeIntegrationTest {
         // 인가 요청을 세션에 저장하며 SSO 세션 쿠키가 생긴다. 경로는 /auth (같은 도메인의 Gateway 세션 GW_SESSION 은 /)
         MvcResult start = proxied(authorize(pkce));
         assertThat(location(start)).isEqualTo("/auth/signin");
+        // 인증 화면에 바로 온 브라우저(GET /login)도 /auth 가 붙은 로그인 화면으로
+        assertThat(location(proxied(get("/login")))).isEqualTo("/auth/signin");
         assertThat(sessionHeader(start)).contains("Path=/auth;").contains("HttpOnly").contains("SameSite=Lax");
         Cookie session = session(start);
 

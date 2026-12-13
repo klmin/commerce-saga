@@ -134,19 +134,22 @@ public class AuthorizationServerConfig {
 
     /**
      * 로그인 처리 {@code POST /login}(폼, {@code _csrf}). 성공하면 저장해 둔 인가 요청으로(인가 흐름이 이어진다),
-     * 없으면 역할로 고른 화면으로(ADMIN 은 관리자 화면, 그 밖은 사용자 화면, {@link RoleHomeSuccessHandler}). 실패하면 {@code /signin?error}, 잠기면 {@code /signin?error=locked}.
+     * 없으면 역할로 고른 화면으로(ADMIN 은 관리자 화면, 그 밖은 사용자 화면, {@link RoleHome}). 브라우저가 연 {@code GET /login} 은 로그인 여부로 보낸다. 실패하면 {@code /signin?error}, 잠기면 {@code /signin?error=locked}.
      * CSRF 토큰은 세션에 두고 쿠키로 내보내지 않는다(Gateway 의 {@code XSRF-TOKEN} 쿠키와 겹치지 않게, 설계 문서 4절).
      * 로그아웃은 OIDC 로그아웃({@code /connect/logout}, 1번 체인)만 쓴다.
      * 아이디·비밀번호 확인은 {@code AuthenticationProvider} 빈(전역 AuthenticationManager)이 한다. 체인에 다시 등록하면
      * 체인 것이 실패한 뒤 전역 것이 한 번 더 확인해 실패가 두 번 세어진다
      */
     @Bean
+    RoleHome roleHome(@Value("${auth.web-home}") String webHome, @Value("${auth.admin-home}") String adminHome) {
+        return new RoleHome(webHome, adminHome);
+    }
+
+    @Bean
     @Order(3)
-    SecurityFilterChain loginFilterChain(HttpSecurity http,
-                                         @Value("${auth.web-home}") String webHome,
-                                         @Value("${auth.admin-home}") String adminHome,
+    SecurityFilterChain loginFilterChain(HttpSecurity http, RoleHome roleHome,
                                          SessionAuthenticationStrategy deviceLoginRecorder) throws Exception {
-        RoleHomeSuccessHandler success = new RoleHomeSuccessHandler(webHome, adminHome);
+        RoleHomeSuccessHandler success = new RoleHomeSuccessHandler(roleHome);
         ExceptionMappingAuthenticationFailureHandler failure = new ExceptionMappingAuthenticationFailureHandler();
         failure.setDefaultFailureUrl("/signin?error");
         failure.setExceptionMappings(Map.of(LockedException.class.getName(), "/signin?error=locked"));
@@ -159,6 +162,8 @@ public class AuthorizationServerConfig {
         return http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/csrf").permitAll()
+                        // 인증 화면에 바로 온 브라우저: 로그인했으면 역할 화면, 아니면 로그인 화면 (SignInController)
+                        .requestMatchers(HttpMethod.GET, "/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/signup").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/error").permitAll()
