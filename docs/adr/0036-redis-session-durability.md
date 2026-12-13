@@ -118,6 +118,8 @@ StatefulSet 만 쓴다. EC2 는 Docker 볼륨이 루트 EBS 에 있고 그 디�
   주소(`Accept: text/html`: 로그인 시작·콜백, 로그인 폼 제출)면 짧은 안내 HTML. 둘 다 `Retry-After: 5`·`Cache-Control: no-store`, 쿠키를 지우지 않는다
 - 화면: `packages/bff` 는 이 `type` 의 503 이면 로그인을 시작하지 않고 문구를 보여 주며, 조회는 5초 간격으로 세 번까지 다시 한다(다른 5xx 는 지금처럼 한 번).
   인증 화면은 CSRF·기기 API 가 이 503 이면 "잠시 후 다시"를 보여 준다
+- Gateway 가 토큰을 갱신하다 auth-service 가 503(그쪽 Redis 를 다시 잡는 중) 등으로 잠시 답하지 못하면, 세션을 끝내지 않고 같은 503 으로 답한다.
+  세션을 끝내고 401 로 답하는 것은 거절(`invalid_grant`·`invalid_token` 등)뿐이다(`RefreshFailureFilter`, 시나리오 27 "되살린 직후 가끔 로그아웃")
 - 지표 `gateway_session_store_unavailable_total`·`auth_session_store_unavailable_total`, 경보 `SessionStoreUnavailable`(1분 동안 늘고 1분 더 이어지면, critical)
 
 ## 결과

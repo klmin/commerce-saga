@@ -77,6 +77,8 @@ class GatewayBffTest {
     private static final AtomicReference<Long> ACCESS_TTL = new AtomicReference<>(600L);
     private static final AtomicReference<List<String>> ROLES = new AtomicReference<>(List.of("USER"));
     private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_REFUSED = new java.util.concurrent.atomic.AtomicBoolean();
+    /** 인증 서버가 잠시 답하지 못함 (auth-service 가 Redis 를 다시 잡는 중이면 503 Problem Details, ADR 0036) */
+    private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_UNAVAILABLE = new java.util.concurrent.atomic.AtomicBoolean();
     private static final List<String> TOKEN_REQUESTS = new CopyOnWriteArrayList<>();
     private static final AtomicReference<String> CURRENT_REFRESH = new AtomicReference<>();
     private static final java.util.concurrent.atomic.AtomicInteger REFRESH_SEQ = new java.util.concurrent.atomic.AtomicInteger();
@@ -126,6 +128,7 @@ class GatewayBffTest {
         AUDIENCE.set("gateway-web");
         ROLES.set(List.of("USER"));
         REFRESH_REFUSED.set(false);
+        REFRESH_UNAVAILABLE.set(false);
         TOKEN_REQUESTS.clear();
         REFRESH_SEQ.set(0);
         STALE_REFRESH_USED.set(0);
@@ -285,6 +288,28 @@ class GatewayBffTest {
         // 세션이 끝나 다음 요청도 401 (다시 로그인할 때까지)
         REFRESH_REFUSED.set(false);
         assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void 인증_서버가_잠시_갱신을_받지_못하면_세션을_두고_503_되살아나면_같은_세션으로_이어진다() throws Exception {
+        ACCESS_TTL.set(30L);
+        login("/", "localhost:5173");
+        ACCESS_TTL.set(600L);
+        String sessionId = cookie("GW_SESSION").getValue();
+        REFRESH_UNAVAILABLE.set(true);
+
+        HttpResponse<String> unavailable = get("/api/orders/abc", "localhost:5173");
+        assertThat(unavailable.statusCode()).isEqualTo(503);
+        assertThat(unavailable.headers().firstValue("Retry-After")).hasValue("5");
+        assertThat(unavailable.body()).contains(SessionStoreUnavailableHandler.PROBLEM_TYPE);
+        assertThat(LAST_API.get()).isNull();
+
+        // 세션도 토큰도 그대로라 되살아나면 같은 refresh token 으로 갱신하고 이어진다 (다시 로그인하지 않는다)
+        REFRESH_UNAVAILABLE.set(false);
+        assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(200);
+        assertThat(LAST_API.get()).contains("auth=Bearer ");
+        assertThat(cookie("GW_SESSION").getValue()).isEqualTo(sessionId);
+        assertThat(STALE_REFRESH_USED.get()).isZero();
     }
 
     @Test
@@ -631,6 +656,11 @@ class GatewayBffTest {
                     String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     TOKEN_REQUESTS.add(form + " auth=" + exchange.getRequestHeaders().getFirst("Authorization"));
                     boolean refresh = form.contains("grant_type=refresh_token");
+                    if (refresh && REFRESH_UNAVAILABLE.get()) {
+                        respond(exchange, 503, """
+                                {"type":"urn:commerce-saga:problem:session-store-unavailable","status":503}""");
+                        return;
+                    }
                     if (refresh && REFRESH_REFUSED.get()) {
                         // SAS 가 refresh 를 거절(만료·SSO 로그아웃으로 기록 삭제)
                         respond(exchange, 400, "{\"error\":\"invalid_grant\"}");
