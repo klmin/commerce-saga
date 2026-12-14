@@ -119,4 +119,5 @@ Caddy 가 빠지면 Gateway·auth-service 앞은 ALB 다. ALB 는 `X-Forwarded-F
 - 42-1(`deploy/ec2/terraform/cdn.tf`): `aws_cloudfront_distribution.screens`(count, 도메인 셋을 `aliases` 에 소문자로), S3 원본 하나(`origin_path` 없음), 서버 경로 13개(`distinct(scg_paths ∪ sas_paths)`, `/oauth2/authorization/*` 와 `/oauth2/*` 둘 다 ALB).
   Function 코드는 `var FOLDERS = {도메인: 폴더};` + `spa-index.js` 로 Terraform 이 만든다(`jsonencode`, 키 정렬). 모르는 Host 는 Function 이 404 를 바로 낸다.
   확인: `terraform test`(배포 하나·도메인 셋·서버 경로 13개가 모두 ALB·Function 앞의 표·`screens_on_s3` 에 따라 기본 대상), `node --test deploy/ec2/tests/spa-index.test.mjs`(Host → 폴더, 대소문자, 모르는 Host 404)
-- 25-1 을 `cloudfront_certificate_arn` 과 함께 이미 apply 한 환경은 배포 셋이 지워지고 하나가 새로 생긴다(`moved` 는 두지 않는다: 대체 도메인을 옮기는 순서를 Terraform 이 보장하지 않는다). DNS 를 새 주소로 바꾼다
+- 25-1 을 `cloudfront_certificate_arn` 과 함께 이미 apply 한 환경은 옛 배포 셋 삭제와 새 배포 생성 사이에 순서가 없어 한 번의 apply 는 `CNAMEAlreadyExists` 로 실패할 수 있다.
+  `-target` 으로 옛 배포를 먼저 지우고(그동안 도메인이 안 된다) 나머지를 apply 한 뒤 DNS 를 바꾼다(`deploy/ec2/README.md`). `moved` 로 하나를 살려도 다른 둘의 도메인을 옮기는 순서는 같은 문제라 두지 않는다

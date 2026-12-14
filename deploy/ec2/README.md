@@ -174,7 +174,16 @@ flowchart LR
 | 서버 경로: Gateway `/api/*`·`/oauth2/authorization/*`·`/login/oauth2/code/*`·`/logout` + SAS `/oauth2/*`·`/.well-known/*`·`/login`·`/sessions*` 등 | 세 도메인 모두 ALB (캐시 안 함, Host·쿠키 그대로). 어느 쪽으로 갈지는 ALB 뒤 Caddy 가 Host 로 나눈다 |
 
 경로 목록은 `infra/caddy/Caddyfile.host` 의 `@scg`·`@sas` 와 같다(`terraform/cdn.tf`). 한쪽을 고치면 다른 쪽도 고친다.
-25-1 을 `cloudfront_certificate_arn` 과 함께 이미 apply 했다면 도메인마다 있던 배포 셋이 지워지고 하나가 새로 생긴다(DNS 를 새 주소로).
+25-1 을 `cloudfront_certificate_arn` 과 함께 이미 apply 했다면(도메인마다 배포 셋) **한 번에 apply 하지 않는다**. 옛 배포 삭제와 새 배포 생성 사이에 순서가 없어,
+옛 배포가 대체 도메인을 쥔 채 새 배포를 만들면 `CNAMEAlreadyExists` 로 실패한다(같은 대체 도메인은 배포 하나에만). 옛 배포를 먼저 지우고 만든다:
+
+```bash
+# 1. 옛 배포 셋만 지운다 (설정에 없는 주소를 겨누면 지우는 계획이 나온다. 끄고 지우느라 수 분, 이때부터 도메인이 안 된다)
+terraform apply -target='aws_cloudfront_distribution.screen["web"]' -target='aws_cloudfront_distribution.screen["admin"]' -target='aws_cloudfront_distribution.screen["auth"]'
+# 2. 나머지(새 배포 하나, Function, 버킷 정책)
+terraform apply
+# 3. 세 도메인 DNS 를 terraform output cloudfront_domains 의 주소로
+```
 
 손으로 만든 CloudFront 에서 옮기기 (같은 대체 도메인은 배포 하나에만 둘 수 있다):
 
