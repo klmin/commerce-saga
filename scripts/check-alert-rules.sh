@@ -37,6 +37,7 @@ expect "$demo" ConsumerLagHigh "> 20"
 expect "$demo" ConsumerLagHigh "for: 30s"
 expect "$demo" OutboxBacklog "> 30"
 expect "$demo" ReplicationSlotLag "> 100 * 1024 * 1024"
+expect "$demo" CollectorPeerMissing "< 1"
 echo "  ok  기본(demo)은 로컬·CI 시나리오의 문턱값"
 
 prod=$(render -e ALERT_PROFILE=prod)
@@ -46,8 +47,9 @@ expect "$prod" PaymentResultUnknown "> 300"
 expect "$prod" PaymentRefundPending "> 600"
 echo "  ok  prod 는 운영 문턱값"
 
-lag=$(render -e ALERT_PROFILE=prod -e ALERT_CONSUMER_LAG=5000)
+lag=$(render -e ALERT_PROFILE=prod -e ALERT_CONSUMER_LAG=5000 -e ALERT_COLLECTOR_PEERS=2)
 expect "$lag" ConsumerLagHigh "> 5000"
+expect "$lag" CollectorPeerMissing "< 2"
 expect "$lag" SagaStuck "> 180"
 echo "  ok  값 하나만 환경 변수로 바꾼다"
 

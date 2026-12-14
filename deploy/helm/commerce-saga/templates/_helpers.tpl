@@ -32,7 +32,8 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- end -}}
 
 {{/* k8s 에만 있는 수집 (alloy 가 config.alloy 와 같은 폴더에서 읽는다). 노드 kubelet 의 컨테이너 지표(cAdvisor):
-     메모리·limit·CPU·OOM, kubelet 의 PVC 사용량. 이 namespace 것만, 쓰는 지표만 남긴다(경보 ContainerMemoryNearLimit, 대시보드) */}}
+     메모리·limit·CPU·OOM, kubelet 의 PVC 사용량. 이 namespace 것만, 쓰는 지표만 남긴다(경보 ContainerMemoryNearLimit, 대시보드).
+     노드마다 대상 하나라 config.alloy 와 같이 clustering 으로 Alloy 끼리 나눠 긁는다 (ADR 0041) */}}
 {{- define "commerce.kubernetesAlloy" -}}
 discovery.kubernetes "nodes" {
   role = "node"
@@ -66,6 +67,10 @@ prometheus.scrape "cadvisor" {
   bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
   scrape_interval   = "15s"
   forward_to        = [prometheus.relabel.cadvisor.receiver]
+
+  clustering {
+    enabled = true
+  }
 
   tls_config {
     ca_file = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
@@ -116,6 +121,10 @@ prometheus.scrape "kubelet" {
   bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
   scrape_interval   = "30s"
   forward_to        = [prometheus.relabel.kubelet.receiver]
+
+  clustering {
+    enabled = true
+  }
 
   tls_config {
     ca_file = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"

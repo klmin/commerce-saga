@@ -214,6 +214,8 @@ services:
     environment:
       # tail sampling: 오류·느린 trace 를 뺀 나머지 중 남길 비율(%). actuator trace 는 늘 버린다
       TRACE_SAMPLING_PERCENT: ${TRACE_SAMPLING_PERCENT:-100}
+      # trace 를 trace id 로 나눠 보낼 Alloy 들의 이름(ADR 0041). 여기는 하나라 자기에게 보낸다
+      ALLOY_PEERS: alloy
       # 메트릭을 긁을 서비스 10개. 서비스는 호스트에서 뜨므로 host.docker.internal (리눅스 CI 는 아래 extra_hosts 의 host-gateway)
       METRICS_SERVICE_TARGETS: >-
         [{"__address__":"host.docker.internal:8081","service":"order-service"},
@@ -275,6 +277,7 @@ services:
       ALERT_CONSUMER_LAG_FOR: ${ALERT_CONSUMER_LAG_FOR:-}
       ALERT_OUTBOX_BACKLOG_SECONDS: ${ALERT_OUTBOX_BACKLOG_SECONDS:-}
       ALERT_SLOT_LAG_MIB: ${ALERT_SLOT_LAG_MIB:-}
+      ALERT_COLLECTOR_PEERS: ${ALERT_COLLECTOR_PEERS:-}
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=2d
