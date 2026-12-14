@@ -1,6 +1,6 @@
 # ADR 0039. EC2 의 화면 정적 파일을 CloudFront → S3 로
 
-- 상태: 제안 (2026-12-12)
+- 상태: 제안 (2026-12-12). 적용 전에 일부 대체 제안 → [ADR 0042](0042-ec2-edge-single-cloudfront-no-caddy.md) (1절 "화면 하나씩"·2절 "도메인마다 배포 하나" → 배포 하나 + 셋 한꺼번에. 3~6절 S3·업로드·ALB 잠금은 그대로)
 - 날짜: 2026-12-12
 - 잇는 것: [ADR 0037](0037-ec2-host-mode.md) "다음 단계", [인증 재구성 설계](../auth-sas-bff-design.md) 7절 표 "S3 + CloudFront 는 나중 선택지"
 
