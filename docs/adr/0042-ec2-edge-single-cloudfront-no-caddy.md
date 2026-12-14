@@ -79,7 +79,9 @@ Caddy 가 빠지면 Gateway·auth-service 앞은 ALB 다. ALB 는 `X-Forwarded-F
 ### 5. EC2 는 도메인 + CloudFront 가 필수, Caddy·화면 nginx 는 EC2 에서 뺀다
 
 - EC2 compose(`docker-compose.ec2.yml`)에서 `caddy`·`web`·`admin`·`auth` 를 띄우지 않는다(profile). 로컬·개발 서버 compose 의 Caddy(호스트·경로 방식)는 그대로다
-- 그래서 EC2 는 호스트 방식 + CloudFront + `screens_on_s3 = true` 일 때만 성립한다. Terraform `check` 로 막는다. 도메인 없는 EC2(경로 방식)는 더 지원하지 않는다(경로 방식은 compose 개발 서버용, ADR 0037 1절 표)
+- 그래서 EC2 는 호스트 방식 + CloudFront + `screens_on_s3 = true` + ALB 잠금(`alb_cloudfront_only = true`, 3절)일 때만 성립한다. 도메인 없는 EC2(경로 방식)는 더 지원하지 않는다(경로 방식은 compose 개발 서버용, ADR 0037 1절 표)
+- 이 조건은 **plan 을 멈추는 검증**으로 강제한다: Gateway·auth-service 대상 그룹(또는 리스너 규칙)의 `lifecycle { precondition }`. 지금 쓰는 Terraform `check` 블록은 경고만 내고 apply 를 계속하므로(공식 문서: "without blocking Terraform operations") 여기에는 쓰지 않는다.
+  `terraform test` 에 조건마다 빠진 경우를 `expect_failures` 로 둔다
 - `CADDY_*` 사이트 설정·`/healthz`·`CADDY_MODE` 는 EC2 에서 쓰지 않게 된다(Caddyfile 의 `/healthz` 는 로컬에 남겨도 해가 없다)
 
 ## 단계
@@ -110,4 +112,4 @@ Caddy 가 빠지면 Gateway·auth-service 앞은 ALB 다. ALB 는 `X-Forwarded-F
 - Gateway·auth-service 가 바뀌는 배포마다 약 1분 API·로그인이 끊긴다. 화면은 뜨고 "잠시 후 다시"가 보인다
 - 서버 경로 목록이 Terraform(EC2)·`Caddyfile.host`(로컬)·Envoy `HTTPRoute`(EKS) 세 곳에 있다(지금도 같다). 새 공개 경로를 더하면 셋 다 고친다
 - EC2 에서 경로 방식은 없어진다. 도메인 없이 띄우려면 compose 개발 서버를 쓴다
-- 헤더 지우기를 CloudFront 에 기대므로, ALB 를 잠그지 않은 채(`alb_cloudfront_only = false`) ALB 를 직접 부르면 위조 헤더가 닿는다. 42-2 는 잠금을 켠 상태를 전제로 한다(`check` 로 막는다)
+- 헤더 지우기를 CloudFront 에 기대므로, ALB 를 잠그지 않은 채(`alb_cloudfront_only = false`) ALB 를 직접 부르면 위조 헤더가 닿는다. 그래서 42-2 는 잠금이 꺼져 있으면 plan 이 실패한다(5절 precondition). 잠금을 끄려면 Caddy 를 다시 두는 결정이 먼저다
