@@ -113,3 +113,10 @@ Caddy 가 빠지면 Gateway·auth-service 앞은 ALB 다. ALB 는 `X-Forwarded-F
 - 서버 경로 목록이 Terraform(EC2)·`Caddyfile.host`(로컬)·Envoy `HTTPRoute`(EKS) 세 곳에 있다(지금도 같다). 새 공개 경로를 더하면 셋 다 고친다
 - EC2 에서 경로 방식은 없어진다. 도메인 없이 띄우려면 compose 개발 서버를 쓴다
 - 헤더 지우기를 CloudFront 에 기대므로, ALB 를 잠그지 않은 채(`alb_cloudfront_only = false`) ALB 를 직접 부르면 위조 헤더가 닿는다. 그래서 42-2 는 잠금이 꺼져 있으면 plan 이 실패한다(5절 precondition). 잠금을 끄려면 Caddy 를 다시 두는 결정이 먼저다
+
+## 구현 메모
+
+- 42-1(`deploy/ec2/terraform/cdn.tf`): `aws_cloudfront_distribution.screens`(count, 도메인 셋을 `aliases` 에 소문자로), S3 원본 하나(`origin_path` 없음), 서버 경로 13개(`distinct(scg_paths ∪ sas_paths)`, `/oauth2/authorization/*` 와 `/oauth2/*` 둘 다 ALB).
+  Function 코드는 `var FOLDERS = {도메인: 폴더};` + `spa-index.js` 로 Terraform 이 만든다(`jsonencode`, 키 정렬). 모르는 Host 는 Function 이 404 를 바로 낸다.
+  확인: `terraform test`(배포 하나·도메인 셋·서버 경로 13개가 모두 ALB·Function 앞의 표·`screens_on_s3` 에 따라 기본 대상), `node --test deploy/ec2/tests/spa-index.test.mjs`(Host → 폴더, 대소문자, 모르는 Host 404)
+- 25-1 을 `cloudfront_certificate_arn` 과 함께 이미 apply 한 환경은 배포 셋이 지워지고 하나가 새로 생긴다(`moved` 는 두지 않는다: 대체 도메인을 옮기는 순서를 Terraform 이 보장하지 않는다). DNS 를 새 주소로 바꾼다
