@@ -1,33 +1,32 @@
-# CloudFront → (화면 정적 파일: S3, 나머지: ALB) (ADR 0039)
+# CloudFront 배포 하나 → (화면 정적 파일: S3, 서버 경로: ALB) (ADR 0039, 배포 하나·한꺼번에는 ADR 0042)
 #
 # 호스트 방식(도메인 셋) + ALB 인증서 + CloudFront 인증서(us-east-1)가 모두 있을 때만 만든다(local.cdn).
-# 도메인마다 배포 하나. 기본 동작은 s3_screens 에 있으면 S3 의 <화면>/, 없으면 지금처럼 ALB(→ Caddy → nginx).
-# Gateway·SAS 경로는 늘 ALB 다. 경로 목록은 infra/caddy/Caddyfile.host 의 @scg·@sas 와 같게 둔다(한쪽을 고치면 다른 쪽도)
+# 도메인 셋을 배포 하나에 둔다. 기본 동작은 screens_on_s3 면 S3(Function 이 Host 로 화면 폴더를 고른다), 아니면 ALB(→ Caddy → nginx).
+# 서버 경로(Gateway ∪ SAS)는 늘 ALB 다. 어느 도메인의 요청인지는 ALB 뒤(Caddy)가 Host 로 나눈다.
+# 경로 목록은 infra/caddy/Caddyfile.host 의 @scg·@sas 와 같게 둔다(한쪽을 고치면 다른 쪽도)
 
 locals {
   cdn = local.host_mode && var.certificate_arn != "" && var.cloudfront_certificate_arn != ""
 
-  screen_domains = local.cdn ? {
-    web   = var.domain
-    admin = var.admin_domain
-    auth  = var.auth_domain
+  # 도메인 → 버킷의 화면 폴더 (spa-index.js 의 FOLDERS)
+  screen_folders = local.cdn ? {
+    (lower(var.domain))       = "web"
+    (lower(var.admin_domain)) = "admin"
+    (lower(var.auth_domain))  = "auth"
   } : {}
 
-  # 화면 도메인에서 ALB 로 보낼 경로 (Caddyfile.host @scg / @sas)
+  # ALB 로 보낼 경로 (Caddyfile.host @scg / @sas). 배포 하나라 세 도메인에 같다.
+  # 다른 도메인의 서버 경로(예: web 도메인의 /csrf)도 ALB 로 가고 뒤가 그 도메인 규칙으로 답한다. 화면 라우트와 겹치는 것은 없다
   scg_paths = ["/api/*", "/oauth2/authorization/*", "/login/oauth2/code/*", "/logout"]
   sas_paths = ["/oauth2/*", "/.well-known/*", "/userinfo", "/connect/logout", "/login", "/signup", "/csrf", "/sessions", "/sessions/*"]
-  alb_paths = {
-    web   = local.scg_paths
-    admin = local.scg_paths
-    auth  = local.sas_paths
-  }
+  alb_paths = distinct(concat(local.scg_paths, local.sas_paths))
 
   origin_verify_header = "X-Origin-Verify"
 }
 
 data "aws_caller_identity" "current" {}
 
-# --- S3: 비공개 버킷 하나, 화면마다 앞 경로(web/·admin/·auth/). CloudFront(OAC)만 읽는다 ---
+# --- S3: 비공개 버킷 하나, 화면마다 폴더(web/·admin/·auth/). CloudFront(OAC)만 읽는다 ---
 
 resource "aws_s3_bucket" "screens" {
   count = local.cdn ? 1 : 0
@@ -63,7 +62,7 @@ resource "aws_cloudfront_origin_access_control" "screens" {
   signing_protocol                  = "sigv4"
 }
 
-# 이 배포들만 읽는다. ListBucket 이 있어야 없는 파일이 403 이 아니라 404 다(nginx 와 같게)
+# 이 배포만 읽는다. ListBucket 이 있어야 없는 파일이 403 이 아니라 404 다(nginx 와 같게)
 data "aws_iam_policy_document" "screens_bucket" {
   count = local.cdn ? 1 : 0
 
@@ -77,7 +76,7 @@ data "aws_iam_policy_document" "screens_bucket" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [for d in aws_cloudfront_distribution.screen : d.arn]
+      values   = [aws_cloudfront_distribution.screens[0].arn]
     }
   }
   statement {
@@ -90,7 +89,7 @@ data "aws_iam_policy_document" "screens_bucket" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [for d in aws_cloudfront_distribution.screen : d.arn]
+      values   = [aws_cloudfront_distribution.screens[0].arn]
     }
   }
 }
@@ -110,7 +109,7 @@ data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
 
-# Host·쿠키·쿼리·헤더를 그대로 ALB 로 (Caddy 가 Host 로 나누고, BFF 세션 쿠키가 간다)
+# Host·쿠키·쿼리·헤더를 그대로 ALB 로 (뒤가 Host 로 나누고, BFF 세션 쿠키가 간다)
 data "aws_cloudfront_origin_request_policy" "all_viewer" {
   name = "Managed-AllViewer"
 }
@@ -140,16 +139,16 @@ resource "aws_cloudfront_cache_policy" "screens" {
   }
 }
 
-# SPA 새로 고침(/orders/1): 마지막 경로 조각에 점이 없으면 index.html. S3 기본 동작에만 붙인다
-# (배포 전체의 사용자 지정 오류 응답은 API 의 404 까지 화면으로 바꾸므로 쓰지 않는다, ADR 0037·0039)
+# S3 기본 동작의 viewer request: Host 로 화면 폴더, SPA 새로 고침(/orders/1)은 그 화면의 index.html (spa-index.js).
+# 배포 전체의 사용자 지정 오류 응답은 API 의 404 까지 화면으로 바꾸므로 쓰지 않는다 (ADR 0037·0039)
 resource "aws_cloudfront_function" "spa" {
   count = local.cdn ? 1 : 0
 
   name    = "${var.name}-spa-index"
   runtime = "cloudfront-js-2.0"
-  comment = "SPA fallback: paths without a file extension -> /index.html"
+  comment = "Host -> screen folder, paths without a file extension -> index.html"
   publish = true
-  code    = file("${path.module}/spa-index.js")
+  code    = "var FOLDERS = ${jsonencode(local.screen_folders)};\n${file("${path.module}/spa-index.js")}"
 }
 
 # CloudFront 가 ALB 에 붙이는 비밀 헤더 값. alb_cloudfront_only 이면 ALB 가 이 값이 있을 때만 전달한다
@@ -160,12 +159,12 @@ resource "random_password" "origin_verify" {
   special = false
 }
 
-resource "aws_cloudfront_distribution" "screen" {
-  for_each = local.screen_domains
+resource "aws_cloudfront_distribution" "screens" {
+  count = local.cdn ? 1 : 0
 
   enabled         = true
-  comment         = "${var.name} ${each.key}"
-  aliases         = [each.value]
+  comment         = var.name
+  aliases         = keys(local.screen_folders)
   http_version    = "http2and3"
   is_ipv6_enabled = true
   # 한국·일본 등 아시아 포함
@@ -189,19 +188,16 @@ resource "aws_cloudfront_distribution" "screen" {
     }
   }
 
-  dynamic "origin" {
-    for_each = contains(var.s3_screens, each.key) ? [each.key] : []
-    content {
-      origin_id                = "s3"
-      domain_name              = aws_s3_bucket.screens[0].bucket_regional_domain_name
-      origin_path              = "/${origin.value}"
-      origin_access_control_id = aws_cloudfront_origin_access_control.screens[0].id
-    }
+  # 화면 폴더는 Function 이 경로 앞에 붙이므로 origin_path 는 두지 않는다
+  origin {
+    origin_id                = "s3"
+    domain_name              = aws_s3_bucket.screens[0].bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.screens[0].id
   }
 
-  # 기본: S3 로 옮긴 화면이면 S3, 아니면 ALB(→ Caddy → nginx 화면 컨테이너)
+  # 기본: screens_on_s3 면 S3, 아니면 ALB(→ Caddy → nginx 화면 컨테이너)
   dynamic "default_cache_behavior" {
-    for_each = contains(var.s3_screens, each.key) ? [1] : []
+    for_each = var.screens_on_s3 ? [1] : []
     content {
       target_origin_id       = "s3"
       viewer_protocol_policy = "redirect-to-https"
@@ -218,7 +214,7 @@ resource "aws_cloudfront_distribution" "screen" {
   }
 
   dynamic "default_cache_behavior" {
-    for_each = contains(var.s3_screens, each.key) ? [] : [1]
+    for_each = var.screens_on_s3 ? [] : [1]
     content {
       target_origin_id         = "alb"
       viewer_protocol_policy   = "redirect-to-https"
@@ -230,9 +226,9 @@ resource "aws_cloudfront_distribution" "screen" {
     }
   }
 
-  # Gateway(web·admin)·SAS(auth) 경로는 늘 ALB. 캐시하지 않고 그대로 넘긴다
+  # 서버 경로(Gateway ∪ SAS)는 늘 ALB. 캐시하지 않고 그대로 넘긴다
   dynamic "ordered_cache_behavior" {
-    for_each = local.alb_paths[each.key]
+    for_each = local.alb_paths
     content {
       path_pattern             = ordered_cache_behavior.value
       target_origin_id         = "alb"
@@ -258,10 +254,10 @@ resource "aws_cloudfront_distribution" "screen" {
   }
 }
 
-# s3_screens 는 CloudFront 를 만들 때만 의미가 있다
-check "s3_screens_need_cdn" {
+# screens_on_s3 는 CloudFront 를 만들 때만 의미가 있다
+check "screens_on_s3_need_cdn" {
   assert {
-    condition     = local.cdn || length(var.s3_screens) == 0
-    error_message = "s3_screens 를 쓰려면 domain·admin_domain·auth_domain, certificate_arn, cloudfront_certificate_arn 이 모두 있어야 한다."
+    condition     = local.cdn || !var.screens_on_s3
+    error_message = "screens_on_s3 를 쓰려면 domain·admin_domain·auth_domain, certificate_arn, cloudfront_certificate_arn 이 모두 있어야 한다."
   }
 }

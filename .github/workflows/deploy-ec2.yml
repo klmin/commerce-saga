@@ -11,7 +11,7 @@ name: deploy-ec2
 #   EC2_INSTANCE_ID      terraform output instance_id
 #   AWS_REGION           (선택) 기본 ap-northeast-2
 #   SCREENS_BUCKET       (선택) terraform output screens_bucket. 있으면 서버 배포 뒤 화면 파일을 S3 에 올린다(ADR 0039).
-#                        어느 화면을 S3 에서 낼지는 Terraform s3_screens 가 정한다. 여기서는 늘 세 화면을 올린다
+#                        화면을 S3 에서 낼지는 Terraform screens_on_s3 가 정한다(ADR 0042). 여기서는 늘 세 화면을 올린다
 #
 # 롤백: Actions → deploy-ec2 → Run workflow → ref 에 옛 release 커밋 (git log --first-parent origin/release/eks)
 on:

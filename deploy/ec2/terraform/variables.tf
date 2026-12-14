@@ -101,15 +101,10 @@ variable "cloudfront_certificate_arn" {
   }
 }
 
-variable "s3_screens" {
-  description = "CloudFront 가 S3 에서 바로 낼 화면 (web·admin·auth). 없는 화면은 지금처럼 ALB → Caddy → nginx. web → admin → auth 순서로 하나씩 넣는다 (ADR 0039)"
-  type        = list(string)
-  default     = []
-
-  validation {
-    condition     = alltrue([for s in var.s3_screens : contains(["web", "admin", "auth"], s)])
-    error_message = "s3_screens 는 web·admin·auth 중에서만 고른다."
-  }
+variable "screens_on_s3" {
+  description = "CloudFront 가 화면 셋(web·admin·auth)을 S3 에서 바로 낸다. false 면 지금처럼 ALB → Caddy → nginx. 셋을 한꺼번에 옮긴다 (ADR 0042)"
+  type        = bool
+  default     = false
 }
 
 variable "observability_bucket" {

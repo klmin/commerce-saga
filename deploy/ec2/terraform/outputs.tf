@@ -34,8 +34,8 @@ output "ssm_grafana" {
 }
 
 output "cloudfront_domains" {
-  description = "CloudFront 를 쓰면 화면 도메인마다 DNS 에 CNAME 으로 걸 주소 (ADR 0039)"
-  value       = { for k, d in aws_cloudfront_distribution.screen : local.screen_domains[k] => d.domain_name }
+  description = "CloudFront 를 쓰면 화면 도메인마다 DNS 에 CNAME 으로 걸 주소 (배포 하나라 셋 다 같다, ADR 0042)"
+  value       = { for d in keys(local.screen_folders) : d => aws_cloudfront_distribution.screens[0].domain_name }
 }
 
 output "screens_bucket" {
@@ -43,7 +43,7 @@ output "screens_bucket" {
   value       = local.cdn ? aws_s3_bucket.screens[0].bucket : null
 }
 
-output "s3_screens" {
-  description = "CloudFront 가 S3 에서 내는 화면 (공백으로 나눔). 나머지는 ALB → Caddy → nginx"
-  value       = join(" ", var.s3_screens)
+output "screens_on_s3" {
+  description = "CloudFront 가 화면 셋을 S3 에서 내는가. false 면 ALB → Caddy → nginx"
+  value       = var.screens_on_s3
 }
