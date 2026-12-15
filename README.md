@@ -278,5 +278,5 @@ docs/          ADR, 시나리오, PROGRESS, 설계 문서
 - 데이터·메시징: PostgreSQL 18, Flyway, Kafka 4.4(KRaft), Kafka Connect + Debezium, Redis, Elasticsearch, RustFS(S3 API)
 - 프론트엔드: Vite, React 19, TypeScript, Tailwind 4, shadcn/ui, React Router, TanStack Query, Vitest, Playwright
 - 관측성: OpenTelemetry(OTLP), Grafana Alloy·Tempo·Loki, Prometheus·Alertmanager, Grafana
-- 배포: Docker Compose(Caddy), Helm, Strimzi, ArgoCD, kind(CI)
+- 배포: Docker Compose(Caddy), Helm, Strimzi, ArgoCD, kind(CI), EC2(Terraform·GitHub Actions OIDC·SSM 자동 배포), EKS(ArgoCD sync 확인)
 - 테스트: JUnit 5, Testcontainers, ArchUnit

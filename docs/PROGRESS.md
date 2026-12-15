@@ -169,14 +169,14 @@
 | #172 | 후속 12 마무리(PROGRESS·README, ADR 0024 채택, 태그 `v0.13-partial-cancel`) |
 | #171 | 후속 12-4 사용자 화면: 주문 상세에서 완료된 주문의 상품을 골라 취소·반품(돌려받을 금액 미리보기, 현금 먼저), 취소된 줄 표시, 취소·반품 내역, 기한(완료 후 7일) 표시. 규칙은 순수 함수 + Vitest, Playwright e2e(부분 취소 → 남은 상품 취소) |
 | #170 | 후속 12-3 order: 취소 건 `order_cancellations`·`orders.completed_at`(V11), Saga `PARTIAL_REFUNDING_PAYMENT → PARTIAL_REFUNDING_POINT → PARTIAL_RETURNING_STOCK`(타임아웃이면 끝까지 재전송, `current_cancellation_id` 와 다른 응답은 무시), `POST /orders/{id}/cancellations`(409 code 로 구분, 남의 주문 404), 완료 후 전체 취소도 같은 경로. notification `OrderPartiallyCancelled`(V2 유니크에 취소 건 포함). 시나리오 21, 20a 갱신 |
-| #169 | 문서: EC2 배포는 실제로 띄우지 않은 구성임을 밝히고, 배포 흐름·서비스 롤링을 Mermaid 로 |
+| #169 | 문서: EC2 배포는 실제로 띄우지 않은 구성임을 밝히고, 배포 흐름·서비스 롤링을 Mermaid 로 (이후 12-08 부터 실제로 띄워 자동 배포함. #207·#224, `deploy/ec2/README.md`) |
 | #168 | 문서: Kafka·Debezium 전달 경로(`kafka-debezium.md`)와 주문 Saga 오케스트레이션 흐름(`saga-orchestration-kafka.md`) |
 | #167 | order → product 상품 조회가 연결 거절일 때만 간격을 두고 다시 시도(롤링 중 DNS 에 먼저 들어간 새 컨테이너). 타임아웃·HTTP 오류는 그대로 바로 503, ADR 0016 보완 |
 | #166 | 후속 12-2 point `RefundPointPartially`(`point_refunds` V6, 사용 포인트 한도, 내역 `PARTIAL_REFUND`), inventory `ReturnStockLines`(V9 `returned_cancellation_id`, 확정이면 다시 입고·예약 중이면 해제, 돌려받은 줄은 해제·확정·통째 반환에서 빠짐) |
 | #165 | 문서: EKS 배포 흐름·클러스터 구성도(Mermaid), EC2(push)와 EKS(pull) 비교 |
 | #164 | 후속 12-1 부분 취소 계약 7개(모두 `cancellationId`) + payment `RefundPaymentPartially`: `payment_refunds`(V9) 에 기록하고 바로 응답, PG 부분 환불은 보정 스케줄러가 트랜잭션 밖에서(환불 id = 멱등 키), 결제 금액 한도 |
 | #163 | 후속 12-0 [ADR 0024](adr/0024-partial-cancellation-and-return.md) 부분 취소·반품 설계 |
-| #162 | EC2 한 대 배포 구성: Terraform(VPC·ALB·EC2), GitHub Actions OIDC + SSM 으로 밀어 넣기, 바뀐 서비스만 롤링. 실제 AWS 에는 만들지 않음 |
+| #162 | EC2 한 대 배포 구성: Terraform(VPC·ALB·EC2), GitHub Actions OIDC + SSM 으로 밀어 넣기, 바뀐 서비스만 롤링. 이때는 실제 AWS 에 만들지 않음(12-08 부터 실제 배포) |
 | #161 | 문서: 후속 11 마무리(PROGRESS PR 표·현재 위치, README 상태 표, 태그 `v0.12-stock-lock`) |
 | #160 | 후속 11-2 시나리오 18 재측정: 바꾸기 전·바꾼 inventory 를 같은 Docker 환경에서 인스턴스 1·3 × hot·spread 로 비교. 인기 상품 + 인스턴스 3개 약 153 → 217건/s, 나머지는 그대로 → ADR 0023 채택 |
 | #159 | 후속 11-1 재고 예약: 잠그지 않고 확인(없는 상품·부족은 락 없이 거절) → 예약·outbox INSERT → 조건부 UPDATE(`available >= :q`, Postgres uuid 순서). 0행이면 `StockReservationRaceException` 으로 트랜잭션 통째 롤백 → 제자리 재처리 때 재고 부족으로 거절. 해제·확정·반환·관리자 조정은 그대로 |
@@ -755,7 +755,7 @@ product-service ─ products 테이블 ─ Debezium(테이블 CDC) ─▶ produc
 - 화면 이미지는 Dockerfile 하나(`--build-arg APP=web|admin`), `nginxinc/nginx-unprivileged`(uid 101, 8080). 시작 스크립트가 `BASE_PATH`(/ 로 시작·끝, 쓸 글자 제한)로 `<base href>` 를 바꾸고, 틀리면 기동 실패. `index.html`·화면 경로는 `no-cache`, 해시 자산은 1년, 없는 자산은 404
 - Helm: `screens`(web·admin Deployment·Service 80), `edge.mode` host(호스트 3개: 화면 둘 + auth) / path(한 주소에 /·/admin/·/auth/, URLRewrite·X-Forwarded-Prefix). auth 호스트·경로는 지금 auth-service 로 다 보낸다(로그인 화면이 auth-service 의 임시 화면, 인증 화면 SPA 는 5-4)
 - 공개 주소(`edge.host.*` 또는 `edge.path.url`)로 차트가 `AUTH_ISSUER`(모든 서비스), redirect URI·로그아웃 뒤 주소(auth-service upsert), `ADMIN_CLIENT_HOST`·`WEB_HOME`·`ADMIN_HOME`(Gateway), 쿠키 Secure(https 면 켬)를 만든다. edge 를 끄면(scripts/k8s-deploy.sh) 내부 주소 그대로(브라우저 로그인 없음)
-- EKS: 도메인이 없어 경로 방식. 공개 주소(LB DNS)는 처음 배포 뒤 `values-eks.yaml` 의 `edge.path.url` 에 넣는다(지금 EKS 는 띄우지 않음, 사용자 확인). 비어 있으면 화면·edge 는 뜨고 로그인만 안 된다(LB 를 만들어야 주소를 알기 때문)
+- EKS: 도메인이 없어 경로 방식. 공개 주소(LB DNS)는 처음 배포 뒤 `values-eks.yaml` 의 `edge.path.url` 에 넣는다(이때는 EKS 를 띄우지 않음, 사용자 확인. 이후 EKS 에 ArgoCD 로 sync 해 뜨는 것을 확인). 비어 있으면 화면·edge 는 뜨고 로그인만 안 된다(LB 를 만들어야 주소를 알기 때문)
 - kind(argocd job): 경로 방식, 공개 주소 `http://localhost`(Envoy 를 80 으로 port-forward, sudo. 다른 포트면 X-Forwarded-Proto 만 보고 Spring 이 기본 포트로 되돌려 SAS 가 돌려보내는 주소에서 포트가 빠진다). curl 로 BFF 로그인 한 바퀴(`scripts/smoke-bff-login.sh`): 화면 → Gateway → SAS 로그인 폼 → 콜백 → `/api/me`·`/api/points/me`
 - release: 이미지 `web`·`admin`(공용 패키지·workspace 설정이 바뀌면 둘 다). 옛 `frontend` 이미지는 더 쓰지 않는다
 
