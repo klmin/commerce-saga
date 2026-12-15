@@ -3,8 +3,15 @@
 EKS(ArgoCD 가 Git 을 끌어가는 pull 방식) 말고, **EC2 한 대에 compose 로 전체를 띄우고 CI 가 SSM 으로 배포 명령을 밀어 넣는** 방식(push)이다.
 VPC·서브넷·IGW·NAT·ALB·보안 그룹·IAM(OIDC)·SSM 을 직접 다뤄 보는 용도. 이미지는 EKS 와 같은 GHCR 이미지(release 워크플로가 올린 것)를 쓴다.
 
-> **실제로 띄우지 않은 구성이다.** 켜 두면 월 약 $190(아래 "비용")이 나가서 AWS 에 만들지 않았다. Terraform·배포 스크립트·워크플로는 그대로 쓸 수 있게 두었고, 이 문서는 "배포하면 이렇게 된다"를 그림과 표로 정리한 것이다.
-> 저장소 변수(`AWS_DEPLOY_ROLE_ARN`, `EC2_INSTANCE_ID`)가 없으므로 `deploy-ec2` 워크플로는 release 뒤에 돌아도 아무것도 하지 않고 성공으로 끝난다. 실제 동작은 로컬 compose(`infra/docker-compose.app.yml`)와 CI(compose·e2e)로 확인한다.
+> **실제 AWS 에 띄워 배포했다.** 이 Terraform 으로 서울 리전에 만들고, 2026-12-08 첫 배포부터 release 뒤 `deploy-ec2` 워크플로가 OIDC → SSM 으로 자동 배포했다(12-14 까지 성공 약 30번, 실패 5번). 켜 두면 월 약 $190(아래 "비용")이 든다.
+> 저장소 변수(`AWS_DEPLOY_ROLE_ARN`, `EC2_INSTANCE_ID`)가 없는 곳(포크 등)에서는 `deploy-ec2` 가 아무것도 하지 않고 성공으로 끝난다.
+>
+> 실제 배포에서 겪은 실패와 고친 것:
+>
+> | 날짜 | 증상 | 원인 | 고친 것 |
+> |---|---|---|---|
+> | 12-08~12-09 | 첫 배포 실패 `compose build requires buildx 0.17.0 or later` | Amazon Linux 의 docker 패키지에 든 buildx 가 0.12 | user-data 가 GitHub 릴리스의 buildx 를 설치(#207) |
+> | 12-09~12-10 | 자동 배포 3번 실패·롤백, gateway 가 뜨지 않음 | 롤링이 `--no-deps` 라 keys-init 을 부르지 않아, 새로 생긴 `gateway-client-key` 볼륨이 root 소유로 남음 | 롤링 전에 keys-init 을 먼저 돌림(#224) |
 
 ```mermaid
 flowchart TB
