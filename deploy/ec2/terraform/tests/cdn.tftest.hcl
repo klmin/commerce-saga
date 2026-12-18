@@ -1,4 +1,4 @@
-# CloudFront·S3·ALB 잠금 설정 조합을 plan 으로 확인한다 (ADR 0039). AWS 계정 없이 mock 공급자로 돈다
+# CloudFront·S3·ALB 잠금 설정 조합을 plan 으로 확인한다 (ADR 0039·0042). AWS 계정 없이 mock 공급자로 돈다
 #   cd deploy/ec2/terraform && terraform init -backend=false && terraform test (apply 도 mock 이라 아무것도 만들지 않는다)
 
 mock_provider "aws" {
@@ -39,7 +39,7 @@ run "domain_none_no_cdn" {
   command = plan
 
   assert {
-    condition     = length(aws_cloudfront_distribution.screen) == 0 && length(aws_s3_bucket.screens) == 0
+    condition     = length(aws_cloudfront_distribution.screens) == 0 && length(aws_s3_bucket.screens) == 0
     error_message = "도메인이 없으면 CloudFront·버킷을 만들지 않는다"
   }
   assert {
@@ -59,7 +59,7 @@ run "host_mode_without_cloudfront_cert" {
   }
 
   assert {
-    condition     = length(aws_cloudfront_distribution.screen) == 0
+    condition     = length(aws_cloudfront_distribution.screens) == 0
     error_message = "CloudFront 인증서가 없으면 지금처럼 ALB 만"
   }
   assert {
@@ -72,36 +72,40 @@ run "host_mode_without_cloudfront_cert" {
   }
 }
 
-run "cdn_all_screens_on_alb" {
+run "cdn_screens_on_alb" {
   command = plan
 
   variables {
     domain                     = "shop.example.com"
-    admin_domain               = "admin.example.com"
+    admin_domain               = "Admin.Example.com"
     auth_domain                = "auth.example.com"
     certificate_arn            = "arn:aws:acm:ap-northeast-2:123456789012:certificate/alb"
     cloudfront_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/cf"
   }
 
   assert {
-    condition     = toset(keys(aws_cloudfront_distribution.screen)) == toset(["web", "admin", "auth"])
-    error_message = "도메인마다 배포 하나"
+    condition     = length(aws_cloudfront_distribution.screens) == 1
+    error_message = "배포 하나"
   }
   assert {
-    condition     = alltrue([for d in aws_cloudfront_distribution.screen : one(d.default_cache_behavior).target_origin_id == "alb"])
-    error_message = "s3_screens 가 비면 모든 화면이 ALB"
+    condition     = aws_cloudfront_distribution.screens[0].aliases == toset(["shop.example.com", "admin.example.com", "auth.example.com"])
+    error_message = "도메인 셋을 배포 하나에 (소문자로)"
   }
   assert {
-    condition     = aws_cloudfront_distribution.screen["auth"].aliases == toset(["auth.example.com"])
-    error_message = "auth 배포의 대체 도메인"
+    condition     = one(aws_cloudfront_distribution.screens[0].default_cache_behavior).target_origin_id == "alb"
+    error_message = "screens_on_s3 가 false 면 화면은 ALB"
   }
   assert {
-    condition     = length(aws_cloudfront_distribution.screen["auth"].ordered_cache_behavior) == 9 && length(aws_cloudfront_distribution.screen["web"].ordered_cache_behavior) == 4
-    error_message = "SAS 경로 9개(auth), Gateway 경로 4개(web·admin)"
+    condition     = length(aws_cloudfront_distribution.screens[0].ordered_cache_behavior) == 13 && alltrue([for b in aws_cloudfront_distribution.screens[0].ordered_cache_behavior : b.target_origin_id == "alb"])
+    error_message = "서버 경로 = Gateway 4개 ∪ SAS 9개, 모두 ALB"
+  }
+  assert {
+    condition     = startswith(aws_cloudfront_function.spa[0].code, "var FOLDERS = {\"admin.example.com\":\"admin\",\"auth.example.com\":\"auth\",\"shop.example.com\":\"web\"};\n")
+    error_message = "Function 앞에 도메인 → 화면 폴더 표"
   }
 }
 
-run "cdn_web_on_s3_locked" {
+run "cdn_screens_on_s3_locked" {
   # 원본 목록(S3 버킷 주소)은 apply 뒤에 알려진다. mock 공급자라 실제로 만들지 않는다
   command = apply
 
@@ -111,21 +115,21 @@ run "cdn_web_on_s3_locked" {
     auth_domain                = "auth.example.com"
     certificate_arn            = "arn:aws:acm:ap-northeast-2:123456789012:certificate/alb"
     cloudfront_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/cf"
-    s3_screens                 = ["web"]
+    screens_on_s3              = true
     alb_cloudfront_only        = true
   }
 
   assert {
-    condition     = one(aws_cloudfront_distribution.screen["web"].default_cache_behavior).target_origin_id == "s3"
-    error_message = "web 은 S3"
+    condition     = one(aws_cloudfront_distribution.screens[0].default_cache_behavior).target_origin_id == "s3"
+    error_message = "화면 셋은 S3"
   }
   assert {
-    condition     = one(aws_cloudfront_distribution.screen["admin"].default_cache_behavior).target_origin_id == "alb"
-    error_message = "admin 은 아직 ALB"
+    condition     = one(one(aws_cloudfront_distribution.screens[0].default_cache_behavior).function_association).event_type == "viewer-request"
+    error_message = "S3 기본 동작에 Host → 폴더 Function"
   }
   assert {
-    condition     = length(aws_cloudfront_distribution.screen["web"].origin) == 2 && length(aws_cloudfront_distribution.screen["admin"].origin) == 1
-    error_message = "S3 원본은 옮긴 화면에만"
+    condition     = alltrue([for o in aws_cloudfront_distribution.screens[0].origin : o.origin_path == null || o.origin_path == ""])
+    error_message = "화면 폴더는 Function 이 붙인다(origin_path 없음)"
   }
   assert {
     condition     = aws_lb_listener.https[0].default_action[0].type == "fixed-response" && length(aws_lb_listener_rule.from_cloudfront) == 1
@@ -145,16 +149,6 @@ run "cdn_web_on_s3_locked" {
   }
 }
 
-run "s3_screens_unknown_name" {
-  command = plan
-
-  variables {
-    s3_screens = ["shop"]
-  }
-
-  expect_failures = [var.s3_screens]
-}
-
 run "cloudfront_cert_must_be_us_east_1" {
   command = plan
 
@@ -165,13 +159,13 @@ run "cloudfront_cert_must_be_us_east_1" {
   expect_failures = [var.cloudfront_certificate_arn]
 }
 
-run "s3_screens_without_cdn_warns" {
+run "screens_on_s3_without_cdn_warns" {
   command = plan
 
   variables {
-    s3_screens          = ["web"]
+    screens_on_s3       = true
     alb_cloudfront_only = true
   }
 
-  expect_failures = [check.s3_screens_need_cdn, check.alb_cloudfront_only_needs_cdn]
+  expect_failures = [check.screens_on_s3_need_cdn, check.alb_cloudfront_only_needs_cdn]
 }

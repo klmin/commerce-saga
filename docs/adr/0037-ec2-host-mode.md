@@ -1,6 +1,6 @@
 # ADR 0037. EC2 도 화면마다 도메인(호스트 방식)으로, Caddy 는 남긴다
 
-- 상태: 채택 (2026-12-11)
+- 상태: 채택 (2026-12-11). 2절 "EC2 는 Caddy 를 남긴다"는 일부 대체 제안 → [ADR 0042](0042-ec2-edge-single-cloudfront-no-caddy.md) (EC2 에서 Caddy 를 빼고 ALB 가 Gateway·auth-service 로 바로, 배포 때 잠깐 끊김을 받아들임)
 - 날짜: 2026-12-11
 - 바꿈: [PROGRESS 4-8절](../PROGRESS.md) "서브도메인 고정 + EC2 Caddy 제거" (2026-12-09 기록, 도메인을 붙일 때 하기로 한 것)
 
