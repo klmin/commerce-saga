@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CloudFront 로 내는 화면 도메인 하나를 확인한다 (ADR 0039). s3_screens 를 바꾸고 apply 한 뒤에 돌린다.
+# CloudFront 로 내는 화면 도메인 하나를 확인한다 (ADR 0039·0042). screens_on_s3 를 바꾸고 apply 한 뒤 도메인마다 돌린다.
 #
 #   deploy/ec2/check-cdn.sh <web|admin|auth> <도메인> [s3|alb] [ALB DNS 이름]
 #   예) deploy/ec2/check-cdn.sh web shop.example.com s3 commerce-saga-123.ap-northeast-2.elb.amazonaws.com

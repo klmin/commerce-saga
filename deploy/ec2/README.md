@@ -171,24 +171,33 @@ flowchart LR
 3. 도메인 DNS 에 세 도메인 모두 `CNAME → <terraform output alb_dns_name>`. CloudFront 를 앞에 두려면 아래 "CloudFront" 절
 4. deploy-ec2 를 다시 실행 (공개 주소가 바뀌어 auth-service·Gateway 가 새 설정으로 롤링된다. 로그인 issuer·redirect URI 가 이 주소다)
 
-### CloudFront (화면 정적 파일은 S3, [ADR 0039](../../docs/adr/0039-ec2-screens-cloudfront-s3.md))
+### CloudFront (화면 정적 파일은 S3, [ADR 0039](../../docs/adr/0039-ec2-screens-cloudfront-s3.md)·[ADR 0042](../../docs/adr/0042-ec2-edge-single-cloudfront-no-caddy.md))
 
-호스트 방식 + `certificate_arn` 에 **us-east-1 인증서**(`cloudfront_certificate_arn`)를 더하면 Terraform 이 도메인마다 CloudFront 배포를 만든다.
+호스트 방식 + `certificate_arn` 에 **us-east-1 인증서**(`cloudfront_certificate_arn`)를 더하면 Terraform 이 CloudFront 배포 **하나**에 도메인 셋을 붙여 만든다.
 
 | 경로 | 가는 곳 |
 |---|---|
-| 기본 | `s3_screens` 에 있는 화면이면 S3 버킷의 `<화면>/`(비공개, OAC), 없으면 ALB → Caddy → nginx(지금과 같음) |
-| `/api/*`·`/oauth2/authorization/*`·`/login/oauth2/code/*`·`/logout` (web·admin) | ALB (캐시 안 함, Host·쿠키 그대로) |
-| SAS 경로 `/oauth2/*`·`/.well-known/*`·`/login`·`/sessions*` 등 (auth) | ALB |
+| 기본 | `screens_on_s3 = true` 면 S3 버킷(비공개, OAC). Function(`terraform/spa-index.js`)이 Host 로 화면 폴더(`web/`·`admin/`·`auth/`)를 붙이고 SPA 경로는 그 화면의 `index.html`. false 면 ALB → Caddy → nginx(지금과 같음) |
+| 서버 경로: Gateway `/api/*`·`/oauth2/authorization/*`·`/login/oauth2/code/*`·`/logout` + SAS `/oauth2/*`·`/.well-known/*`·`/login`·`/sessions*` 등 | 세 도메인 모두 ALB (캐시 안 함, Host·쿠키 그대로). 어느 쪽으로 갈지는 ALB 뒤 Caddy 가 Host 로 나눈다 |
 
 경로 목록은 `infra/caddy/Caddyfile.host` 의 `@scg`·`@sas` 와 같다(`terraform/cdn.tf`). 한쪽을 고치면 다른 쪽도 고친다.
+25-1 을 `cloudfront_certificate_arn` 과 함께 이미 apply 했다면(도메인마다 배포 셋) **한 번에 apply 하지 않는다**. 옛 배포 삭제와 새 배포 생성 사이에 순서가 없어,
+옛 배포가 대체 도메인을 쥔 채 새 배포를 만들면 `CNAMEAlreadyExists` 로 실패한다(같은 대체 도메인은 배포 하나에만). 옛 배포를 먼저 지우고 만든다:
+
+```bash
+# 1. 옛 배포 셋만 지운다 (설정에 없는 주소를 겨누면 지우는 계획이 나온다. 끄고 지우느라 수 분, 이때부터 도메인이 안 된다)
+terraform apply -target='aws_cloudfront_distribution.screen["web"]' -target='aws_cloudfront_distribution.screen["admin"]' -target='aws_cloudfront_distribution.screen["auth"]'
+# 2. 나머지(새 배포 하나, Function, 버킷 정책)
+terraform apply
+# 3. 세 도메인 DNS 를 terraform output cloudfront_domains 의 주소로
+```
 
 손으로 만든 CloudFront 에서 옮기기 (같은 대체 도메인은 배포 하나에만 둘 수 있다):
 
 1. us-east-1 ACM 에서 세 도메인을 덮는 인증서 발급(DNS 검증)
 2. 손으로 만든 배포의 대체 도메인을 지운다 (이때부터 DNS 를 바꿀 때까지 몇 분 그 도메인이 안 될 수 있다)
-3. `terraform.tfvars` 에 `cloudfront_certificate_arn` → `terraform apply` (`s3_screens` 는 아직 비워 둔다: 모든 화면이 지금처럼 ALB)
-4. 도메인 DNS 를 `terraform output cloudfront_domains` 의 주소로 (CNAME)
+3. `terraform.tfvars` 에 `cloudfront_certificate_arn` → `terraform apply` (`screens_on_s3` 는 아직 false: 모든 화면이 지금처럼 ALB)
+4. 세 도메인 DNS 를 `terraform output cloudfront_domains` 의 주소로 (CNAME, 배포 하나라 셋 다 같은 주소)
 5. 화면이 뜨는 것을 보고 `alb_cloudfront_only = true` → `apply`. ALB 주소로 직접 오면 403, 들어오는 대역도 CloudFront 원본 대역만
 6. 손으로 만든 배포를 끈 뒤 지운다
 
@@ -198,11 +207,14 @@ flowchart LR
 gh variable set SCREENS_BUCKET --body "$(terraform output -raw screens_bucket)"
 ```
 
-그 뒤 `s3_screens` 에 web → admin → auth 순서로 하나씩 넣고 `apply` 한다(CloudFront 배포 변경은 몇 분 걸린다). 빼면 바로 예전 길이다.
-넣을 때마다 `check-cdn.sh` 로 그 도메인을 확인한다(화면이 S3 에서 오는지, `index.html` no-cache·자산 1년, SPA 경로, 없는 자산 404, API·로그인 경로는 ALB):
+그 뒤 `screens_on_s3 = true` 로 `apply` 한다(화면 셋이 한꺼번에 S3, CloudFront 배포 변경은 몇 분 걸린다). false 로 되돌리면 바로 예전 길이다.
+`check-cdn.sh` 로 세 도메인을 확인한다(화면이 S3 에서 오는지, `index.html` no-cache·자산 1년, SPA 경로, 없는 자산 404, API·로그인 경로는 ALB):
 
 ```bash
-deploy/ec2/check-cdn.sh web shop.example.com s3 "$(terraform output -raw alb_dns_name)"
+alb=$(terraform output -raw alb_dns_name)
+deploy/ec2/check-cdn.sh web shop.example.com s3 "$alb"
+deploy/ec2/check-cdn.sh admin admin.example.com s3 "$alb"
+deploy/ec2/check-cdn.sh auth auth.example.com s3 "$alb"
 ```
 
 세 번째 인자는 화면을 어디서 내야 하는지(`s3`·`alb`), 네 번째(ALB 주소)는 `alb_cloudfront_only = true` 뒤에만 준다(직접 요청이 보안 그룹에서 막히거나 403 인지 본다).

@@ -9,7 +9,7 @@
 # - assets/(해시 붙은 이름)를 먼저 올리고 지우지 않는다: 옛 index.html 을 들고 있는 브라우저가 옛 자산을 받을 수 있게.
 #   index.html 등 나머지는 no-cache 로 마지막에 올린다. 새 index.html 이 보이는 순간 새 자산은 이미 있다
 # - CloudFront 캐시 정책이 최소 TTL 0 이라 무효화하지 않는다 (deploy/ec2/terraform/cdn.tf)
-# - 화면을 S3 에서 낼지는 Terraform s3_screens 가 정한다. 여기서는 늘 세 화면을 올려 두어 s3_screens 에 넣는 순간 파일이 있게 한다
+# - 화면을 S3 에서 낼지는 Terraform screens_on_s3 가 정한다(셋을 한꺼번에, ADR 0042). 여기서는 늘 세 화면을 올려 두어 켜는 순간 파일이 있게 한다
 #
 # 환경변수: AWS (기본 aws, 테스트에서 바꾼다)
 set -euo pipefail
