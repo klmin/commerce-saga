@@ -6,7 +6,7 @@ name: infra
 on:
   push:
     branches: [main]
-    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', '.github/workflows/infra.yml']
+    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', 'deploy/ec2/docker-compose.ec2.yml', '.github/workflows/infra.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -98,6 +98,30 @@ jobs:
             echo "$svc $env"
             jq -e 'has("AWS_ACCESS_KEY_ID") or has("AWS_SECRET_ACCESS_KEY") | not' <<< "$env" > /dev/null
             jq -e '.OBS_BUCKET == "tfd-dev" and .AWS_REGION == "us-west-2" and .OBS_S3_ENDPOINT == "s3.us-west-2.amazonaws.com" and .OBS_S3_INSECURE == "false"' <<< "$env" > /dev/null
+          done
+
+      # EC2 조합이 빌드 설정·인프라 호스트 포트를 지우는지. 별칭으로 묶은 !reset 을 Compose v2 가 무시한 적이 있어
+      # 러너의 Compose 와 서버에 까는 버전(Terraform compose_version) 둘 다로 본다
+      - name: EC2 조합 (빌드·포트 지우기, Compose v2·v5)
+        run: |
+          set -euo pipefail
+          v5=$(sed -n '/variable "compose_version"/,/^}/s/.*default *= *"\(v[^"]*\)".*/\1/p' deploy/ec2/terraform/variables.tf)
+          curl -fsSL -o "$RUNNER_TEMP/compose-v5" "https://github.com/docker/compose/releases/download/$v5/docker-compose-linux-x86_64"
+          chmod +x "$RUNNER_TEMP/compose-v5"
+          env_file="$RUNNER_TEMP/site.env"
+          printf '%s\n' REGISTRY=ghcr.io/example/commerce-saga CADDY_MODE=host VPC_CIDR=10.0.0.0/16 > "$env_file"
+          for s in admin auth auth-service coupon-service gateway inventory-service notification-service order-service payment-service point-service product-service search-service web; do
+            n=${s//-/_}; echo "${n^^}_TAG=test" >> "$env_file"
+          done
+          for compose in "docker compose" "$RUNNER_TEMP/compose-v5"; do
+            $compose version --short
+            config=$($compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml \
+              --env-file "$env_file" config --format json)
+            built=$(jq -c '[.services | to_entries[] | select(.value.build != null) | .key]' <<< "$config")
+            published=$(jq -c '[.services | to_entries[] | select((.value.ports // []) != []) | .key]' <<< "$config")
+            echo "빌드: $built, 호스트 포트: $published"
+            [ "$built" = '["connect"]' ]
+            [ "$published" = '["caddy","grafana"]' ]
           done
 
   alert-rules:
