@@ -91,7 +91,7 @@ variable "certificate_arn" {
 }
 
 variable "cloudfront_certificate_arn" {
-  description = "CloudFront 용 ACM 인증서 ARN (반드시 us-east-1, 세 도메인을 덮게). 호스트 방식 + certificate_arn 과 함께 있으면 도메인마다 CloudFront 배포를 만든다 (ADR 0039)"
+  description = "CloudFront 용 ACM 인증서 ARN (반드시 us-east-1, 세 도메인을 덮게). 호스트 방식 + certificate_arn 과 함께 필수 (ADR 0039·0042)"
   type        = string
   default     = ""
 
@@ -102,7 +102,7 @@ variable "cloudfront_certificate_arn" {
 }
 
 variable "screens_on_s3" {
-  description = "CloudFront 가 화면 셋(web·admin·auth)을 S3 에서 바로 낸다. false 면 지금처럼 ALB → Caddy → nginx. 셋을 한꺼번에 옮긴다 (ADR 0042)"
+  description = "CloudFront 가 화면 셋(web·admin·auth)을 S3 에서 낸다. EC2 에 화면 컨테이너가 없어(ADR 0042 42-2) true 여야 plan 이 된다. 42-1 에서 옮길 때 켠 것을 확인하는 값"
   type        = bool
   default     = false
 }
@@ -136,15 +136,9 @@ variable "alert_overrides" {
 }
 
 variable "alb_cloudfront_only" {
-  description = "ALB 가 우리 CloudFront 를 거친 요청만 받는다(들어오는 대역 = CloudFront 접두사 목록, 비밀 헤더가 없으면 403). DNS 를 CloudFront 로 옮긴 뒤 켠다 (ADR 0039)"
+  description = "ALB 가 우리 CloudFront 를 거친 요청만 받는다(들어오는 대역 = CloudFront 접두사 목록, 비밀 헤더가 없으면 403). 앞단 헤더 정리를 CloudFront 가 하므로 true 여야 plan 이 된다 (ADR 0039·0042)"
   type        = bool
   default     = false
-}
-
-variable "alb_ingress_cidrs" {
-  description = "ALB 에 들어올 수 있는 대역. Cloudflare 프록시를 쓰면 Cloudflare IP 대역만 넣는다"
-  type        = list(string)
-  default     = ["0.0.0.0/0"]
 }
 
 variable "github_repo" {

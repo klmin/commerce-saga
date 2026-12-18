@@ -121,3 +121,14 @@ Caddy 가 빠지면 Gateway·auth-service 앞은 ALB 다. ALB 는 `X-Forwarded-F
   확인: `terraform test`(배포 하나·도메인 셋·서버 경로 13개가 모두 ALB·Function 앞의 표·`screens_on_s3` 에 따라 기본 대상), `node --test deploy/ec2/tests/spa-index.test.mjs`(Host → 폴더, 대소문자, 모르는 Host 404)
 - 25-1 을 `cloudfront_certificate_arn` 과 함께 이미 apply 한 환경은 옛 배포 셋 삭제와 새 배포 생성 사이에 순서가 없어 한 번의 apply 는 `CNAMEAlreadyExists` 로 실패할 수 있다.
   `-target` 으로 옛 배포를 먼저 지우고(그동안 도메인이 안 된다) 나머지를 apply 한 뒤 DNS 를 바꾼다(`deploy/ec2/README.md`). `moved` 로 하나를 살려도 다른 둘의 도메인을 옮기는 순서는 같은 문제라 두지 않는다
+- 42-2: ALB 대상 그룹 `aws_lb_target_group.backend`(`gateway` :8000·`auth-service` :8086, 헬스체크 `/actuator/health` 5초 × 2번)와 규칙 `aws_lb_listener_rule.backend`.
+  규칙은 `scg_paths`·`sas_paths` 를 `chunklist(경로, 5 - Host 수 - 잠금 헤더)` 로 나눠 다섯 개(gateway 2·auth-service 3), 우선순위 10부터. 리스너 기본은 403(잠금), 리스너 `https[0]` → `https` 는 `moved`.
+  들어오는 대역이 CloudFront(443)뿐이라 80 리스너와 `alb_ingress_cidrs`(ALB 직접 허용 대역)는 지웠다. EC2 보안 그룹은 ALB 에서 오는 8000·8086 만(설명 문자열은 바꾸면 그룹을 다시 만들어야 해서 그대로).
+  precondition 셋(도메인·인증서 = `local.cdn`, `screens_on_s3`, `alb_cloudfront_only`)은 대상 그룹에. 기본 동작은 늘 S3 가 되었다(`screens_on_s3` 는 확인하는 값).
+  서버 경로 동작의 viewer request Function `strip-forwarded.js`. 사이트 설정에서 `CADDY_*`·`VPC_CIDR`·`*_BASE_PATH`·경로 방식 값을 뺐다.
+  compose: `caddy`·`web`·`admin`·`auth` 는 profile `local-edge`(EC2 에서 안 띄움), Gateway·auth-service 만 호스트 포트·`stop_grace_period: 40s`, auth-service `SERVER_REQUEST_HEADER_FORWARDED_USEPREFIX=false`,
+  Gateway 가 `connectors-init` 완료를 기다린다(로컬은 Caddy 가 기다려 `up --wait` 가 일회성 서비스의 종료를 실패로 보지 않았다).
+  `deploy.sh`: 바뀐 서비스 판단(`outdated`)을 롤링·다시 만들기가 같이 쓰고, Gateway·auth-service 는 `up -d --no-deps --wait`, 끝에 옛 Caddy·화면 컨테이너를 `rm --stop --force`.
+  `check-cdn.sh`(web·admin)는 위조한 `X-Forwarded-Host`·`Prefix` 로 로그인 시작 → 인가 → `/signin` 리다이렉트가 바뀌지 않는지 본다.
+  옮기는 순서(`deploy/ec2/README.md`): 머지 전 `-target` 으로 CloudFront 에 Function 먼저 → 머지(deploy-ec2 가 Caddy 를 내림, 여기서부터 API 끊김) → 바로 `terraform apply`.
+  확인: `terraform test`(규칙의 Host·경로가 Caddyfile.host 와 같고 조건 값 5개 이하, precondition 넷), `node --test`(헤더 지우기), CI `infra` 에 EC2 compose 조합(Caddy·화면 없음, 호스트 포트, use-prefix)

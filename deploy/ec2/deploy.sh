@@ -5,8 +5,10 @@
 #
 # 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
 # 2. GHCR 에서 앱 이미지를 받는다 (public 패키지라 로그인 없음). 인프라 이미지는 버전 고정이라 받지 않는다
-# 3. 설정이 바뀐 앱 서비스만 하나씩 롤링한다: 같은 서비스 컨테이너를 하나 더 띄워 healthy 가 되면 옛 것을 내린다.
-#    Caddy 는 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다(CADDY_LB_TRY_DURATION 이 그 순간을 넘긴다)
+# 3. 설정이 바뀐 앱 서비스만 바꾼다 (ADR 0042)
+#    - 안쪽 서비스: 롤링. 같은 서비스 컨테이너를 하나 더 띄워 healthy 가 되면 옛 것을 내린다.
+#      Gateway·서비스는 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다
+#    - Gateway·auth-service: ALB 가 호스트 포트로 붙어 둘을 같이 띄울 수 없다. 멈추고 다시 만든다(약 1분 API·로그인 끊김)
 # 4. 나머지(처음 배포, 인프라·관측성 설정 변경)는 compose up 으로 맞춘다. 인프라 재생성은 무중단이 아니다
 set -euo pipefail
 
@@ -46,8 +48,10 @@ else
 fi
 DC=(docker compose "${COMPOSE_FILES[@]}" --env-file "$STATE/site.env" --env-file "$STATE/release.env")
 
-# 백엔드 → Gateway → 화면 순 (Gateway·화면이 새 API 를 부르기 전에 서비스가 먼저 바뀌게)
-APP_SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway web admin auth"
+# 백엔드 → Gateway 순 (Gateway 가 새 API 를 부르기 전에 서비스가 먼저 바뀌게). 화면은 S3 (deploy-ec2.yml 이 올린다)
+APP_SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway"
+# ALB 가 호스트 포트로 바로 붙는 서비스 (docker-compose.ec2.yml 의 ports)
+EDGE_SERVICES="auth-service gateway"
 
 # --- 2. 이미지 ---
 # 앱 이미지만 받는다. 인프라(Postgres·Kafka·Redis 등)는 compose 파일에 정확한 버전으로 고정해 두고, 그 버전이 바뀌었을 때만
@@ -58,21 +62,21 @@ log "이미지 받기"
 "${DC[@]}" pull --quiet $APP_SERVICES
 "${DC[@]}" build --quiet connect
 
-# --- 3. 앱 롤링 ---
+# --- 3. 앱 바꾸기 ---
 
-# 컨테이너 상태: healthcheck 가 있으면 healthy/starting/unhealthy, 없으면(화면 nginx) running 등
 # 키 볼륨 권한을 먼저 맞춘다. 롤링은 --no-deps 라 keys-init 을 부르지 않는데, 키 볼륨이 새로 생기면(예: gateway-client-key)
 # root 소유라 앱(uid 10001)이 키를 못 만들어 새 컨테이너가 뜨지 않는다. 4 의 compose up 은 롤링이 실패하면 거기까지 가지 못한다.
 # chown 만 하므로 여러 번 돌려도 같다
 log "키 볼륨 준비"
 "${DC[@]}" run --rm -T --no-deps keys-init
 
+# 컨테이너 상태: healthcheck 가 있으면 healthy/starting/unhealthy, 없으면 running 등
 state() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
 
-rollout() {
-  local svc=$1 want old have new st deadline
+# 바꿀 컨테이너: 실행 중인 것이 하나이고 설정이 바뀌었으면 그 id, 아니면 빈 값(아직 없으면 4 의 up 이 만든다)
+outdated() {
+  local svc=$1 old want have
   old=$("${DC[@]}" ps -q "$svc")
-  # 아직 없으면 4 의 up 이 만든다
   [ -n "$old" ] || return 0
   if [ "$(echo "$old" | wc -l)" -ne 1 ]; then
     echo "$svc 컨테이너가 여러 개다(지난 롤링이 중간에 멈춤?). docker compose ps 로 확인하고 정리한 뒤 다시 배포한다" >&2
@@ -80,12 +84,18 @@ rollout() {
   fi
   want=$("${DC[@]}" config --hash "$svc" | awk '{print $2}')
   have=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$old")
-  [ "$want" != "$have" ] || return 0
+  [ "$want" = "$have" ] || echo "$old"
+}
+
+rollout() {
+  local svc=$1 old new st deadline
+  old=$(outdated "$svc")
+  [ -n "$old" ] || return 0
 
   log "$svc 롤링"
   # 옛 컨테이너는 그대로 두고(--no-recreate) 새 설정으로 하나를 더 만든다.
   # 새 컨테이너는 뜨자마자 서비스 이름(DNS)에 들어가지만 포트를 열기 전이라 연결이 거절된다.
-  # Gateway(Reactor Netty)는 거절된 주소를 건너 다음 주소(옛 컨테이너)로 붙고(UpstreamAddressFailoverTest), Caddy 는 다시 시도한다
+  # Gateway(Reactor Netty)는 거절된 주소를 건너 다음 주소(옛 컨테이너)로 붙는다(UpstreamAddressFailoverTest)
   "${DC[@]}" up -d --no-deps --no-recreate --scale "$svc=2" "$svc"
   new=$("${DC[@]}" ps -q "$svc" | grep -v "$old")
 
@@ -114,7 +124,7 @@ rollout() {
 
   # Spring graceful shutdown 이 처리 중인 요청을 끝내도록 넉넉히.
   # 부르는 쪽은 서비스 이름(Docker DNS, TTL 600초)으로 붙으므로 DNS 캐시를 몇 초로 줄여 두었다
-  # (Gateway: DnsCacheConfig, JVM: docker-compose.ec2.yml 의 sun.net.inetaddr.ttl, Caddy: 연결마다 조회)
+  # (Gateway: DnsCacheConfig, JVM: docker-compose.ec2.yml 의 sun.net.inetaddr.ttl)
   docker stop -t 40 "$old" > /dev/null
   docker rm "$old" > /dev/null
   # compose 가 아는 개수를 1 로 (남은 것은 새 설정이라 다시 만들지 않는다)
@@ -122,20 +132,30 @@ rollout() {
   log "$svc 완료"
 }
 
+# 설정이 바뀌었으면 멈추고 다시 만든다(stop_grace_period 40초 안에 처리 중 요청을 끝낸다). 그동안 ALB 는 502·503 이고
+# healthy 가 되면 ALB 헬스체크(5초 × 2번)가 다시 받는다. 없으면 4 의 up 이 만든다
+recreate() {
+  local svc=$1 old
+  old=$(outdated "$svc")
+  [ -n "$old" ] || return 0
+  log "$svc 다시 만들기 (그동안 ALB 가 이 서비스로 보내지 못한다)"
+  "${DC[@]}" up -d --no-deps --wait --wait-timeout 300 "$svc"
+  log "$svc 완료"
+}
+
 for svc in $APP_SERVICES; do
-  rollout "$svc"
+  case " $EDGE_SERVICES " in
+    *" $svc "*) recreate "$svc" ;;
+    *) rollout "$svc" ;;
+  esac
 done
 
 # --- 4. 나머지 맞추기 ---
 log "compose up"
 "${DC[@]}" up -d --wait --wait-timeout 900
 
-# Caddyfile 은 디렉터리 마운트라 내용만 바뀌면 compose 가 Caddy 를 다시 만들지 않는다. 늘 reload 한다
-# (바뀐 게 없으면 그대로, 연결을 끊지 않는다)
-# 방식(CADDY_MODE)이 바뀌면 Caddy 명령이 달라져 위 compose up 이 Caddy 를 다시 만든다(몇 초 끊김, ADR 0037)
-CADDY_MODE=$(site CADDY_MODE)
-log "Caddy reload (${CADDY_MODE:?site.env 에 CADDY_MODE 가 없다})"
-"${DC[@]}" exec -T caddy caddy reload --config "/etc/caddy/Caddyfile.$CADDY_MODE" --adapter caddyfile
+# 42-2 전 배포가 남긴 Caddy·화면 컨테이너를 내린다(EC2 에서는 띄우지 않는다, ADR 0042). 없으면 아무것도 하지 않는다
+"${DC[@]}" --profile local-edge rm --stop --force caddy web admin auth
 
 # 일주일 넘게 안 쓴 이미지 정리 (롤백할 최근 이미지는 남는다)
 docker image prune -af --filter "until=168h" > /dev/null || true

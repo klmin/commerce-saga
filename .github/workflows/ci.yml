@@ -56,9 +56,9 @@ jobs:
           pick e2e '^(services/|libs/|tools/|build-logic/|infra/|scripts/|\.github/workflows/e2e\.yml$)'
           pick browser-e2e '^(frontend/|services/|libs/|build-logic/|infra/|\.github/workflows/browser-e2e\.yml$)'
           pick compose '^(infra/|frontend/|services/|libs/|build-logic/|deploy/docker/|scripts/smoke-bff-login\.sh$|scripts/smoke-redis-outage\.sh$|scripts/smoke-bearer-revocation\.sh$|scripts/lib/smoke-check\.sh$|scripts/lib/bff\.sh$|scripts/lib/auth\.sh$|scripts/lib/users\.sh$|\.github/workflows/compose\.yml$)'
-          pick infra '^(infra/|scripts/smoke-obs-s3\.sh$|scripts/check-alert-rules\.sh$|deploy/ec2/docker-compose\.ec2(-obs-s3)?\.yml$|\.github/workflows/infra\.yml$)'
+          pick infra '^(infra/|scripts/smoke-obs-s3\.sh$|scripts/check-alert-rules\.sh$|deploy/ec2/(docker-compose\.ec2(-obs-s3)?\.yml|deploy\.sh)$|\.github/workflows/infra\.yml$)'
           pick terraform '^(deploy/ec2/terraform/|\.github/workflows/terraform\.yml$)'
-          pick ec2-screens '^(deploy/ec2/(upload-screens\.sh|check-cdn\.sh|tests/|terraform/spa-index\.js$)|\.github/workflows/ec2-screens\.yml$)'
+          pick ec2-screens '^(deploy/ec2/(upload-screens\.sh|check-cdn\.sh|tests/|terraform/(spa-index|strip-forwarded)\.js$)|\.github/workflows/ec2-screens\.yml$)'
           pick k8s '^(deploy/|services/|libs/|build-logic/|frontend/|infra/(postgres|alloy|tempo|loki|obs-s3|prometheus|grafana|alertmanager)/|scripts/k8s-[^/]*\.sh$|scripts/smoke-tracing\.sh$|\.github/workflows/k8s\.yml$)'
           # docs/ 아래도 .md 도 아닌 파일이 하나라도 있으면 (codeql 의 push paths-ignore 와 같다)
           if [ "$all" = true ] || grep -vqE '^docs/|\.md$' <<< "$files"; then v=true; else v=false; fi
