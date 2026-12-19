@@ -34,8 +34,16 @@ mock_provider "aws" {
 
 mock_provider "random" {}
 
+# EC2 가 성립하는 최소 조합 (ADR 0042: 도메인 셋 + CloudFront + 화면 S3 + ALB 잠금)
 variables {
   create_github_oidc_provider = true
+  domain                      = "shop.example.com"
+  admin_domain                = "admin.example.com"
+  auth_domain                 = "auth.example.com"
+  certificate_arn             = "arn:aws:acm:ap-northeast-2:123456789012:certificate/alb"
+  cloudfront_certificate_arn  = "arn:aws:acm:us-east-1:123456789012:certificate/cf"
+  screens_on_s3               = true
+  alb_cloudfront_only         = true
 }
 
 run "no_bucket_disk" {

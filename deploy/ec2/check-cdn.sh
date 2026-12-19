@@ -6,6 +6,7 @@
 #
 # - 세 번째 인자: 화면을 어디서 내야 하나(기본 s3). S3 면 index.html no-cache·자산 1년·SPA 경로·없는 자산 404 까지 본다
 # - API(web·admin 의 /api/me 401, auth 의 OIDC 설정)는 어느 쪽이든 ALB 로 가야 한다
+# - web·admin: 브라우저가 X-Forwarded-Host·Prefix 를 넣어도 로그인 주소(Gateway → auth-service 의 /signin)가 바뀌지 않는지 (ADR 0042 3절)
 # - ALB DNS 를 주면 CloudFront 를 거치지 않은 요청이 막히는지 본다(alb_cloudfront_only = true 일 때. 보안 그룹이 연결을 막거나 리스너가 403)
 # 환경변수: SCHEME (기본 https, 테스트에서 바꾼다)
 set -euo pipefail
@@ -27,6 +28,8 @@ check() { # 설명, 기대(정규식), 실제
   if [[ "$3" =~ $2 ]]; then echo "  ok   $1: $3"; else echo "  FAIL $1: '$3' (기대 $2)"; fail=1; fi
 }
 # S3 가 낸 응답에만 붙는 헤더(nginx·Caddy 는 내지 않는다)
+# 위조한 값(evil)이 들어 있으면 그대로 실패로 보이게
+clean() { case "$1" in *evil*) echo "위조 값이 들어감: $1" ;; *) echo "$1" ;; esac; }
 origin() { if [ -n "$(header x-amz-request-id)$(header x-amz-version-id)" ] || [ "$(header server)" = AmazonS3 ]; then echo s3; else echo alb; fi; }
 
 echo "$screen ($domain, 화면은 $expect)"
@@ -56,6 +59,17 @@ if [ "$screen" = auth ]; then
 else
   check "/api/me 상태(로그인 안 함)" '^401$' "$(get "$base/api/me")"
   check "/api/me 원본" '^alb$' "$(origin)"
+
+  # 로그인 시작 → SAS 인가 → 로그인 화면. 위조한 앞단 헤더가 리다이렉트 주소에 들어가면 CloudFront Function·use-prefix 끄기가 빠진 것
+  forged=(-H "X-Forwarded-Host: evil.example" -H "X-Forwarded-Prefix: /evil")
+  client=gateway-$([ "$screen" = admin ] && echo admin || echo web)
+  check "로그인 시작 상태" '^302$' "$(get "${forged[@]}" "$base/oauth2/authorization/$client")"
+  authorize=$(header location)
+  check "인가 주소 (위조 헤더 무시)" '^https?://[^/]+/oauth2/authorize\?' "$(clean "$authorize")"
+  if [ -n "$authorize" ]; then
+    check "인가 → 로그인 화면 상태" '^302$' "$(get "${forged[@]}" -H "Accept: text/html" "$authorize")"
+    check "로그인 화면 주소 (위조 헤더 무시)" '^(https?://[^/]+)?/signin' "$(clean "$(header location)")"
+  fi
 fi
 
 if [ -n "$alb" ]; then
