@@ -11,12 +11,12 @@
 # - 개발용 시드 사용자 없음(EKS 와 같다), JVM 마다 메모리 한도(없으면 힙이 호스트 메모리의 75% 까지 잡힌다)
 # 비밀번호는 로컬과 같은 개발용 값이다. DB·Kafka·Redis 는 compose 네트워크 밖으로 열리지 않는다
 
+# !reset·!override 는 서비스마다 직접 적는다: YAML 별칭(&·*)·병합(<<)으로 묶으면 Compose v2 는 무시한다
+# (빌드 설정·호스트 포트가 그대로 남는다. CI infra 의 "EC2 조합"이 v2·v5 결과를 본다)
 x-app: &app
-  build: !reset null
   mem_limit: 768m
 
 x-ui: &ui
-  build: !reset null
   mem_limit: 64m
 
 x-otel: &otel
@@ -28,11 +28,11 @@ x-otel: &otel
 # 상시 실행 인프라: 재부팅·중지 후 시작에도 Docker 가 다시 띄운다 (앱·Caddy 는 이미 unless-stopped. 일회성 init 은 제외)
 x-infra: &infra
   restart: unless-stopped
-  ports: !reset []
 
 services:
   auth-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/auth-service:${AUTH_SERVICE_TAG:?}
     environment:
       <<: *otel
@@ -43,46 +43,55 @@ services:
 
   product-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/product-service:${PRODUCT_SERVICE_TAG:?}
     environment: *otel
 
   search-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/search-service:${SEARCH_SERVICE_TAG:?}
     environment: *otel
 
   order-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/order-service:${ORDER_SERVICE_TAG:?}
     environment: *otel
 
   inventory-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/inventory-service:${INVENTORY_SERVICE_TAG:?}
     environment: *otel
 
   point-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/point-service:${POINT_SERVICE_TAG:?}
     environment: *otel
 
   payment-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/payment-service:${PAYMENT_SERVICE_TAG:?}
     environment: *otel
 
   coupon-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/coupon-service:${COUPON_SERVICE_TAG:?}
     environment: *otel
 
   notification-service:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/notification-service:${NOTIFICATION_SERVICE_TAG:?}
     environment: *otel
 
   gateway:
     <<: *app
+    build: !reset null
     image: ${REGISTRY:?}/gateway:${GATEWAY_TAG:?}
     environment:
       <<: *otel
@@ -92,14 +101,17 @@ services:
 
   web:
     <<: *ui
+    build: !reset null
     image: ${REGISTRY:?}/web:${WEB_TAG:?}
 
   admin:
     <<: *ui
+    build: !reset null
     image: ${REGISTRY:?}/admin:${ADMIN_TAG:?}
 
   auth:
     <<: *ui
+    build: !reset null
     image: ${REGISTRY:?}/auth:${AUTH_TAG:?}
 
   # ALB → Caddy. 방식은 사이트 설정의 CADDY_MODE (ADR 0037: 도메인이 있으면 host, 없으면 path).
@@ -117,18 +129,18 @@ services:
       - "80:80"
 
   # --- 인프라·관측성: 호스트 포트를 닫고(compose 네트워크 안에서만) 늘 다시 띄운다 ---
-  postgres: *infra
-  redis: *infra
-  rustfs: *infra
-  kafka: *infra
-  elasticsearch: *infra
-  connect: *infra
-  alloy: *infra
-  tempo: *infra
-  loki: *infra
-  prometheus: *infra
-  alertmanager: *infra
-  kafka-exporter: *infra
+  postgres: { <<: *infra, ports: !reset [] }
+  redis: { <<: *infra, ports: !reset [] }
+  rustfs: { <<: *infra, ports: !reset [] }
+  kafka: { <<: *infra, ports: !reset [] }
+  elasticsearch: { <<: *infra, ports: !reset [] }
+  connect: { <<: *infra, ports: !reset [] }
+  alloy: { <<: *infra, ports: !reset [] }
+  tempo: { <<: *infra, ports: !reset [] }
+  loki: { <<: *infra, ports: !reset [] }
+  prometheus: { <<: *infra, ports: !reset [] }
+  alertmanager: { <<: *infra, ports: !reset [] }
+  kafka-exporter: { <<: *infra, ports: !reset [] }
 
   # 로컬처럼 익명 관리자라 서버 안(127.0.0.1)에만 연다. 내 PC 에서는 SSM 포트 포워딩 (terraform output ssm_grafana)
   grafana:

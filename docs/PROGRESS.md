@@ -94,6 +94,7 @@
 
 | PR | 내용 |
 |---|---|
+| #266 | EC2 compose: 별칭으로 묶은 `!reset` 을 Compose v2 가 무시해 인프라 호스트 포트·앱 빌드 설정이 남던 것을 서비스마다 직접 적어 고침, CI 에서 Compose v2·v5 둘 다 확인 |
 | #263 | 후속 28-1 [ADR 0042](adr/0042-ec2-edge-single-cloudfront-no-caddy.md) CloudFront 배포 하나: 도메인 셋, Function(`spa-index.js` + Terraform 이 붙이는 `FOLDERS`)이 Host 로 화면 폴더·모르는 Host 404, 서버 경로 13개는 ALB, `screens_on_s3`(bool) |
 | #262 | 후속 28-0 [ADR 0042](adr/0042-ec2-edge-single-cloudfront-no-caddy.md) 제안: EC2 앞단을 CloudFront 하나 + ALB → Gateway·auth-service 로, Caddy 제거(ADR 0037 2절·0039 1·2절 대체) |
 | #253 | 후속 27-1 [ADR 0041](adr/0041-alloy-high-availability.md) 구현: `config.alloy` 수집마다 `clustering`(자기 지표 빼고), trace 는 `otelcol.exporter.loadbalancing`(DNS `ALLOY_PEERS`, 4319) → 내부 수신 → tail sampling. 차트 `observability.alloy.replicas`(기본 1, EKS 2)·`--cluster.*`·헤드리스 `alloy-cluster`·PDB(2 이상)·노드 분산·롤링 `maxUnavailable: 0`, `kubernetes.alloy` 도 clustering. 경보 `CollectorPeerMissing`(참여 수 < `ALERT_COLLECTOR_PEERS` 5분, 차트가 replicas 로). CI kind 를 Alloy 두 개로 띄워 참여 수·수집 대상 합 확인 |
