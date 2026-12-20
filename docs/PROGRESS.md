@@ -94,6 +94,7 @@
 
 | PR | 내용 |
 |---|---|
+| #267 | release-retry: main CI 를 다시 돌려 통과하면(마지막 release 실패·대기 중 release 없음·main 최신 미배포일 때) release 를 workflow_dispatch 로 다시 돌림 |
 | #266 | EC2 compose: 별칭으로 묶은 `!reset` 을 Compose v2 가 무시해 인프라 호스트 포트·앱 빌드 설정이 남던 것을 서비스마다 직접 적어 고침, CI 에서 Compose v2·v5 둘 다 확인 |
 | #263 | 후속 28-1 [ADR 0042](adr/0042-ec2-edge-single-cloudfront-no-caddy.md) CloudFront 배포 하나: 도메인 셋, Function(`spa-index.js` + Terraform 이 붙이는 `FOLDERS`)이 Host 로 화면 폴더·모르는 Host 404, 서버 경로 13개는 ALB, `screens_on_s3`(bool) |
 | #262 | 후속 28-0 [ADR 0042](adr/0042-ec2-edge-single-cloudfront-no-caddy.md) 제안: EC2 앞단을 CloudFront 하나 + ALB → Gateway·auth-service 로, Caddy 제거(ADR 0037 2절·0039 1·2절 대체) |
