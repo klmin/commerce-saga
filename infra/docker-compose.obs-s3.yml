@@ -24,7 +24,7 @@ x-obs-s3: &obs-s3
 services:
   # 버킷이 없으면 만든다 (obs-s3/ensure-bucket.sh, 차트도 같은 파일)
   obs-bucket-init:
-    image: amazon/aws-cli:2.43.7
+    image: amazon/aws-cli:2.44.2
     depends_on:
       rustfs:
         condition: service_healthy
