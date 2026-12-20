@@ -30,7 +30,7 @@ Docker 가 없으면 Testcontainers 테스트는 skip 된다. 그 몫은 CI 결�
 ## 3. PR
 
 - 본문은 `.github/PULL_REQUEST_TEMPLATE.md` 의 `## Summary`(왜, 1~2줄)·`## Notes`(확인 방법, 범위 밖·남은 일)
-- Saga·outbox·멱등·소유권에 닿으면 AGENTS.md "분산 정합성 체크리스트" 를 스스로 먼저 훑는다
+- Saga·outbox·멱등·소유권·인증에 닿으면 push 전에 서브에이전트 `consistency-reviewer` 로 한 번 본다 (Codex 왕복을 줄이는 용도, 머지 조건은 그대로)
 
 ## 4. 머지 조건 (셋 다)
 
