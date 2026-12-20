@@ -29,6 +29,7 @@ infra/                     docker-compose (Postgres, Kafka, Kafka UI, Kafka Conn
 scripts/                   커넥터 등록, 부하 생성, 장애 주입, 스모크 테스트
 docs/adr/                  설계 결정 기록
 docs/scenarios/            시나리오별 재현 방법·결과
+.claude/                   Claude Code 하네스: 읽기·검증 명령 허용, 훅(머지된 마이그레이션 수정·attribution 차단), skill(ship-pr, new-adr)
 ```
 
 | 서비스 | 역할 |
