@@ -94,6 +94,7 @@
 
 | PR | 내용 |
 |---|---|
+| #268 | Claude Code 하네스 `.claude/`: 빌드·검증·읽기 명령 허용 목록, 훅(머지된 Flyway 마이그레이션 수정·커밋/PR 의 Claude attribution 차단), skill `ship-pr`·`new-adr` |
 | #267 | release-retry: main CI 를 다시 돌려 통과하면(마지막 release 실패·대기 중 release 없음·main 최신 미배포일 때) release 를 workflow_dispatch 로 다시 돌림 |
 | #266 | EC2 compose: 별칭으로 묶은 `!reset` 을 Compose v2 가 무시해 인프라 호스트 포트·앱 빌드 설정이 남던 것을 서비스마다 직접 적어 고침, CI 에서 Compose v2·v5 둘 다 확인 |
 | #263 | 후속 28-1 [ADR 0042](adr/0042-ec2-edge-single-cloudfront-no-caddy.md) CloudFront 배포 하나: 도메인 셋, Function(`spa-index.js` + Terraform 이 붙이는 `FOLDERS`)이 Host 로 화면 폴더·모르는 Host 404, 서버 경로 13개는 ALB, `screens_on_s3`(bool) |
