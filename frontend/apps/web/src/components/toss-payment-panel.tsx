@@ -36,8 +36,19 @@ export function TossPaymentPanel({
   useEffect(() => {
     // 비동기 초기화 도중에 정리될 수 있다(StrictMode·금액 변경). 단계마다 확인하고, 정리 뒤에 그려진 위젯은 바로 없앤다
     let cancelled = false;
-    let rendered: { destroy: () => Promise<void> }[] = [];
-    const destroyAll = () => rendered.forEach((r) => void r.destroy().catch(() => {}));
+    const rendered: { destroy: () => Promise<void> }[] = [];
+    const destroy = (r: { destroy: () => Promise<void> }) => void r.destroy().catch(() => {});
+    // 그려진 위젯은 하나씩 기록한다: 다른 하나가 실패해도(Promise.all 거절) 정리할 수 있게.
+    // 이미 정리된 뒤에 그려지면 바로 없앤다
+    const track = async <T extends { destroy: () => Promise<void> }>(rendering: Promise<T>) => {
+      const r = await rendering;
+      if (cancelled) {
+        destroy(r);
+      } else {
+        rendered.push(r);
+      }
+      return r;
+    };
     (async () => {
       const toss = await loadTossPayments(clientKey);
       if (cancelled) {
@@ -48,12 +59,11 @@ export function TossPaymentPanel({
       if (cancelled) {
         return;
       }
-      rendered = await Promise.all([
-        w.renderPaymentMethods({ selector: `#${methodsId}`, variantKey: "DEFAULT" }),
-        w.renderAgreement({ selector: `#${agreementId}`, variantKey: "AGREEMENT" }),
+      await Promise.all([
+        track(w.renderPaymentMethods({ selector: `#${methodsId}`, variantKey: "DEFAULT" })),
+        track(w.renderAgreement({ selector: `#${agreementId}`, variantKey: "AGREEMENT" })),
       ]);
       if (cancelled) {
-        destroyAll();
         return;
       }
       setWidgets(w);
@@ -64,7 +74,7 @@ export function TossPaymentPanel({
     });
     return () => {
       cancelled = true;
-      destroyAll();
+      rendered.splice(0).forEach(destroy);
     };
   }, [clientKey, amount, methodsId, agreementId]);
 

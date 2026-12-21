@@ -119,6 +119,21 @@ describe("결제 칸 고르기 (ADR 0043)", () => {
     await waitFor(() => expect(destroy).toHaveBeenCalledTimes(1));
   });
 
+  it("결제수단·약관 중 하나만 그려지고 다른 하나가 실패해도, 떠날 때 그려진 위젯을 없앤다", async () => {
+    fetchMock.mockImplementation(async () =>
+      json({ gateway: "toss", clientKey: "test_gck_dummy" }),
+    );
+    const destroy = vi.fn(async () => {});
+    toss.widgets.renderPaymentMethods.mockResolvedValueOnce({ destroy });
+    toss.widgets.renderAgreement.mockRejectedValueOnce(new Error("agreement"));
+    const { unmount } = renderPanel();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("결제창을 불러오지 못했습니다");
+    expect(destroy).not.toHaveBeenCalled();
+    unmount();
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
   it("결제위젯을 불러오지 못하면 안내", async () => {
     fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_gck_dummy" }));
     toss.loadTossPayments.mockRejectedValueOnce(new Error("network"));
