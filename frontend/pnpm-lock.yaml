@@ -349,6 +349,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.108.8
         version: 5.108.8(@types/react@19.3.4)(react@19.3.1)
+      '@tosspayments/tosspayments-sdk':
+        specifier: ^2.11.0
+        version: 2.11.0
       cn:
         specifier: ^0.5.2
         version: 0.5.2
@@ -1700,6 +1703,9 @@ packages:
     engines: {node: '>=12', npm: '>=6'}
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
+
+  '@tosspayments/tosspayments-sdk@2.11.0':
+    resolution: {integrity: sha512-9E258anzEy+aBH/8J+a5+xDv3BSFFBNMzI1NfLlF4m6OXbDTUioN8v61vfqScqwlMRB2iTL9zwZ0l8eP+D6zLA==}
 
   '@ts-morph/common@0.29.1':
     resolution: {integrity: sha512-P6hGYQ+taPsxmoY4svs0uFNiaLdOPDE+F5FqTBwoA76x8HmEggQXbEhSo78ZsyrGzUxbQfdr/5P7lHYUHF0r2Q==}
@@ -4648,6 +4654,8 @@ snapshots:
   '@testing-library/user-event@14.6.15(@testing-library/dom@10.4.2)':
     dependencies:
       '@testing-library/dom': 10.4.2
+
+  '@tosspayments/tosspayments-sdk@2.11.0': {}
 
   '@ts-morph/common@0.29.1':
     dependencies:

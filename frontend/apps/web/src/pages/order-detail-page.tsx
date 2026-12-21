@@ -14,7 +14,7 @@ import {
 } from "@/api/orders";
 import { productNames } from "@/api/products";
 import { OrderStatusBadge } from "@/components/order-status-badge";
-import { PaymentPanel } from "@/components/payment-panel";
+import { CheckoutPanel } from "@/components/checkout-panel";
 import { LoadError, Page } from "@commerce/ui/page";
 import { SagaStepList, SagaTimeline } from "@/components/saga-progress";
 import { OrderDetailSkeleton } from "@commerce/ui/skeletons";
@@ -453,8 +453,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
             )}
           </dl>
           {needsPayment && (
-            <PaymentPanel
+            <CheckoutPanel
               orderId={order.data.orderId}
+              orderName={orderTitle(order.data, names.data)}
               amount={order.data.paidAmount}
               onSettled={refresh}
             />

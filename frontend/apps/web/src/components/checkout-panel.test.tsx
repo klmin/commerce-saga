@@ -1,0 +1,151 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { CheckoutPanel } from "./checkout-panel";
+
+const toss = vi.hoisted(() => {
+  const widgets = {
+    setAmount: vi.fn(async () => {}),
+    renderPaymentMethods: vi.fn(async () => ({ destroy: vi.fn(async () => {}) })),
+    renderAgreement: vi.fn(async () => ({ destroy: vi.fn(async () => {}) })),
+    requestPayment: vi.fn(async () => {}),
+  };
+  return {
+    widgets,
+    loadTossPayments: vi.fn(async () => ({ widgets: vi.fn(() => widgets) })),
+  };
+});
+
+vi.mock("@tosspayments/tosspayments-sdk", () => ({
+  ANONYMOUS: "@@ANONYMOUS",
+  loadTossPayments: toss.loadTossPayments,
+}));
+
+const ORDER_ID = "01a20000-0000-7000-8000-000000000001";
+const fetchMock = vi.fn();
+
+function json(body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function renderPanel() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <CheckoutPanel
+        orderId={ORDER_ID}
+        orderName="키보드 외 1건"
+        amount={24_700}
+        onSettled={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("결제 칸 고르기 (ADR 0043)", () => {
+  it("서버가 가짜 PG 면 테스트 결제 버튼", async () => {
+    fetchMock.mockResolvedValue(json({ gateway: "fake", clientKey: null }));
+    renderPanel();
+
+    expect(await screen.findByRole("button", { name: "테스트 결제" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/payments/checkout");
+    expect(toss.loadTossPayments).not.toHaveBeenCalled();
+  });
+
+  it("서버가 토스면 결제위젯을 금액과 함께 그리고, 결제하기로 결제창을 연다(비회원, 돌아올 주소는 이 주문)", async () => {
+    fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_gck_dummy" }));
+    renderPanel();
+
+    const button = await screen.findByRole("button", { name: "결제하기" });
+    expect(toss.loadTossPayments).toHaveBeenCalledWith("test_gck_dummy");
+    expect(toss.widgets.setAmount).toHaveBeenCalledWith({ currency: "KRW", value: 24_700 });
+    expect(toss.widgets.renderPaymentMethods).toHaveBeenCalled();
+    expect(toss.widgets.renderAgreement).toHaveBeenCalled();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(toss.widgets.requestPayment).toHaveBeenCalledTimes(1));
+    expect(toss.widgets.requestPayment).toHaveBeenCalledWith({
+      orderId: ORDER_ID,
+      orderName: "키보드 외 1건",
+      successUrl: `${window.location.origin}/orders/${ORDER_ID}/payment/success`,
+      failUrl: `${window.location.origin}/orders/${ORDER_ID}/payment/fail`,
+    });
+  });
+
+  it("초기화 도중 정리되면(StrictMode 등) 그리지 않고, 정리 뒤에 그려진 위젯은 없앤다", async () => {
+    // 화면을 두 번 그리므로 응답도 매번 새로
+    fetchMock.mockImplementation(async () =>
+      json({ gateway: "toss", clientKey: "test_gck_dummy" }),
+    );
+    let release: () => void = () => {};
+    toss.loadTossPayments.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ widgets: vi.fn(() => toss.widgets) });
+        }),
+    );
+    const { unmount } = renderPanel();
+    await waitFor(() => expect(toss.loadTossPayments).toHaveBeenCalledTimes(1));
+
+    unmount();
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toss.widgets.renderPaymentMethods).not.toHaveBeenCalled();
+
+    // 그리는 중에 정리되면 그려진 위젯을 없앤다
+    const destroy = vi.fn(async () => {});
+    let finishRender: () => void = () => {};
+    toss.widgets.renderPaymentMethods.mockImplementationOnce(
+      () => new Promise((resolve) => (finishRender = () => resolve({ destroy }))),
+    );
+    const second = renderPanel();
+    await waitFor(() => expect(toss.widgets.renderPaymentMethods).toHaveBeenCalledTimes(1));
+    second.unmount();
+    finishRender();
+    await waitFor(() => expect(destroy).toHaveBeenCalledTimes(1));
+  });
+
+  it("결제수단·약관 중 하나만 그려지고 다른 하나가 실패해도, 떠날 때 그려진 위젯을 없앤다", async () => {
+    fetchMock.mockImplementation(async () =>
+      json({ gateway: "toss", clientKey: "test_gck_dummy" }),
+    );
+    const destroy = vi.fn(async () => {});
+    toss.widgets.renderPaymentMethods.mockResolvedValueOnce({ destroy });
+    toss.widgets.renderAgreement.mockRejectedValueOnce(new Error("agreement"));
+    const { unmount } = renderPanel();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("결제창을 불러오지 못했습니다");
+    expect(destroy).not.toHaveBeenCalled();
+    unmount();
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("결제위젯을 불러오지 못하면 안내", async () => {
+    fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_gck_dummy" }));
+    toss.loadTossPayments.mockRejectedValueOnce(new Error("network"));
+    renderPanel();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("결제창을 불러오지 못했습니다");
+  });
+
+  it("설정을 읽지 못하면 안내", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 500 }));
+    renderPanel();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("결제 정보를 불러오지 못했습니다");
+  });
+});
