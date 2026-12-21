@@ -1,7 +1,7 @@
 # EC2 한 대에 전체를 띄울 때 로컬 전체 실행(infra/docker-compose.app.yml) 위에 얹는 파일 (deploy/ec2/README.md).
 # deploy.sh 가 이렇게 부른다. 상대 경로는 첫 파일 기준(infra/)이다
 #   docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml \
-#     --env-file /var/lib/commerce-saga/site.env --env-file /var/lib/commerce-saga/release.env up -d
+#     --env-file /var/lib/commerce-saga/site.env --env-file /var/lib/commerce-saga/release.env --env-file /var/lib/commerce-saga/secret.env up -d
 #
 # 로컬 전체 실행과 다른 점
 # - 앱·화면 이미지를 빌드하지 않고 GHCR 에서 받는다(release 워크플로가 올린 것). 태그는 release-tags.yaml 의 이미지별 태그(release.env)
@@ -75,7 +75,12 @@ services:
     <<: *app
     build: !reset null
     image: ${REGISTRY:?}/payment-service:${PAYMENT_SERVICE_TAG:?}
-    environment: *otel
+    environment:
+      <<: *otel
+      # 결제 PG (ADR 0043). 사이트 설정의 PAYMENT_GATEWAY·TOSS_CLIENT_KEY, 비밀 키는 deploy.sh 가 SecureString 에서 읽은 secret.env
+      PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-fake}
+      TOSS_CLIENT_KEY: ${TOSS_CLIENT_KEY:-}
+      TOSS_SECRET_KEY: ${TOSS_SECRET_KEY:-}
 
   coupon-service:
     <<: *app

@@ -87,7 +87,18 @@ jobs:
           version: v4.3.2
 
       - name: 차트 lint
-        run: helm lint deploy/helm/commerce-saga
+        run: |
+          helm lint deploy/helm/commerce-saga
+          # 결제 PG (ADR 0043): 기본 가짜 PG, toss 면 클라이언트 키와 Secret 의 비밀 키, 테스트 키가 아니면 렌더링 실패
+          chart=deploy/helm/commerce-saga
+          helm template t "$chart" -s templates/services.yaml | grep -A1 "name: PAYMENT_GATEWAY" | grep -q 'value: "fake"'
+          toss=$(helm template t "$chart" -s templates/services.yaml --set payment.gateway=toss --set payment.toss.clientKey=test_gck_ci)
+          echo "$toss" | grep -A1 "name: TOSS_CLIENT_KEY" | grep -q 'value: "test_gck_ci"'
+          echo "$toss" | grep -A2 "name: TOSS_SECRET_KEY" | grep -q "secretKeyRef: { name: toss-payments, key: secret-key }"
+          [ "$(echo "$toss" | grep -c "name: TOSS_SECRET_KEY")" = 1 ]
+          if helm template t "$chart" -s templates/services.yaml --set payment.gateway=toss --set payment.toss.clientKey=live_gck_ci > /dev/null 2>&1; then
+            echo "라이브 키가 렌더링됐다" >&2; exit 1
+          fi
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:

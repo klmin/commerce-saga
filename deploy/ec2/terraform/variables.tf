@@ -164,3 +164,25 @@ variable "create_github_oidc_provider" {
   type        = bool
   default     = true
 }
+
+variable "payment_gateway" {
+  description = "결제 PG: fake(가짜 PG, 화면에 테스트 결제 버튼) 또는 toss(토스페이먼츠 테스트 결제위젯, ADR 0043). toss 면 toss_client_key 와 Parameter Store 의 비밀 키(outputs toss_secret_key_param)가 있어야 한다"
+  type        = string
+  default     = "fake"
+
+  validation {
+    condition     = contains(["fake", "toss"], var.payment_gateway)
+    error_message = "payment_gateway 는 fake 또는 toss"
+  }
+}
+
+variable "toss_client_key" {
+  description = "토스 결제위젯 클라이언트 키 (공개 값, test_gck_…). payment_gateway = toss 일 때. 결제위젯 연동 키의 테스트 키만 받는다 (API 개별 연동 키 test_ck_ 는 결제위젯에 쓸 수 없고, 라이브 키는 실결제)"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.payment_gateway != "toss" || can(regex("^test_gck_[A-Za-z0-9_]+$", var.toss_client_key))
+    error_message = "payment_gateway = toss 면 toss_client_key 에 토스 결제위젯 테스트 클라이언트 키(test_gck_…)"
+  }
+}

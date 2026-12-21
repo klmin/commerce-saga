@@ -124,6 +124,28 @@ jobs:
             [ "$published" = '["caddy","grafana"]' ]
           done
 
+      # 결제 PG (ADR 0043): 사이트 설정·secret.env 의 값이 payment-service 에만 가는지. 없으면 가짜 PG
+      - name: EC2 결제 PG 설정
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/site.env" secret="$RUNNER_TEMP/secret.env"
+          printf '%s\n' REGISTRY=ghcr.io/example/commerce-saga CADDY_MODE=host VPC_CIDR=10.0.0.0/16 > "$site"
+          for s in admin auth auth-service coupon-service gateway inventory-service notification-service order-service payment-service point-service product-service search-service web; do
+            n=${s//-/_}; echo "${n^^}_TAG=test" >> "$site"
+          done
+          : > "$secret"
+          dc() { docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml \
+            --env-file "$site" --env-file "$secret" config --format json; }
+          jq -e '.services["payment-service"].environment | .PAYMENT_GATEWAY == "fake" and .TOSS_SECRET_KEY == ""' <<< "$(dc)" > /dev/null
+          printf '%s\n' PAYMENT_GATEWAY=toss TOSS_CLIENT_KEY=test_gck_ci TOSS_SECRET_KEY_PARAM=/commerce-saga/ec2/toss-secret-key >> "$site"
+          echo TOSS_SECRET_KEY=test_gsk_ci > "$secret"
+          config=$(dc)
+          jq -e '.services["payment-service"].environment | .PAYMENT_GATEWAY == "toss" and .TOSS_CLIENT_KEY == "test_gck_ci" and .TOSS_SECRET_KEY == "test_gsk_ci"' <<< "$config" > /dev/null
+          # 비밀 키는 payment-service 밖으로 가지 않는다
+          others=$(jq -c '[.services | to_entries[] | select(.key != "payment-service" and ((.value.environment // {}) | has("TOSS_SECRET_KEY"))) | .key]' <<< "$config")
+          echo "TOSS_SECRET_KEY 를 받는 다른 서비스: $others"
+          [ "$others" = '[]' ]
+
   alert-rules:
     runs-on: ubuntu-latest
     timeout-minutes: 10

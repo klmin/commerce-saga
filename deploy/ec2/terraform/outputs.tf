@@ -47,3 +47,8 @@ output "screens_on_s3" {
   description = "CloudFront 가 화면 셋을 S3 에서 내는가. false 면 ALB → Caddy → nginx"
   value       = var.screens_on_s3
 }
+
+output "toss_secret_key_param" {
+  description = "payment_gateway = toss 면 토스 테스트 비밀 키(test_gsk_…)를 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md). fake 면 null"
+  value       = var.payment_gateway == "toss" ? local.toss_secret_key_param : null
+}

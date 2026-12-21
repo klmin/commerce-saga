@@ -1,5 +1,6 @@
 # 두 역할
 #   app   : EC2 가 쓰는 역할 (인스턴스 프로파일). SSM 에이전트 연결 + 사이트 설정(Parameter Store) 읽기,
+#           payment_gateway = toss 면 토스 비밀 키 파라미터 하나 (ADR 0043),
 #           observability_bucket 이 있으면 그 버킷의 loki/·tempo/ (ADR 0040)
 #   deploy: GitHub Actions 가 OIDC 로 빌려 쓰는 역할. 이 EC2 에만 SSM Run Command 를 보낼 수 있고,
 #           CloudFront 를 쓰면 화면 버킷에 파일을 올릴 수 있다(ADR 0039. 지우기는 없다)
@@ -168,4 +169,23 @@ resource "aws_iam_role_policy" "deploy_screens" {
   name   = "s3-screens-upload"
   role   = aws_iam_role.deploy.id
   policy = data.aws_iam_policy_document.deploy_screens[0].json
+}
+
+# 토스 비밀 키 (ADR 0043). payment_gateway = toss 일 때만 그 SecureString 파라미터 하나를 읽는다.
+# 기본 키(aws/ssm)로 암호화하면 KMS 권한은 따로 필요 없다(키 정책이 이 계정의 SSM 경유 복호화를 허용)
+data "aws_iam_policy_document" "app_toss_secret" {
+  count = var.payment_gateway == "toss" ? 1 : 0
+
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.toss_secret_key_param}"]
+  }
+}
+
+resource "aws_iam_role_policy" "app_toss_secret" {
+  count = var.payment_gateway == "toss" ? 1 : 0
+
+  name   = "read-toss-secret-key"
+  role   = aws_iam_role.app.id
+  policy = data.aws_iam_policy_document.app_toss_secret[0].json
 }
