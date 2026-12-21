@@ -162,7 +162,14 @@ done
 pids=()
 for o in "${created[@]}"; do pay "$USER3" "$o" & pids+=($!); done
 for p in "${pids[@]}"; do wait "$p"; done
-finished() { local o; for o in "${created[@]}"; do status_is "$USER3" "$o" PENDING && return 1; done; return 0; }
+# 끝난 상태를 직접 확인한다(조회가 일시 실패해 빈 값이면 "PENDING 아님"으로 잘못 끝나지 않게)
+finished() {
+  local o s
+  for o in "${created[@]}"; do
+    s=$(order_json "$USER3" "$o" | field status)
+    [ "$s" = COMPLETED ] || [ "$s" = CANCELLED ] || return 1
+  done
+}
 wait_until "접수된 주문이 끝남" finished
 completed=0
 for o in "${created[@]}"; do

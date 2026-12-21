@@ -88,7 +88,8 @@ class AwaitingPaymentPersistenceIntegrationTest {
             sagaPort.update(saga);
         });
 
-        OrderSaga loaded = sagaPort.findByOrderId(inserted.orderId()).orElseThrow();
+        // 진행 기록은 지연 로딩이라 트랜잭션 안에서 읽는다(서비스도 트랜잭션 안에서 읽는다)
+        OrderSaga loaded = tx.execute(s -> sagaPort.findByOrderId(inserted.orderId()).orElseThrow());
         assertThat(loaded.state()).isEqualTo(SagaState.PAYING);
         assertThat(loaded.paymentKey()).isEqualTo("pk-round-trip");
         assertThat(loaded.awaitingPaymentEndedAt()).contains(submittedAt);
