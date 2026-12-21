@@ -1,0 +1,101 @@
+# ADR 0043. 결제를 토스페이먼츠 테스트 결제로: 주문 Saga 에 "결제 대기" 단계를 두고, 사용자가 결제창에서 인증한 뒤 결제 서비스가 승인한다
+
+- 상태: 제안 (2026-12-21)
+- 날짜: 2026-12-21
+- 잇는 것: [PROGRESS 4-10절](../PROGRESS.md) "후속 29 토스 테스트 결제"
+
+## 배경
+
+지금 결제는 payment-service 안의 가짜 PG(`FakePaymentGateway`)가 받는다. 흐름은 서버 안에서 끝난다.
+
+```
+주문 생성 → RESERVING_STOCK → USING_COUPON → USING_POINT → PAYING(Pay → PG 승인) → COMPLETED
+```
+
+- 장애 주입(지연·실패·타임아웃)으로 결과 모름(`UNKNOWN`) → 조회로 확정(ADR 0007), 서킷 브레이커(#76), 부분 환불(ADR 0024)까지 보여 준다
+- 하지만 실제 PG 는 **사용자가 결제창에서 인증한 뒤에야** 서버가 승인할 수 있다. 지금 흐름에는 이 "사용자를 기다리는 단계"가 없어서, 실제 PG 를 붙이면 그대로 쓸 수 없다
+
+토스페이먼츠는 테스트 키(`test_ck_…`·`test_sk_…`)로 결제하면 실제 돈이 나가지 않고, 결제창·승인·조회·취소 API 를 실제와 같이 쓸 수 있다(사용자 결정 2026-12-21: 토스 테스트 결제를 붙인다).
+
+## 결정
+
+### 1. 흐름: Saga 에 `AWAITING_PAYMENT` 를 넣고, 결제 인증 결과를 주문 서비스가 받아 `Pay` 를 보낸다
+
+```
+주문 생성 → RESERVING_STOCK → USING_COUPON → USING_POINT → AWAITING_PAYMENT ─(사용자 결제 인증)→ PAYING → COMPLETED
+                                                                  │
+                                              결제창 → 토스 → successUrl(paymentKey, orderId, amount)
+                                                                  │
+                                              web → BFF → order-service POST /api/orders/{id}/payment
+```
+
+- 재고·쿠폰·포인트를 먼저 잡고 결제를 기다린다. 결제창을 띄운 사이에 재고가 사라지지 않는다
+- 화면은 주문이 `AWAITING_PAYMENT` 가 되면 결제창(결제위젯)을 띄운다. 결제할 금액(현금)과 주문 이름은 주문 조회 응답에 둔다
+- 인증이 끝나면 토스가 `successUrl` 로 `paymentKey`·`orderId`·`amount` 를 붙여 돌려보낸다. 화면은 이것을 order-service 로 보낸다
+- order-service 는 **주문 주인**(토큰 `sub`)인지, 상태가 `AWAITING_PAYMENT` 인지, **금액이 주문의 현금과 같은지** 확인한 뒤 `PAYING` 으로 바꾸고 `Pay` 를 보낸다(상태 + outbox 한 트랜잭션). 금액을 확인하지 않으면 화면에서 금액을 바꾼 요청이 승인될 수 있다
+- 같은 요청이 두 번 오면(새로고침): 이미 `PAYING` 이후이고 `paymentKey` 가 같으면 200, 다르면 409
+- 현금이 0 인 주문(포인트·쿠폰으로 다 냄)은 지금의 `PAYING` 처럼 `AWAITING_PAYMENT` 도 건너뛴다
+- 서비스 간 상태 변경은 그대로 메시지(`Pay`)로만 한다. 사용자 → order-service 는 Gateway 를 지나는 보통 API 다(AGENTS.md 규칙 그대로)
+
+### 2. 결제 대기 타임아웃: 사용자가 결제하지 않으면 역순 보상
+
+- `AWAITING_PAYMENT` 는 다시 보낼 커맨드가 없다. `saga.timeout.awaiting-payment`(기본 10분, 토스가 인증 뒤 승인을 받는 제한 시간과 맞춘다) 동안 결제 인증이 오지 않으면 포기하고 `REFUNDING_POINT` 부터 역순 보상한다(ADR 0007 과 같은 길)
+- 이 단계에서는 결제 승인을 부르지 않았으므로 돈이 나가지 않았다. 그래서 `CANCELLING_PAYMENT` 는 거치지 않는다. 인증만 하고 승인되지 않은 결제는 토스 쪽에서 만료된다
+- 포기한 뒤에 늦게 온 결제 인증은 409 로 거절한다(상태가 `AWAITING_PAYMENT` 가 아님). 사용자 취소(ADR 0020)도 이 단계에서는 바로 보상으로 간다
+- 결제창의 실패·닫기(`failUrl`)는 주문을 바로 취소하지 않는다. 다시 결제할 수 있게 두고, 타임아웃이나 사용자 취소로 끝낸다
+
+### 3. 메시지 계약: `Pay` 에 `paymentKey` 를 더한다
+
+- `Pay(orderId, userId, amount, paymentKey)`. 가짜 PG 는 받은 값을 거래 id 로 쓴다. 필드를 더하는 것이라 이전 메시지는 `paymentKey` 없이 읽힌다. 배포 때 `PAYING` 에 있던 Saga 는 가짜 PG 로만 끝낼 수 있으므로, 토스로 바꾸는 배포는 진행 중인 결제가 없을 때 한다
+- 응답(`PaymentApproved`·`PaymentFailed`)은 그대로다
+
+### 4. payment-service: `PaymentGatewayPort` 뒤에 `TossPaymentGateway` 를 더하고, 가짜 PG 는 남긴다
+
+| 지금 포트 | 토스 API | 멱등 |
+|---|---|---|
+| `approve` | `POST /v1/payments/confirm` (`paymentKey`, `orderId`, `amount`) | `Idempotency-Key` = 주문 id |
+| `inquire` | `GET /v1/payments/orders/{orderId}` | 조회 |
+| `refund` | `POST /v1/payments/{paymentKey}/cancel` | `Idempotency-Key` = 주문 id 기반 |
+| `refundPartially` | 같은 API + `cancelAmount` | `Idempotency-Key` = 환불 id(ADR 0024) |
+
+- `approve` 에 `paymentKey` 가 들어간다. 환불·조회는 저장된 거래 id(= `paymentKey`)를 쓴다
+- 결과 분류는 지금 계약을 따른다(ADR 0007)
+  - 토스가 거절 코드로 답함(카드 거절·잔액 부족 등 4xx) → `DECLINED`
+  - 타임아웃·5xx·연결 실패 → `UNKNOWN` → 결제 보정이 `inquire` 로 확정
+  - 이미 처리된 결제(`ALREADY_PROCESSED_PAYMENT`) → `inquire` 로 결과를 읽는다
+- 서킷 브레이커(`CircuitBreakingPaymentGateway`)는 그대로 승인만 감싼다
+- 어느 PG 를 쓸지는 설정 `payment.gateway`(`fake` | `toss`, 기본 `fake`)로 고른다. 로컬·CI·장애 시나리오(2·12·15 등)는 가짜 PG 그대로다. 토스는 지연·장애를 주입할 수 없어 시나리오를 대신할 수 없다
+- 비밀 키(`TOSS_SECRET_KEY`)는 저장소에 두지 않는다. EC2 는 SSM 파라미터, EKS 는 Secret. 클라이언트 키(`test_ck_…`)는 공개 값이라 화면 빌드 설정으로 둔다
+- 가상계좌처럼 나중에 입금되는 결제수단은 받지 않는다(카드·간편결제만). 그래서 웹훅은 두지 않고, 결과 확정은 지금처럼 조회로 한다
+
+### 5. 가짜 PG 에서도 같은 흐름
+
+- 흐름을 둘로 나누지 않는다. 가짜 PG 일 때도 Saga 는 `AWAITING_PAYMENT` 에서 기다린다
+- 화면은 가짜 PG 일 때 결제위젯 대신 "테스트 결제" 버튼 하나를 띄워 임의의 `paymentKey` 로 같은 API 를 부른다
+- 스모크·시나리오 스크립트는 주문 뒤 결제 인증 API 를 한 번 더 부른다(`scripts/lib` 에 함수 하나)
+
+## 고려한 다른 안
+
+- **결제를 Saga 맨 앞에(인증·승인 먼저, 재고는 나중)**: 결제창을 먼저 띄울 수 있지만, 승인 뒤 재고가 없으면 결제 취소(환불)가 기본 경로가 된다. 재고·포인트를 먼저 잡고 결제하는 지금 순서를 유지한다
+- **successUrl 을 payment-service 가 받아 바로 승인**: 한 번 덜 거치지만, Saga 가 모르는 사이에 돈이 움직인다. 타임아웃으로 보상 중인 주문의 결제가 승인될 수 있다. order-service 가 상태를 보고 `Pay` 를 보내야 "포기한 뒤 늦은 결제"를 막을 수 있다
+- **결제 인증만 화면에서, 승인은 화면이 직접 토스 호출**: 비밀 키가 화면에 나가야 해서 안 된다
+- **가짜 PG 일 때는 지금 흐름(대기 없음), 토스일 때만 대기**: 시나리오 스크립트는 그대로지만 Saga 경로가 둘이 되어, CI 가 실제 운영 경로를 검사하지 않는다
+- **PortOne 같은 통합 결제 서비스**: PG 여러 곳을 바꿔 낄 수 있지만, 여기서는 PG 하나로 충분하고 이미 `PaymentGatewayPort` 가 그 역할을 한다
+
+## 남는 한계
+
+- 사용자가 결제창에서 머무는 동안(최대 10분) 재고·쿠폰·포인트가 잡혀 있다. 인기 상품에서는 결제하지 않은 주문이 재고를 막을 수 있다
+- 토스는 장애를 주입할 수 없으므로, 타임아웃·서킷 브레이커·늦은 승인은 계속 가짜 PG 로만 검증한다. 토스 어댑터는 WireMock 으로 응답 형태(거절 코드·5xx·지연)를 검사한다
+- 테스트 키로는 실제 카드 승인 규칙(한도·할부 등)을 확인하지 않는다
+- 기존 시나리오 스크립트가 모두 결제 인증 호출을 하나씩 더 해야 한다
+
+## 구현 메모
+
+| 단계 | 내용 |
+|---|---|
+| 43-1 | order-service: `AWAITING_PAYMENT`, 결제 대기 타임아웃, `POST /api/orders/{id}/payment`(주인·상태·금액), 주문 조회에 결제 금액·이름. 계약 `Pay.paymentKey`. 가짜 PG 그대로. 시나리오 스크립트에 결제 인증 호출 |
+| 43-2 | payment-service: `TossPaymentGateway`(RestClient, 타임아웃, 응답 분류), `payment.gateway` 설정, WireMock 테스트. 비밀 키는 환경 변수 |
+| 43-3 | web: 결제위젯, `successUrl`·`failUrl` 화면, 가짜 PG 일 때 "테스트 결제" 버튼 |
+| 43-4 | EC2·EKS 에 `payment.gateway=toss` 와 비밀 키, 시나리오 문서(토스 테스트 결제 한 번), ADR 채택 |
+
+- 토스 API 의 경로·필드·에러 코드·승인 제한 시간은 구현할 때 공식 문서(docs.tosspayments.com)로 다시 확인한다
