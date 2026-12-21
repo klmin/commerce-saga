@@ -127,7 +127,7 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # 테스트는 PR 의 CI(backend·e2e·k8s)가 이미 돌렸다. 여기서는 bootJar 만 (jar 는 아키텍처와 무관하지만
       # 잡을 나눠 아티팩트로 넘기는 것보다 각자 빌드하는 편이 단순하다)
