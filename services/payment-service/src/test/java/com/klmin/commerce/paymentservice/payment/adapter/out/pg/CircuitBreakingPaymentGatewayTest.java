@@ -26,7 +26,7 @@ class CircuitBreakingPaymentGatewayTest {
             new PaymentCircuitBreakerProperties(true, 50, 4, 4, Duration.ofMillis(200), 1), meters);
 
     private PaymentGatewayPort.GatewayResult approve() {
-        return gateway.approve(UUID.randomUUID(), USER_1, Money.of(1_000));
+        return gateway.approve(UUID.randomUUID(), USER_1, Money.of(1_000), null);
     }
 
     @Test
@@ -72,8 +72,8 @@ class CircuitBreakingPaymentGatewayTest {
             assertThatThrownBy(this::approve).isInstanceOf(PaymentGatewayTimeoutException.class);
         }
         UUID orderId = UUID.randomUUID();
-        assertThat(gateway.inquire(orderId)).isEmpty();
-        gateway.refund(orderId);
+        assertThat(gateway.inquire(orderId, null)).isEmpty();
+        gateway.refund(orderId, null);
         assertThat(pg.refunds.get()).isEqualTo(1);
     }
 
@@ -83,7 +83,7 @@ class CircuitBreakingPaymentGatewayTest {
                 new PaymentCircuitBreakerProperties(false, 50, 4, 4, Duration.ofMinutes(1), 1), new SimpleMeterRegistry());
         pg.timeout = true;
         for (int i = 0; i < 10; i++) {
-            assertThatThrownBy(() -> off.approve(UUID.randomUUID(), USER_1, Money.of(1)))
+            assertThatThrownBy(() -> off.approve(UUID.randomUUID(), USER_1, Money.of(1), null))
                     .isInstanceOf(PaymentGatewayTimeoutException.class);
         }
     }
@@ -95,7 +95,7 @@ class CircuitBreakingPaymentGatewayTest {
         final AtomicInteger refunds = new AtomicInteger();
 
         @Override
-        public GatewayResult approve(UUID orderId, UUID userId, Money amount) {
+        public GatewayResult approve(UUID orderId, UUID userId, Money amount, String paymentKey) {
             calls.incrementAndGet();
             if (timeout) {
                 throw new PaymentGatewayTimeoutException(orderId);
@@ -104,17 +104,17 @@ class CircuitBreakingPaymentGatewayTest {
         }
 
         @Override
-        public Optional<GatewayResult> inquire(UUID orderId) {
+        public Optional<GatewayResult> inquire(UUID orderId, String paymentKey) {
             return Optional.empty();
         }
 
         @Override
-        public void refund(UUID orderId) {
+        public void refund(UUID orderId, String transactionId) {
             refunds.incrementAndGet();
         }
 
         @Override
-        public void refundPartially(UUID orderId, UUID refundId, Money amount) {
+        public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
             refunds.incrementAndGet();
         }
     }

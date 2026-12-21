@@ -21,20 +21,24 @@ import java.util.UUID;
 public final class Payment {
 
     public static final int REASON_MAX_LENGTH = 200;
+    public static final int PAYMENT_KEY_MAX_LENGTH = 200;
 
     private final UUID id;
     private final UUID orderId;
     private final UUID userId;
     private final Money amount;
     private final Instant createdAt;
+    // 사용자의 결제 인증 키 (ADR 0043). 결과를 모를 때 PG 조회에 쓴다. 가짜 PG 시절 결제·결제 전 취소는 null
+    private final String paymentKey;
     private PaymentStatus status;
     private String transactionId;
     private String reason;
     private boolean cancelRequested;
     private Instant updatedAt;
 
-    private Payment(UUID id, UUID orderId, UUID userId, Money amount, PaymentStatus status, String transactionId,
-                    String reason, boolean cancelRequested, Instant createdAt, Instant updatedAt) {
+    private Payment(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey, PaymentStatus status,
+                    String transactionId, String reason, boolean cancelRequested, Instant createdAt,
+                    Instant updatedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.orderId = Objects.requireNonNull(orderId, "orderId");
         if (!Objects.requireNonNull(amount, "amount").isPositive()) {
@@ -42,6 +46,10 @@ public final class Payment {
         }
         this.userId = Objects.requireNonNull(userId, "userId");
         this.amount = amount;
+        if (paymentKey != null && (paymentKey.isBlank() || paymentKey.length() > PAYMENT_KEY_MAX_LENGTH)) {
+            throw new DomainValidationException("paymentKey must be 1.." + PAYMENT_KEY_MAX_LENGTH + " characters");
+        }
+        this.paymentKey = paymentKey;
         this.status = Objects.requireNonNull(status, "status");
         this.transactionId = transactionId;
         this.reason = truncate(reason);
@@ -50,32 +58,34 @@ public final class Payment {
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
     }
 
-    public static Payment approved(UUID id, UUID orderId, UUID userId, Money amount, String transactionId,
-                                   Instant now) {
-        return new Payment(id, orderId, userId, amount, PaymentStatus.APPROVED,
+    public static Payment approved(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey,
+                                   String transactionId, Instant now) {
+        return new Payment(id, orderId, userId, amount, paymentKey, PaymentStatus.APPROVED,
                 Objects.requireNonNull(transactionId, "transactionId"), null, false, now, now);
     }
 
-    public static Payment declined(UUID id, UUID orderId, UUID userId, Money amount, String reason, Instant now) {
-        return new Payment(id, orderId, userId, amount, PaymentStatus.DECLINED, null, reason, false, now, now);
+    public static Payment declined(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey,
+                                   String reason, Instant now) {
+        return new Payment(id, orderId, userId, amount, paymentKey, PaymentStatus.DECLINED, null, reason, false, now, now);
     }
 
     /** PG 응답 타임아웃. 결과는 PG 조회로 확정한다 */
-    public static Payment unknown(UUID id, UUID orderId, UUID userId, Money amount, Instant now) {
-        return new Payment(id, orderId, userId, amount, PaymentStatus.UNKNOWN, null, "PG response timeout", false,
+    public static Payment unknown(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey,
+                                  Instant now) {
+        return new Payment(id, orderId, userId, amount, paymentKey, PaymentStatus.UNKNOWN, null, "PG result unknown", false,
                 now, now);
     }
 
     /** 결제 기록이 없는데 취소가 옴 (Pay 가 아직 안 왔거나 DLT 로 감). 늦게 온 Pay 가 결제하지 않게 남긴다 */
     public static Payment cancelledBeforePayment(UUID id, UUID orderId, UUID userId, Money amount, Instant now) {
-        return new Payment(id, orderId, userId, amount, PaymentStatus.CANCELLED, null, "cancelled before payment",
+        return new Payment(id, orderId, userId, amount, null, PaymentStatus.CANCELLED, null, "cancelled before payment",
                 true, now, now);
     }
 
-    public static Payment restore(UUID id, UUID orderId, UUID userId, Money amount, PaymentStatus status,
-                                  String transactionId, String reason, boolean cancelRequested, Instant createdAt,
-                                  Instant updatedAt) {
-        return new Payment(id, orderId, userId, amount, status, transactionId, reason, cancelRequested, createdAt,
+    public static Payment restore(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey,
+                                  PaymentStatus status, String transactionId, String reason, boolean cancelRequested,
+                                  Instant createdAt, Instant updatedAt) {
+        return new Payment(id, orderId, userId, amount, paymentKey, status, transactionId, reason, cancelRequested, createdAt,
                 updatedAt);
     }
 
@@ -184,6 +194,10 @@ public final class Payment {
 
     public Money amount() {
         return amount;
+    }
+
+    public String paymentKey() {
+        return paymentKey;
     }
 
     public PaymentStatus status() {

@@ -50,7 +50,8 @@ class PaymentCommandListener {
             case Pay.TYPE -> {
                 Pay command = Messages.read(json, record, Pay.class);
                 payUseCase.pay(Messages.messageId(record), new PayCommand(
-                        Messages.requireOrderId(command.orderId(), record), command.userId(), command.amount()));
+                        Messages.requireOrderId(command.orderId(), record), command.userId(), command.amount(),
+                        command.paymentKey()));
             }
             case CancelPayment.TYPE -> {
                 CancelPayment command = Messages.read(json, record, CancelPayment.class);
