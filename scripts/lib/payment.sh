@@ -25,7 +25,8 @@
 # Gateway 의 사용자별 rate limit 에 걸린 요청(429)은 서비스에 가기 전에 거절된 것이라 기다렸다 다시 보낸다.
 # jq 없이 평평한 JSON 에서 처음 나온 값을 꺼낸다 (Saga 응답의 첫 state 는 지금 단계, history 는 그 뒤에 온다)
 
-PAY_INTERVAL=${PAY_INTERVAL:-0.2}
+# 조회 간격. CI 의 사용자별 rate limit(초당 5건, e2e.yml·k8s.yml)을 폴링이 다 쓰지 않게 초당 2건
+PAY_INTERVAL=${PAY_INTERVAL:-0.5}
 PAY_RETRIES_429=${PAY_RETRIES_429:-30}
 
 _pay_field() { # 이름 (stdin JSON) → 처음 나온 값. 없으면 빈 문자열 (set -e·pipefail 에서도 실패로 끝나지 않는다)

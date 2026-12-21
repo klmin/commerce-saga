@@ -32,11 +32,15 @@ admin_put() { # path json
   curl -sf -X PUT "$GATEWAY_URL/api/admin/products/$PRODUCT_ID$1" -H "$(auth "$ADMIN")" \
     -H 'Content-Type: application/json' -d "$2" > /dev/null
 }
-order() { # key unitPrice → "status body"
-  local out
-  out=$(curl -s -w '\n%{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$USER_ID")" \
-    -H 'Content-Type: application/json' -H "Idempotency-Key: $1" \
-    -d "{\"lines\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1,\"unitPrice\":$2}],\"pointAmount\":0}")
+order() { # key unitPrice → "status body". Gateway rate limit(429)은 서비스에 가기 전 거절이라 기다렸다 다시 보낸다
+  local out _
+  for _ in $(seq 1 30); do
+    out=$(curl -s -w '\n%{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$USER_ID")" \
+      -H 'Content-Type: application/json' -H "Idempotency-Key: $1" \
+      -d "{\"lines\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1,\"unitPrice\":$2}],\"pointAmount\":0}")
+    [ "$(tail -n1 <<< "$out")" = 429 ] || break
+    sleep 1
+  done
   echo "$(tail -n1 <<< "$out") $(head -n -1 <<< "$out")"
 }
 
