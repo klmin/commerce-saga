@@ -80,7 +80,14 @@ place_raw() {
 }
 pay() { pay_order "$GATEWAY_URL/api" "$2" -H "$(auth "$1")"; }   # userId orderId
 line() { echo "{\"productId\":\"$1\",\"quantity\":$2,\"unitPrice\":$3}"; }
-order_json() { curl -sf "$GATEWAY_URL/api/orders/$2" -H "$(auth "$1")"; }
+order_json() { # userId orderId. 조회가 일시 실패(429 등)하면 몇 번 다시 (빈 값으로 상태를 잘못 읽지 않게)
+  local i out
+  for i in 1 2 3 4 5; do
+    out=$(curl -sf "$GATEWAY_URL/api/orders/$2" -H "$(auth "$1")") && { echo "$out"; return 0; }
+    sleep 0.5
+  done
+  return 1
+}
 status_is() { [ "$(order_json "$1" "$2" | field status)" = "$3" ]; }
 saga_states() { # userId orderId → 지난 단계 (중복 없이)
   curl -sf "$GATEWAY_URL/api/orders/$2/saga" -H "$(auth "$1")" | sed 's/.*"history"://' \
