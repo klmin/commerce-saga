@@ -96,7 +96,8 @@
 | 43-1 | order-service: `AWAITING_PAYMENT`, 결제 대기 타임아웃, `POST /api/orders/{id}/payment`(주인·상태·금액), 주문 조회에 결제 금액·이름. 계약 `Pay.paymentKey`. 가짜 PG 그대로. 시나리오 스크립트에 결제 인증 호출 |
 | 43-2 | payment-service: `TossPaymentGateway`(RestClient, 타임아웃, 응답 분류), `payment.gateway` 설정, WireMock 테스트. 비밀 키는 환경 변수 |
 | 43-3 | web: 결제위젯, `successUrl`·`failUrl` 화면, 가짜 PG 일 때 "테스트 결제" 버튼 |
-| 43-4 | EC2·EKS 에 `payment.gateway=toss` 와 비밀 키, 시나리오 문서(토스 테스트 결제 한 번), ADR 채택 |
+| 43-4a | EC2(Terraform·deploy)·EKS(차트)에 `payment.gateway=toss` 와 클라이언트 키·비밀 키 자리. 기본은 가짜 PG 그대로 |
+| 43-4b | 실제 테스트 키로 켜고 토스 테스트 결제 한 번, 시나리오 문서, 문서로 확인하지 못한 것 확인, ADR 채택 |
 
 - 토스 API 의 경로·필드·에러 코드·승인 제한 시간은 구현할 때 공식 문서(docs.tosspayments.com)로 다시 확인한다
 - 43-1 에서 정한 것
@@ -116,9 +117,14 @@
   - `paymentKey` 없는 `Pay`(토스로 바꾸기 전 메시지)는 토스가 승인할 수 없으므로 거절(돈 안 나감)
   - 설정: `payment.gateway`(`PAYMENT_GATEWAY`, 기본 `fake`), `payment.toss.secret-key`(`TOSS_SECRET_KEY`, toss 인데 비면 기동 실패, `toString` 에 남기지 않음), `base-url`, `connect-timeout` 3s, `read-timeout` 10s. 서킷 브레이커는 고른 PG 의 승인을 감싼다
   - 테스트는 WireMock 대신 저장소의 다른 HTTP 어댑터처럼 JDK `HttpServer` 로 토스를 흉내 낸다(의존성 없이 지연·오류 응답까지)
-  - 문서로 확인하지 못한 것(43-4 에서 테스트 키로 한 번 확인): 인증 뒤 승인하지 않은 주문 id 를 다시 결제창에 쓸 수 있는지, 같은 멱등 키에 다른 본문을 보냈을 때의 응답
+  - 문서로 확인하지 못한 것(43-4b 에서 테스트 키로 한 번 확인): 인증 뒤 승인하지 않은 주문 id 를 다시 결제창에 쓸 수 있는지, 같은 멱등 키에 다른 본문을 보냈을 때의 응답
 - 43-3 에서 정한 것
   - 화면은 결제창 종류를 빌드 설정이 아니라 서버에서 받는다: `GET /api/payments/checkout` → `{gateway: fake}` 또는 `{gateway: toss, clientKey}`(4절의 "클라이언트 키는 화면 빌드 설정"을 바꿈). 화면 이미지·S3 정적 파일을 환경마다 다시 빌드하지 않고, 서버의 `payment.gateway` 와 화면의 결제창이 어긋나지 않게. 토스인데 `payment.toss.client-key`(`TOSS_CLIENT_KEY`)가 비면 payment-service 가 뜨지 않는다
   - 결제위젯: `@tosspayments/tosspayments-sdk` v2 `widgets({customerKey: ANONYMOUS})`(사용자 id 를 토스에 보내지 않음) → `setAmount` → 결제수단·약관 → `requestPayment({orderId, orderName(100자까지), successUrl, failUrl})`. StrictMode 로 두 번 그려지는 것은 그린 위젯을 `destroy` 하고 자리 id 를 나눠 막는다
   - 돌아오는 주소 `/orders/:id/payment/success`·`/fail`. 성공은 쿼리의 `orderId` 가 경로와 같고 키·금액이 맞을 때만 `POST /orders/{id}/payment` 를 한 번(새로고침해도 같은 키라 200), 그 뒤 주문 화면으로. 실패는 토스 문구를 텍스트로 보이고 주문으로 돌아가 다시 결제(결제창을 닫은 `PAY_PROCESS_CANCELED` 는 "결제를 취소했습니다")
   - 브라우저 e2e·스모크는 가짜 PG 그대로(테스트 결제 버튼). 결제위젯은 SDK 를 흉내 낸 단위 테스트로 본다
+- 43-4a 에서 정한 것
+  - 키는 **결제위젯 연동 키의 테스트 키만** 받는다: 클라이언트 `test_gck_…`, 비밀 `test_gsk_…`. 라이브 키(실결제)와 API 개별 연동 키(`test_ck_`, 결제위젯에 못 씀)는 Terraform 변수 검사·차트 렌더링·`deploy.sh` 가 거절한다. 실수로 실결제가 켜지지 않게 배포 단계에서 막는다(앱은 키 종류를 모른다)
+  - EC2: `payment_gateway`·`toss_client_key` 는 Terraform 변수 → 사이트 설정. 비밀 키는 사람이 `put-parameter` 로 넣는 SecureString(`/<name>/ec2/toss-secret-key`, 4절의 SSM)이고 Terraform 은 이름과 읽기 권한만 갖는다(값이 state 에 남지 않게). `deploy.sh` 가 배포 때 복호화해 root 만 읽는 `secret.env` 로 payment-service 에만 넘긴다
+  - EKS: 차트 `payment.gateway`·`payment.toss.clientKey`, 비밀 키는 손으로 만드는 Secret `toss-payments`(Alertmanager 웹훅과 같은 방식, Argo CD 가 관리하지 않음). Secret 이 없으면 payment-service Pod 가 뜨지 않는다
+  - 토스 ↔ 가짜 PG 는 진행 중인 주문이 없을 때 바꾼다. PG 는 하나만 고르므로 토스로 승인된 주문의 취소·환불이 바꾼 뒤에는 가짜 PG 로 간다(운영 문서에 적음)

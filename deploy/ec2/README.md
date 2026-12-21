@@ -244,13 +244,37 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 - 보존은 Loki·Tempo compactor 가 지킨다(로그 14일, trace 7일). 버킷의 수명 주기·버킷 정책은 건드리지 않는다(버킷에 하나뿐인 설정이라 다른 규칙을 덮는다)
 - 되돌리기: `observability_bucket` 을 비우고 apply → 다시 배포. 버킷의 `loki/`·`tempo/` 는 그대로 남으니 필요 없으면 지운다
 
+## 토스 테스트 결제 ([ADR 0043](../../docs/adr/0043-toss-payments-test-integration.md))
+
+기본은 가짜 PG(화면에 "테스트 결제" 버튼)다. 토스페이먼츠 결제위젯으로 바꾸면 화면이 결제위젯을 띄우고 payment-service 가 토스 API 로 승인·조회·취소한다. **테스트 키만 받는다**(실결제 없음): 클라이언트 키 `test_gck_…`, 비밀 키 `test_gsk_…`. 토스페이먼츠 개발자센터 → API 키 → **결제위젯 연동 키**(API 개별 연동 키 `test_ck_`·`test_sk_` 는 결제위젯에 쓸 수 없다)
+
+1. `terraform.tfvars` 에 PG 와 클라이언트 키(공개 값)
+   ```hcl
+   payment_gateway = "toss"
+   toss_client_key = "test_gck_..."
+   ```
+2. `terraform apply`: 사이트 설정에 `PAYMENT_GATEWAY`·`TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY_PARAM`(비밀 키 파라미터 이름)이 들어가고, 인스턴스 역할이 그 파라미터 하나를 읽을 수 있게 된다
+3. 비밀 키는 Terraform 밖에서 SecureString 으로 넣는다(값이 state·사이트 설정에 남지 않게). 셸 기록에 남지 않게 입력받는다
+   ```bash
+   read -rs TOSS_SECRET_KEY   # test_gsk_... 붙여 넣고 Enter (화면에 안 보임)
+   aws ssm put-parameter --region ap-northeast-2 --name "$(terraform output -raw toss_secret_key_param)" \
+     --type SecureString --value "$TOSS_SECRET_KEY" --overwrite
+   unset TOSS_SECRET_KEY
+   ```
+4. deploy-ec2 를 다시 돌린다. `deploy.sh` 가 파라미터를 복호화해 root 만 읽는 `/var/lib/commerce-saga/secret.env` 에 두고 payment-service 에만 환경 변수로 넘긴다.
+   파라미터가 없거나 테스트 키가 아니면 배포가 멈춘다(값은 출력하지 않는다). 키를 바꾸면 put-parameter 뒤 다시 배포 → payment-service 만 롤링된다
+5. 확인: 사용자 화면에서 주문 → 결제위젯 → 테스트 카드로 결제 → 주문 완료. 토스 개발자센터의 테스트 결제 내역에도 보인다
+
+- 비밀 키는 서버의 `docker inspect payment-service` 에는 보인다(root 만). 서버 셸에 들어올 수 있는 사람은 이미 DB 비밀번호도 본다
+- 되돌리기: `payment_gateway = "fake"` → apply → 다시 배포. 결제 대기 중이던 주문은 화면이 테스트 결제 버튼으로 바뀌고, 토스로 이미 승인된 주문의 취소·환불은 토스로 가지 않는다(가짜 PG 로 간다). 바꾸기 전에 진행 중인 주문이 없을 때 바꾼다
+
 ## 운영
 
 ```bash
 # 서버 셸 (22 포트·키 없이, IAM 권한으로)
 $(terraform output -raw ssm_shell)
 sudo -i && cd /opt/commerce-saga
-DC="docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml --env-file /var/lib/commerce-saga/site.env --env-file /var/lib/commerce-saga/release.env"
+DC="docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml --env-file /var/lib/commerce-saga/site.env --env-file /var/lib/commerce-saga/release.env --env-file /var/lib/commerce-saga/secret.env"
 # Loki·Tempo 를 S3 에 두면(사이트 설정에 OBS_BUCKET) 두 파일을 더 붙인다. 빼고 up 하면 디스크 저장으로 다시 만든다
 # DC="${DC/ --env-file/ -f infra/docker-compose.obs-s3.yml -f deploy/ec2/docker-compose.ec2-obs-s3.yml --env-file}"
 $DC ps
