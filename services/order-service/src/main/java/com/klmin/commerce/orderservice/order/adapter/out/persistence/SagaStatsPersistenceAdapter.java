@@ -17,9 +17,11 @@ import java.util.Map;
 @Component
 class SagaStatsPersistenceAdapter implements LoadSagaStatsPort {
 
-    // 끝나지 않은 Saga 만 보므로 진행 중 부분 인덱스(V4)와 같은 조건
+    // 끝나지 않은 Saga 만 보므로 진행 중 부분 인덱스(V4)와 같은 조건.
+    // 나이는 시작부터 재되, 결제 인증 대기를 지난 뒤의 단계(결제·보상)는 대기를 벗어난 때부터 잰다
+    // (사용자가 결제창에 머문 시간은 멈춘 것이 아니다, ADR 0043)
     private static final String ACTIVE = """
-            select state, count(*) as n, min(created_at) as oldest
+            select state, count(*) as n, min(coalesce(awaiting_payment_ended_at, created_at)) as oldest
             from order_sagas
             where state not in ('COMPLETED', 'CANCELLED')
             group by state

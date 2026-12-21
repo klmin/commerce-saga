@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { login, SEED_PRODUCT, WEB_URL } from "./helpers";
+import { login, payWithTestPayment, SEED_PRODUCT, WEB_URL } from "./helpers";
 
 // 쿠폰 (ADR 0028, 시나리오 24): 관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰면 Saga 가 재고 → 쿠폰 → 포인트 → 결제로 가고,
 // 완료된 주문을 취소하면 마지막 취소 건에서 쿠폰을 돌려받는다. 실행마다 새 쿠폰(이름에 시각)과 새 사용자로 돈다
@@ -68,6 +68,8 @@ test("관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰고, 주문
   await user.getByRole("button", { name: "주문하기" }).click();
 
   await expect(user).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+  // 쿠폰·포인트를 빼고 낼 21,000원은 결제 대기에서 사용자가 결제한다 (ADR 0043)
+  await payWithTestPayment(user);
   await expect(user.getByTestId("saga-state")).toHaveText("완료", { timeout: 20_000 });
   const steps = user.getByRole("list", { name: "주문 처리 단계" }).getByRole("listitem");
   await expect(steps).toHaveCount(5);

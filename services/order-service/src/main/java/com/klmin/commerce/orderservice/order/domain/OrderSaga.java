@@ -1,11 +1,14 @@
 package com.klmin.commerce.orderservice.order.domain;
 
+import com.klmin.commerce.orderservice.common.error.DomainValidationException;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -32,6 +35,11 @@ public final class OrderSaga {
     public static final String USER_CANCEL_REASON = "사용자 취소";
     /** 완료된 주문의 부분 취소(취소 건)를 시작함 (ADR 0024) */
     public static final String PARTIAL_CANCEL_REQUESTED = "PARTIAL_CANCEL_REQUESTED";
+    /** 사용자가 결제창에서 인증한 결제를 받아 승인을 요청함 (ADR 0043) */
+    public static final String PAYMENT_SUBMITTED = "PAYMENT_SUBMITTED";
+    /** 결제 인증을 기다리다 시간이 지나 역순 보상으로 넘어감 (ADR 0043). 서비스 장애가 아니라 TIMEOUT_GIVE_UP 과 나눈다 */
+    public static final String PAYMENT_WAIT_EXPIRED = "PAYMENT_WAIT_EXPIRED";
+    public static final int PAYMENT_KEY_MAX_LENGTH = 200;
 
     private final UUID orderId;
     private final UserId userId;
@@ -48,13 +56,14 @@ public final class OrderSaga {
     private boolean cancelRequested;
     private boolean afterCompletion;
     private PartialCancel currentCancel;
+    private String paymentKey;
     private Instant updatedAt;
 
     private OrderSaga(UUID orderId, UserId userId, Points pointAmount, Money paidAmount, Money couponDiscount,
                       SagaState state, boolean pointUsed, boolean couponUsed, String failureReason, int stepResends,
                       boolean cancelRequested,
-                      boolean afterCompletion, PartialCancel currentCancel, List<SagaHistoryEntry> history,
-                      Instant createdAt, Instant updatedAt) {
+                      boolean afterCompletion, PartialCancel currentCancel, String paymentKey,
+                      List<SagaHistoryEntry> history, Instant createdAt, Instant updatedAt) {
         if (afterCompletion && !cancelRequested) {
             throw new IllegalArgumentException("afterCompletion requires cancelRequested");
         }
@@ -62,6 +71,7 @@ public final class OrderSaga {
             throw new IllegalArgumentException("partial cancel state requires current cancellation: " + state);
         }
         this.currentCancel = currentCancel;
+        this.paymentKey = paymentKey;
         this.cancelRequested = cancelRequested;
         this.afterCompletion = afterCompletion;
         this.orderId = Objects.requireNonNull(orderId, "orderId");
@@ -85,7 +95,7 @@ public final class OrderSaga {
     /** Saga 시작. 첫 단계는 재고 예약이다 ({@link SagaAction.ReserveStock}) */
     public static OrderSaga start(Order order, Instant now) {
         return new OrderSaga(order.id(), order.userId(), order.pointAmount(), order.paidAmount(),
-                order.couponDiscount(), SagaState.RESERVING_STOCK, false, false, null, 0, false, false, null,
+                order.couponDiscount(), SagaState.RESERVING_STOCK, false, false, null, 0, false, false, null, null,
                 List.of(new SagaHistoryEntry(STARTED, SagaState.RESERVING_STOCK, null, now)), now, now);
     }
 
@@ -95,14 +105,26 @@ public final class OrderSaga {
      * @param couponDiscount 쿠폰 할인액 (쿠폰이 없으면 0. 양수면 쿠폰 사용 단계를 지난다)
      * @param couponUsed     쿠폰 사용 응답을 받았다 (보상·완료 후 전체 취소 때 돌려준다)
      * @param currentCancel  지금 처리 중인 취소 건 (부분 취소 단계가 아니면 null)
+     * @param paymentKey     받은 결제 인증의 키 (ADR 0043, 받기 전이거나 결제가 없는 주문이면 null)
      */
+    public static OrderSaga restore(UUID orderId, UserId userId, Points pointAmount, Money paidAmount,
+                                    Money couponDiscount, SagaState state, boolean pointUsed, boolean couponUsed,
+                                    String failureReason, int stepResends, boolean cancelRequested,
+                                    boolean afterCompletion, PartialCancel currentCancel, String paymentKey,
+                                    List<SagaHistoryEntry> history, Instant createdAt, Instant updatedAt) {
+        return new OrderSaga(orderId, userId, pointAmount, paidAmount, couponDiscount, state, pointUsed, couponUsed,
+                failureReason, stepResends, cancelRequested, afterCompletion, currentCancel, paymentKey, history,
+                createdAt, updatedAt);
+    }
+
+    /** 결제 인증 키가 없는 Saga (ADR 0043 이전 테스트·데이터) */
     public static OrderSaga restore(UUID orderId, UserId userId, Points pointAmount, Money paidAmount,
                                     Money couponDiscount, SagaState state, boolean pointUsed, boolean couponUsed,
                                     String failureReason, int stepResends, boolean cancelRequested,
                                     boolean afterCompletion, PartialCancel currentCancel,
                                     List<SagaHistoryEntry> history, Instant createdAt, Instant updatedAt) {
-        return new OrderSaga(orderId, userId, pointAmount, paidAmount, couponDiscount, state, pointUsed, couponUsed,
-                failureReason, stepResends, cancelRequested, afterCompletion, currentCancel, history, createdAt,
+        return restore(orderId, userId, pointAmount, paidAmount, couponDiscount, state, pointUsed, couponUsed,
+                failureReason, stepResends, cancelRequested, afterCompletion, currentCancel, null, history, createdAt,
                 updatedAt);
     }
 
@@ -136,6 +158,7 @@ public final class OrderSaga {
      * 사용자 취소 요청 (ADR 0020). 돌려준 커맨드를 보내야 하면 그 커맨드, 아니면 {@link SagaAction.Ignore}.
      * <ul>
      *   <li>진행 중(재고 예약·포인트 차감·결제): 요청만 기록한다. 진행 중인 단계의 응답이 오면 {@link #handle} 이 보상으로 돌린다</li>
+     *   <li>결제 인증 대기: 기다리는 응답이 없으므로 바로 역순 보상한다. 결제를 승인하지 않았으니 결제 취소는 없다 (ADR 0043)</li>
      *   <li>보상 중: 이미 취소로 가는 중이라 요청만 기록한다</li>
      *   <li>완료: 결제 취소(환불) → 포인트 환불 → 재고 반환을 시작한다 (결제 금액이 0 이거나 포인트를 쓰지 않았으면 그 단계는 건너뜀).
      *       ADR 0024 이후 애플리케이션은 완료된 주문에 이것을 쓰지 않고 남은 줄 전부로 {@link #startPartialCancel} 을 부른다</li>
@@ -148,7 +171,9 @@ public final class OrderSaga {
         }
         cancelRequested = true;
         SagaAction action = ignore();
-        if (state == SagaState.COMPLETED) {
+        if (state == SagaState.AWAITING_PAYMENT) {
+            action = compensate(USER_CANCEL_REASON);
+        } else if (state == SagaState.COMPLETED) {
             afterCompletion = true;
             failureReason = USER_CANCEL_REASON;
             action = paidAmount.isPositive()
@@ -156,6 +181,35 @@ public final class OrderSaga {
                     : compensateAfterPayment();
         }
         history.add(new SagaHistoryEntry(CANCEL_REQUESTED, state, null, now));
+        updatedAt = now;
+        return action;
+    }
+
+    /**
+     * 사용자가 결제창에서 인증한 결제를 받는다 (ADR 0043). 결제 인증 대기 중이고 금액이 이 주문의 현금과 같으면 결제 단계로 가서
+     * {@link SagaAction.Pay} 를 돌려준다. 같은 키를 다시 보내면(새로고침) 아무것도 바꾸지 않고 {@link SagaAction.Ignore}.
+     * 그 밖(대기 중이 아님, 다른 키, 금액이 다름)은 {@link PaymentConflictException}(409).
+     * 금액을 보지 않으면 화면에서 금액을 바꾼 결제 인증이 승인될 수 있다
+     */
+    public SagaAction submitPayment(String paymentKey, Money amount, Instant now) {
+        Objects.requireNonNull(amount, "amount");
+        if (paymentKey == null || paymentKey.isBlank() || paymentKey.length() > PAYMENT_KEY_MAX_LENGTH) {
+            throw new DomainValidationException("paymentKey 는 1~" + PAYMENT_KEY_MAX_LENGTH + "자여야 합니다.");
+        }
+        if (state != SagaState.AWAITING_PAYMENT) {
+            if (paymentKey.equals(this.paymentKey)) {
+                return ignore();
+            }
+            throw new PaymentConflictException(this.paymentKey == null
+                    ? PaymentConflictException.Code.NOT_AWAITING_PAYMENT
+                    : PaymentConflictException.Code.PAYMENT_KEY_MISMATCH);
+        }
+        if (!amount.equals(paidAmount)) {
+            throw new PaymentConflictException(PaymentConflictException.Code.AMOUNT_MISMATCH);
+        }
+        this.paymentKey = paymentKey;
+        SagaAction action = moveTo(SagaState.PAYING, new SagaAction.Pay(paidAmount, paymentKey));
+        history.add(new SagaHistoryEntry(PAYMENT_SUBMITTED, state, null, now));
         updatedAt = now;
         return action;
     }
@@ -227,6 +281,8 @@ public final class OrderSaga {
                 case POINT_USE_FAILED -> compensate(reason);
                 default -> ignore();
             };
+            // 사용자를 기다리는 단계라 받을 응답이 없다
+            case AWAITING_PAYMENT -> ignore();
             case PAYING -> switch (event) {
                 // 승인된 결제는 결제 취소(환불)부터 되돌린다
                 case PAYMENT_APPROVED -> {
@@ -271,10 +327,15 @@ public final class OrderSaga {
      *       결제 서비스는 같은 주문의 Pay 에 기록된 결과를 다시 응답하고, PG 타임아웃이면 PG 조회로 확정한 뒤 응답한다.
      *       그래도 응답이 없으면 결제 취소({@link SagaAction.CancelPayment})부터 보상한다. 늦게 승인되면 결제 서비스가 환불한다</li>
      *   <li>보상: 포기할 수 없으므로 끝까지 다시 보낸다</li>
+     *   <li>결제 인증 대기: 보낸 커맨드가 없어 다시 보낼 것도 없다. {@code awaitingPayment} 가 지나면 바로 역순 보상한다.
+     *       결제를 승인하지 않았으니 결제 취소는 없고, 늦게 온 결제 인증은 {@link #submitPayment} 가 409 로 막는다 (ADR 0043)</li>
      * </ul>
      * 재전송할 때마다 {@code updatedAt} 이 바뀌어 다음 재전송은 다시 {@code stepTimeout} 뒤다.
      */
     public SagaAction onTimeout(Instant now, SagaTimeoutPolicy policy) {
+        if (state == SagaState.AWAITING_PAYMENT) {
+            return expirePaymentWait(now, policy.awaitingPayment());
+        }
         Duration stepTimeout = policy.stepTimeout();
         if (state.isFinished() || now.isBefore(updatedAt.plus(stepTimeout))) {
             return ignore();
@@ -309,13 +370,24 @@ public final class OrderSaga {
         return action;
     }
 
+    private SagaAction expirePaymentWait(Instant now, Duration awaitingPayment) {
+        if (now.isBefore(updatedAt.plus(awaitingPayment))) {
+            return ignore();
+        }
+        String reason = "timeout: no payment in " + SagaState.AWAITING_PAYMENT + " for " + awaitingPayment.toSeconds() + "s";
+        SagaAction action = compensate(reason);
+        history.add(new SagaHistoryEntry(PAYMENT_WAIT_EXPIRED, state, reason, now));
+        updatedAt = now;
+        return action;
+    }
+
     /** 현재 단계에서 응답을 기다리는 커맨드 */
     private SagaAction currentCommand() {
         return switch (state) {
             case RESERVING_STOCK -> new SagaAction.ReserveStock();
             case USING_COUPON -> new SagaAction.UseCoupon();
             case USING_POINT -> new SagaAction.UsePoint(pointAmount);
-            case PAYING -> new SagaAction.Pay(paidAmount);
+            case PAYING -> new SagaAction.Pay(paidAmount, paymentKey);
             case CANCELLING_PAYMENT -> new SagaAction.CancelPayment(paidAmount);
             case REFUNDING_POINT -> new SagaAction.RefundPoint();
             case RESTORING_COUPON, PARTIAL_RESTORING_COUPON -> new SagaAction.RestoreCoupon();
@@ -326,7 +398,8 @@ public final class OrderSaga {
             case PARTIAL_REFUNDING_POINT ->
                     new SagaAction.RefundPointPartially(currentCancel.cancellationId(), currentCancel.refundPoint());
             case PARTIAL_RETURNING_STOCK -> new SagaAction.ReturnStockLines(currentCancel.cancellationId());
-            case COMPLETED, CANCELLED -> throw new IllegalStateException("finished saga has no command: " + state);
+            case AWAITING_PAYMENT, COMPLETED, CANCELLED ->
+                    throw new IllegalStateException("no command to resend in " + state);
         };
     }
 
@@ -385,7 +458,7 @@ public final class OrderSaga {
 
     private SagaAction afterPointUsed() {
         if (paidAmount.isPositive()) {
-            return moveTo(SagaState.PAYING, new SagaAction.Pay(paidAmount));
+            return moveTo(SagaState.AWAITING_PAYMENT, new SagaAction.AwaitPayment());
         }
         return complete();
     }
@@ -447,6 +520,24 @@ public final class OrderSaga {
 
     public UUID orderId() {
         return orderId;
+    }
+
+    /** 받은 결제 인증의 키 (ADR 0043). 받기 전이면 null */
+    public String paymentKey() {
+        return paymentKey;
+    }
+
+    /**
+     * 결제 인증 대기를 벗어난 시각 (ADR 0043): 결제 인증을 받았거나, 기다리다 시간이 지났거나, 사용자가 취소한 때.
+     * 진행 기록에서 결제 대기로 들어간 다음 기록의 시각이다. 대기 중이거나 대기를 지나지 않았으면 empty
+     */
+    public Optional<Instant> awaitingPaymentEndedAt() {
+        for (int i = 0; i < history.size() - 1; i++) {
+            if (history.get(i).state() == SagaState.AWAITING_PAYMENT) {
+                return Optional.of(history.get(i + 1).occurredAt());
+            }
+        }
+        return Optional.empty();
     }
 
     public boolean isOwnedBy(UserId userId) {

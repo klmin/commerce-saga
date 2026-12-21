@@ -5,7 +5,8 @@
 # 실행: scripts/smoke-coupon.sh
 #
 # 확인하는 것 (실행마다 새 쿠폰을 만든다)
-#   24a. 쿠폰 주문 성공: 재고 → 쿠폰 → 포인트 → 결제. 결제 금액 = 총액 - 할인 - 포인트, 내 쿠폰 USED(사용 주문 = 이 주문)
+#   24a. 쿠폰 주문 성공: 재고 → 쿠폰 → 포인트 → 결제 대기 → (결제 인증) → 결제. 결제 금액 = 총액 - 할인 - 포인트,
+#        내 쿠폰 USED(사용 주문 = 이 주문)
 #   24b. 할인액이 쿠폰과 다르면(화면이 오래됨) 주문 전 쿠폰 확인에서 바로 409(couponRejection = DISCOUNT_MISMATCH, ADR 0030).
 #        주문은 만들지 않고 쿠폰은 ISSUED 그대로, 재고·포인트 그대로. 맞는 할인액으로 다시 보내면 접수된다.
 #        (확인을 건너뛴 경우의 Saga 쿠폰 단계 실패 → 재고 해제 → 취소는 order-service 테스트가 본다)
@@ -15,9 +16,11 @@
 #   24e. 선착순 N 장에 N+2 명이 동시에 받기: 정확히 N 명 201, 나머지 409(soldOut), 관리자 목록의 발급 수 = N
 #   24f. 줄 두 개 주문의 한 줄 취소: (줄 금액 - 할인 몫) 만큼 환불, 쿠폰은 USED 그대로.
 #        나머지 취소: 남은 금액 환불 + 쿠폰 복원(ISSUED). 환불 합 = 결제 금액 + 포인트
+# 현금이 있는 주문은 결제 대기(AWAITING_PAYMENT)에서 멈추므로 lib/payment.sh 의 pay_order 로 결제 인증을 보낸다 (ADR 0043)
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 source "$(dirname "$0")/lib/products.sh"
+source "$(dirname "$0")/lib/payment.sh"
 export MSYS_NO_PATHCONV=1
 
 GATEWAY_URL=${GATEWAY_URL:-http://localhost:8000}
@@ -75,8 +78,16 @@ place_raw() {
   curl -s -w ' %{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$1")" -H 'Content-Type: application/json' \
     -d "{\"lines\":[$2],\"pointAmount\":$3,\"userCouponId\":\"$4\",\"couponDiscount\":$5}"
 }
+pay() { pay_order "$GATEWAY_URL/api" "$2" -H "$(auth "$1")"; }   # userId orderId
 line() { echo "{\"productId\":\"$1\",\"quantity\":$2,\"unitPrice\":$3}"; }
-order_json() { curl -sf "$GATEWAY_URL/api/orders/$2" -H "$(auth "$1")"; }
+order_json() { # userId orderId. 조회가 일시 실패(429 등)하면 몇 번 다시 (빈 값으로 상태를 잘못 읽지 않게)
+  local i out
+  for i in 1 2 3 4 5; do
+    out=$(curl -sf "$GATEWAY_URL/api/orders/$2" -H "$(auth "$1")") && { echo "$out"; return 0; }
+    sleep 0.5
+  done
+  return 1
+}
 status_is() { [ "$(order_json "$1" "$2" | field status)" = "$3" ]; }
 saga_states() { # userId orderId → 지난 단계 (중복 없이)
   curl -sf "$GATEWAY_URL/api/orders/$2/saga" -H "$(auth "$1")" | sed 's/.*"history"://' \
@@ -98,11 +109,12 @@ uc=$(claim_id "$USER1" "$c3000")
 expect_eq "받은 쿠폰 상태" ISSUED "$(my_coupon "$USER1" "$uc" status)"
 points_before=$(points "$USER1")
 order_a=$(place "$USER1" "$(line "$MOUSE" 1 "$MOUSE_PRICE")" 1000 "$uc" 3000)
+pay "$USER1" "$order_a"
 wait_until "주문 COMPLETED" status_is "$USER1" "$order_a" COMPLETED
 json=$(order_json "$USER1" "$order_a")
 expect_eq "할인액" 3000 "$(echo "$json" | field couponDiscount)"
 expect_eq "결제 금액 (총액 - 할인 - 포인트)" "$((MOUSE_PRICE - 3000 - 1000))" "$(echo "$json" | field paidAmount)"
-expect_eq "Saga 단계" "RESERVING_STOCK USING_COUPON USING_POINT PAYING COMPLETED " "$(saga_states "$USER1" "$order_a")"
+expect_eq "Saga 단계" "RESERVING_STOCK USING_COUPON USING_POINT AWAITING_PAYMENT PAYING COMPLETED " "$(saga_states "$USER1" "$order_a")"
 expect_eq "쿠폰 상태" USED "$(my_coupon "$USER1" "$uc" status)"
 expect_eq "쿠폰 사용 주문" "$order_a" "$(my_coupon "$USER1" "$uc" usedOrderId)"
 expect_eq "포인트" "$((points_before - 1000))" "$(points "$USER1")"
@@ -122,15 +134,17 @@ expect_eq "포인트" "$points_before" "$(points "$USER2")"
 echo "== 24c. 결제 실패 → 포인트 환불 → 쿠폰 복원 → 재고 해제"
 set_pg DECLINE
 order_c=$(place "$USER2" "$(line "$MOUSE" 1 "$MOUSE_PRICE")" 500 "$uc2" 3000)
+pay "$USER2" "$order_c"
 wait_until "주문 CANCELLED" status_is "$USER2" "$order_c" CANCELLED
 set_pg APPROVE
-expect_eq "Saga 단계" "RESERVING_STOCK USING_COUPON USING_POINT PAYING REFUNDING_POINT RESTORING_COUPON RELEASING_STOCK CANCELLED " \
+expect_eq "Saga 단계" "RESERVING_STOCK USING_COUPON USING_POINT AWAITING_PAYMENT PAYING REFUNDING_POINT RESTORING_COUPON RELEASING_STOCK CANCELLED " \
   "$(saga_states "$USER2" "$order_c")"
 expect_eq "쿠폰 상태 (복원)" ISSUED "$(my_coupon "$USER2" "$uc2" status)"
 expect_eq "포인트 원복" "$points_before" "$(points "$USER2")"
 expect_eq "가용 재고 원복" "$avail_before" "$(available "$MOUSE")"
 # 돌려받은 쿠폰으로 다시 주문할 수 있다
 order_c2=$(place "$USER2" "$(line "$MOUSE" 1 "$MOUSE_PRICE")" 0 "$uc2" 3000)
+pay "$USER2" "$order_c2"
 wait_until "복원한 쿠폰으로 주문 COMPLETED" status_is "$USER2" "$order_c2" COMPLETED
 ok "복원한 쿠폰으로 다시 주문 완료"
 
@@ -151,7 +165,18 @@ for r in "$r1" "$r2"; do
   esac
 done
 [ "${#created[@]}" -ge 1 ] || fail "두 주문이 모두 409"
-finished() { local o; for o in "${created[@]}"; do status_is "$USER3" "$o" PENDING && return 1; done; return 0; }
+# 쿠폰 단계에서 진 주문은 결제 대기 전에 취소되어 pay 가 그냥 돌아온다. 접수된 주문을 함께 결제한다
+pids=()
+for o in "${created[@]}"; do pay "$USER3" "$o" & pids+=($!); done
+for p in "${pids[@]}"; do wait "$p"; done
+# 끝난 상태를 직접 확인한다(조회가 일시 실패해 빈 값이면 "PENDING 아님"으로 잘못 끝나지 않게)
+finished() {
+  local o s
+  for o in "${created[@]}"; do
+    s=$(order_json "$USER3" "$o" | field status)
+    [ "$s" = COMPLETED ] || [ "$s" = CANCELLED ] || return 1
+  done
+}
 wait_until "접수된 주문이 끝남" finished
 completed=0
 for o in "${created[@]}"; do
@@ -185,6 +210,7 @@ uc4=$(claim_id "$USER1" "$c5000")
 points_before=$(points "$USER1")
 # 허브 18,000 + 마우스 25,000 = 43,000, 할인 5,000 → 몫 2,093 / 2,907 (최대 나머지), 포인트 2,000 → 결제 36,000
 order_f=$(place "$USER1" "$(line "$HUB" 1 "$HUB_PRICE"),$(line "$MOUSE" 1 "$MOUSE_PRICE")" 2000 "$uc4" 5000)
+pay "$USER1" "$order_f"
 wait_until "주문 COMPLETED" status_is "$USER1" "$order_f" COMPLETED
 json=$(order_json "$USER1" "$order_f")
 hub_share=$(echo "$json" | grep -oE '\{[^}]*\}' | grep "\"productId\":\"$HUB\"" | field discountShare)

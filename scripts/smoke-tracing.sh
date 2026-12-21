@@ -11,12 +11,17 @@
 #   11c. 그 trace 안에서 찍은 로그가 trace_id 와 함께 Loki 에 들어와, trace id 로 여러 서비스의 로그가 찾히는지
 #        (서비스 → OTLP → Alloy → Loki. Grafana 의 span → 로그, 로그 → trace 링크가 이것을 쓴다)
 #   11d. 결제 결과 모름(UNKNOWN) → 결제 보정이 확정해 응답: 보정 뒤 응답과 그 뒤 단계도 같은 trace 에 (ADR 0022)
+# 결제 인증(ADR 0043, POST /orders/{id}/payment)은 화면이 주문과 따로 보내는 요청이다. 여기서는 같은 traceparent 를 붙여
+# 그 뒤의 Pay·응답도 주문과 같은 trace 에 잇는다(lib/payment.sh 의 pay_order 가 Saga 조회·결제 인증에 같은 헤더를 붙임).
+# 세는 span 은 "POST /orders" 와 리스너 span 뿐이라 결제 인증 요청 span(POST /orders/{orderId}/payment)·조회 span 은 개수에 들지 않는다
 # 메시지는 outbox 를 거치므로 trace 문맥은 outbox.traceparent → Kafka 헤더 traceparent → 리스너 span(agent) 으로 넘어간다 (ADR 0013, 0029)
 set -euo pipefail
 # access token (ADR 0008). 개발용 시드 사용자 USER1~USER4, 관리자 ADMIN (고정 UUID, lib/users.sh)
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID·가격 (product_id, seed_price)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order)
+source "$(dirname "$0")/lib/payment.sh"
 
 ORDER_URL=${ORDER_URL:-http://localhost:8081}
 PAYMENT_URL=${PAYMENT_URL:-http://localhost:8084}
@@ -59,6 +64,10 @@ place_order() { # trace-id
     | field orderId
 }
 
+pay() { # orderId trace-id: 주문과 같은 trace 로 결제 인증
+  pay_order "$ORDER_URL" "$1" -H "$(auth "$USER_ID")" -H "traceparent: 00-$2-$(hex 8)-01"
+}
+
 order_status_is() { [ "$(curl -sf "$ORDER_URL/orders/$1" -H "$(auth "$USER_ID")" | field status)" = "$2" ]; }
 
 trace_json() { curl -sf "$TEMPO_URL/api/traces/$1" || true; }
@@ -93,6 +102,7 @@ expect_services() { # trace-id
 echo "== 11a. 정상 주문 → trace 하나에 다섯 서비스"
 trace=$(hex 16)
 id=$(place_order "$trace")
+pay "$id" "$trace"
 wait_until "주문 COMPLETED" "$TIMEOUT_SECONDS" order_status_is "$id" COMPLETED
 # http 1 + 커맨드 3 + 응답 3 + order.events 2(inventory 판매 확정, notification) = 9
 wait_until "trace 에 span 9개" "$TIMEOUT_SECONDS" trace_has "$trace" 9
@@ -116,6 +126,7 @@ echo "== 11b. 결제 실패 → 보상까지 같은 trace"
 fault DECLINE
 trace=$(hex 16)
 id=$(place_order "$trace")
+pay "$id" "$trace"
 wait_until "주문 CANCELLED" "$TIMEOUT_SECONDS" order_status_is "$id" CANCELLED
 fault APPROVE
 # http 1 + 정방향 커맨드·응답 6 + 보상 커맨드·응답 4(RefundPoint, ReleaseStock) + order.events 1(notification) = 12
@@ -146,6 +157,7 @@ echo "== 11d. 결제 결과 모름 → 결제 보정 → 보정 뒤 응답도 �
 fault DELAY "$SLOW_PG_MILLIS"
 trace=$(hex 16)
 id=$(place_order "$trace")
+pay "$id" "$trace"
 payment_is_unknown() { [ "$(curl -s "$PAYMENT_URL/payments/orders/$1" -H "$(auth "$USER_ID")" | field status)" = UNKNOWN ]; }
 wait_until "결제 UNKNOWN" "$TIMEOUT_SECONDS" payment_is_unknown "$id"
 fault APPROVE   # 이미 PG 에서 처리 중인 요청은 지연 그대로 진행된다

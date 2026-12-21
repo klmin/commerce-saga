@@ -13,7 +13,12 @@ public sealed interface SagaAction {
     record UsePoint(Points amount) implements SagaAction {
     }
 
-    record Pay(Money amount) implements SagaAction {
+    /** 결제 승인 요청. paymentKey 는 사용자가 결제창에서 인증한 결제의 키 (ADR 0043) */
+    record Pay(Money amount, String paymentKey) implements SagaAction {
+    }
+
+    /** 사용자의 결제 인증을 기다린다 (ADR 0043). 보낼 커맨드는 없다 */
+    record AwaitPayment() implements SagaAction {
     }
 
     record RefundPoint() implements SagaAction {

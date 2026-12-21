@@ -35,25 +35,35 @@ class OrderSagaTest {
         return saga.handle(event, event.name().endsWith("FAILED") ? "reason of " + event : null, T0.plusSeconds(1));
     }
 
+    /** 결제 인증 대기에서 결제 인증을 받아 결제 단계로 (ADR 0043) */
+    private static SagaAction submit(OrderSaga saga) {
+        return saga.submitPayment("pk-1", saga.paidAmount(), T0.plusSeconds(1));
+    }
+
     @Test
     void happyPath_withPointsAndPayment() {
         OrderSaga saga = start(3_000L);
         assertThat(saga.state()).isEqualTo(SagaState.RESERVING_STOCK);
 
         assertThat(on(saga, STOCK_RESERVED)).isEqualTo(new SagaAction.UsePoint(Points.of(3_000L)));
-        assertThat(on(saga, POINT_USED)).isEqualTo(new SagaAction.Pay(Money.of(7_000L)));
+        assertThat(on(saga, POINT_USED)).isEqualTo(new SagaAction.AwaitPayment());
+        assertThat(saga.state()).isEqualTo(SagaState.AWAITING_PAYMENT);
+        assertThat(submit(saga)).isEqualTo(new SagaAction.Pay(Money.of(7_000L), "pk-1"));
         assertThat(on(saga, PAYMENT_APPROVED)).isEqualTo(new SagaAction.Complete());
 
         assertThat(saga.state()).isEqualTo(SagaState.COMPLETED);
         assertThat(saga.history()).extracting(SagaHistoryEntry::state).containsExactly(
-                SagaState.RESERVING_STOCK, SagaState.USING_POINT, SagaState.PAYING, SagaState.COMPLETED);
+                SagaState.RESERVING_STOCK, SagaState.USING_POINT, SagaState.AWAITING_PAYMENT, SagaState.PAYING,
+                SagaState.COMPLETED);
     }
 
     @Test
     void noPoints_skipsPointStep() {
         OrderSaga saga = start(0L);
 
-        assertThat(on(saga, STOCK_RESERVED)).isEqualTo(new SagaAction.Pay(Money.of(10_000L)));
+        assertThat(on(saga, STOCK_RESERVED)).isEqualTo(new SagaAction.AwaitPayment());
+        assertThat(saga.state()).isEqualTo(SagaState.AWAITING_PAYMENT);
+        assertThat(submit(saga)).isEqualTo(new SagaAction.Pay(Money.of(10_000L), "pk-1"));
     }
 
     @Test
@@ -90,6 +100,7 @@ class OrderSagaTest {
         OrderSaga saga = start(3_000L);
         on(saga, STOCK_RESERVED);
         on(saga, POINT_USED);
+        submit(saga);
 
         assertThat(on(saga, PAYMENT_FAILED)).isEqualTo(new SagaAction.RefundPoint());
         assertThat(saga.state()).isEqualTo(SagaState.REFUNDING_POINT);
@@ -99,14 +110,15 @@ class OrderSagaTest {
         assertThat(saga.state()).isEqualTo(SagaState.CANCELLED);
         assertThat(saga.failureReason()).isEqualTo("reason of PAYMENT_FAILED");
         assertThat(saga.history()).extracting(SagaHistoryEntry::state).containsExactly(
-                SagaState.RESERVING_STOCK, SagaState.USING_POINT, SagaState.PAYING, SagaState.REFUNDING_POINT,
-                SagaState.RELEASING_STOCK, SagaState.CANCELLED);
+                SagaState.RESERVING_STOCK, SagaState.USING_POINT, SagaState.AWAITING_PAYMENT, SagaState.PAYING,
+                SagaState.REFUNDING_POINT, SagaState.RELEASING_STOCK, SagaState.CANCELLED);
     }
 
     @Test
     void paymentFailed_withoutPoints_skipsRefund() {
         OrderSaga saga = start(0L);
         on(saga, STOCK_RESERVED);
+        submit(saga);
 
         assertThat(on(saga, PAYMENT_FAILED)).isEqualTo(new SagaAction.ReleaseStock());
     }
@@ -125,6 +137,7 @@ class OrderSagaTest {
     void lateApprovalDuringCompensation_isIgnored() {
         OrderSaga saga = start(0L);
         on(saga, STOCK_RESERVED);
+        submit(saga);
         on(saga, PAYMENT_FAILED);
 
         assertThat(on(saga, PAYMENT_APPROVED)).isInstanceOf(SagaAction.Ignore.class);

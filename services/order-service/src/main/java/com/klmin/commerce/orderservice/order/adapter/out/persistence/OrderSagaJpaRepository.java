@@ -23,10 +23,14 @@ interface OrderSagaJpaRepository extends JpaRepository<OrderSagaJpaEntity, UUID>
             select s.orderId as orderId, s.traceparent as traceparent from OrderSagaJpaEntity s
             where s.state not in (com.klmin.commerce.orderservice.order.domain.SagaState.COMPLETED,
                                   com.klmin.commerce.orderservice.order.domain.SagaState.CANCELLED)
-              and s.updatedAt <= :updatedBefore
+              and ((s.state <> com.klmin.commerce.orderservice.order.domain.SagaState.AWAITING_PAYMENT
+                    and s.updatedAt <= :updatedBefore)
+                or (s.state = com.klmin.commerce.orderservice.order.domain.SagaState.AWAITING_PAYMENT
+                    and s.updatedAt <= :awaitingPaymentBefore))
             order by s.updatedAt
             """)
-    List<StuckSagaRow> findStuckSagas(@Param("updatedBefore") Instant updatedBefore, Limit limit);
+    List<StuckSagaRow> findStuckSagas(@Param("updatedBefore") Instant updatedBefore,
+                                      @Param("awaitingPaymentBefore") Instant awaitingPaymentBefore, Limit limit);
 
     interface StuckSagaRow {
         UUID getOrderId();

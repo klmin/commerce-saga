@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { SEED_PRODUCT, signUpFresh } from "./helpers";
+import { payWithTestPayment, SEED_PRODUCT, signUpFresh } from "./helpers";
 
 // 포인트·결제 내역·알림. 주문 Saga 전체 + notification-service 가 떠 있어야 한다
 
@@ -23,6 +23,8 @@ test("가입 축하 지급과 주문 사용이 포인트 내역에, 결제가 �
   await expect(history.first()).toContainText("+1,000P");
 
   await order(page, SEED_PRODUCT.mouse, 300);
+  // 낼 돈이 있으면 결제 대기에서 사용자가 결제한다 (ADR 0043)
+  await payWithTestPayment(page);
   await expect(page.getByTestId("saga-state")).toHaveText("완료", { timeout: 20_000 });
 
   await page.goto("/points");

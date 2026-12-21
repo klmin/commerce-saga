@@ -64,6 +64,20 @@ class SagaStatsPersistenceAdapterTest {
         assertThat(stats.timeoutGiveUps()).isEqualTo(1);
     }
 
+    // ADR 0043: 결제 인증을 받은 뒤 단계의 나이는 받은 때부터 잰다 (결제창에 머문 시간은 멈춘 것이 아니다)
+    @Test
+    void ageAfterPaymentSubmitted_isMeasuredFromSubmission() {
+        UUID paying = saga(SagaState.PAYING, NOW.minusSeconds(600));
+        jdbc.sql("update order_sagas set payment_key = 'pk-1', awaiting_payment_ended_at = ? where order_id = ?")
+                .params(Timestamp.from(NOW.minusSeconds(20)), paying).update();
+        saga(SagaState.AWAITING_PAYMENT, NOW.minusSeconds(120));
+
+        SagaStatsResult stats = adapter.loadSagaStats(NOW);
+
+        assertThat(stats.active().get(SagaState.PAYING)).isEqualTo(new StateResult(1, Duration.ofSeconds(20)));
+        assertThat(stats.active().get(SagaState.AWAITING_PAYMENT)).isEqualTo(new StateResult(1, Duration.ofSeconds(120)));
+    }
+
     @Test
     void noSagas_isEmpty() {
         SagaStatsResult stats = adapter.loadSagaStats(NOW);

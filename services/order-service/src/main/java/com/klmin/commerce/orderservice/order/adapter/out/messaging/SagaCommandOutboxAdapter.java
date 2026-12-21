@@ -82,8 +82,9 @@ class SagaCommandOutboxAdapter implements SagaCommandPort {
     }
 
     @Override
-    public void pay(UUID orderId, UserId userId, Money amount) {
-        outboxWriter.append(Topics.PAYMENT_COMMAND, orderId.toString(), Pay.TYPE, new Pay(orderId, userId.value(), amount.value()));
+    public void pay(UUID orderId, UserId userId, Money amount, String paymentKey) {
+        outboxWriter.append(Topics.PAYMENT_COMMAND, orderId.toString(), Pay.TYPE,
+                new Pay(orderId, userId.value(), amount.value(), paymentKey));
     }
 
     @Override

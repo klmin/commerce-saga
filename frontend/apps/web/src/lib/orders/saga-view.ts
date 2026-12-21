@@ -1,6 +1,6 @@
 // 주문·Saga 응답을 화면 문구와 단계로 바꾼다. 순수 함수라 서버·클라이언트 어디서나 쓴다.
 // Saga 상태 전이는 order-service OrderSaga 와 같다: 재고 예약 → 쿠폰 사용(쓸 때만, ADR 0028) → 포인트 차감(쓸 때만)
-// → 결제(낼 돈이 있을 때만) → 완료.
+// → 결제 대기(사용자가 결제할 때까지, ADR 0043) → 결제(낼 돈이 있을 때만, 둘 다) → 완료.
 // 실패하면 이미 한 단계를 역순으로 되돌린다: (결제 취소) → 포인트 환불(차감했을 때만) → 쿠폰 복원(썼을 때만) → 재고 해제 → 취소 (ADR 0003)
 // 사용자 취소(ADR 0020): 진행 중이면 다음 응답에서 위처럼 되돌린다
 // 완료 후 취소·반품(ADR 0024): 취소 건마다 결제 환불 → 포인트 환불 → (마지막 줄까지 취소하는 건이면 쿠폰 복원) → 재고 반환.
@@ -53,6 +53,7 @@ export const SAGA_STATE_LABEL: Record<string, string> = {
   RESERVING_STOCK: "재고 예약 중",
   USING_COUPON: "쿠폰 사용 중",
   USING_POINT: "포인트 차감 중",
+  AWAITING_PAYMENT: "결제 대기",
   PAYING: "결제 중",
   COMPLETED: "완료",
   CANCELLING_PAYMENT: "결제 취소 중",
@@ -78,6 +79,8 @@ export const SAGA_EVENT_LABEL: Record<string, string> = {
   POINT_USED: "포인트 차감됨",
   POINT_USE_FAILED: "포인트 차감 실패",
   POINT_REFUNDED: "포인트 환불됨",
+  PAYMENT_SUBMITTED: "결제 요청",
+  PAYMENT_WAIT_EXPIRED: "결제 시간 지남, 되돌리기 시작",
   PAYMENT_APPROVED: "결제 승인",
   PAYMENT_FAILED: "결제 실패",
   PAYMENT_CANCELLED: "결제 취소됨",
@@ -110,6 +113,13 @@ const FAILURE_MESSAGE: Record<string, string> = {
   POINT_USE_FAILED: "포인트가 모자라 주문하지 못했습니다",
   PAYMENT_FAILED: "결제가 거절되어 주문하지 못했습니다",
   TIMEOUT_GIVE_UP: "처리 응답이 오지 않아 주문을 취소했습니다",
+  PAYMENT_WAIT_EXPIRED: "결제하지 않은 채 시간이 지나 주문을 취소했습니다",
+};
+
+/** 끝나기 전(되돌리는 중)에 쓰는 문장. 아직 취소되지 않았으므로 "취소했습니다"라고 하지 않는다 */
+const FAILURE_IN_PROGRESS_MESSAGE: Record<string, string> = {
+  TIMEOUT_GIVE_UP: "처리 응답이 오지 않아 주문을 취소하는 중입니다",
+  PAYMENT_WAIT_EXPIRED: "결제하지 않은 채 시간이 지나 주문을 취소하는 중입니다",
 };
 
 /** order-service 가 사용자 취소에 남기는 사유 (OrderSaga.USER_CANCEL_REASON). 이것만 그대로 보인다 */
@@ -130,8 +140,8 @@ export function failureMessage(saga: SagaLike & { failureReason?: string | null 
       : "취소 요청을 처리하는 중입니다";
   }
   const failed = [...saga.history].reverse().find((h) => h.event in FAILURE_MESSAGE);
-  if (failed?.event === "TIMEOUT_GIVE_UP" && saga.state !== "CANCELLED") {
-    return "처리 응답이 오지 않아 주문을 취소하는 중입니다";
+  if (failed && saga.state !== "CANCELLED" && failed.event in FAILURE_IN_PROGRESS_MESSAGE) {
+    return FAILURE_IN_PROGRESS_MESSAGE[failed.event];
   }
   if (failed) {
     return FAILURE_MESSAGE[failed.event];
@@ -167,6 +177,7 @@ const FAILURE_EVENTS = new Set([
   "POINT_USE_FAILED",
   "PAYMENT_FAILED",
   "TIMEOUT_GIVE_UP",
+  "PAYMENT_WAIT_EXPIRED",
 ]);
 
 export type HistoryKind = "forward" | "retry" | "failure" | "compensation";
@@ -217,8 +228,12 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
     opts: {
       skip: boolean;
       runningState: string;
+      /** 사용자를 기다리는 동안의 상태 (결제: 결제 대기, ADR 0043). 이 단계를 진행 중으로 보이고 무엇을 기다리는지 적는다 */
+      waiting?: { state: string; note: string };
       ok: string;
       fail: string;
+      /** 실패 응답 대신 이 기록으로도 실패한다 (결제: 결제하지 않은 채 시간이 지남, ADR 0043) */
+      altFail?: { event: string; note: string };
       undo: string;
       undoLabel: string;
       undoingState: string;
@@ -246,6 +261,9 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
     if (events.has(opts.fail)) {
       return { key, label, status: "failed" };
     }
+    if (opts.altFail && events.has(opts.altFail.event)) {
+      return { key, label, status: "failed", note: opts.altFail.note };
+    }
     if (state === opts.undoingState) {
       return { key, label, status: "current", note: `${opts.undoLabel} 중` };
     }
@@ -260,6 +278,9 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
     }
     if (state === opts.runningState) {
       return { key, label, status: "current" };
+    }
+    if (opts.waiting && state === opts.waiting.state) {
+      return { key, label, status: "current", note: opts.waiting.note };
     }
     // 앞 단계에서 실패해 취소됐으면 이 단계는 오지 않는다
     if (state === "CANCELLED") {
@@ -320,8 +341,12 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
     step("payment", "결제", {
       skip: order.paidAmount === 0,
       runningState: "PAYING",
+      // 결제 대기(ADR 0043): 재고·쿠폰·포인트를 잡아 두고 사용자가 결제하기를 기다린다
+      waiting: { state: "AWAITING_PAYMENT", note: "결제 기다리는 중" },
       ok: "PAYMENT_APPROVED",
       fail: "PAYMENT_FAILED",
+      // 결제하지 않은 채 시간이 지나면 결제 승인을 부르지 않았으므로 결제 취소 없이 앞 단계부터 되돌린다
+      altFail: { event: "PAYMENT_WAIT_EXPIRED", note: "결제 시간 지남" },
       undo: "PAYMENT_CANCELLED",
       undoLabel: "결제 취소",
       undoingState: "CANCELLING_PAYMENT",
@@ -351,4 +376,20 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
 
 export function isFinished(state: string): boolean {
   return state === "COMPLETED" || state === "CANCELLED";
+}
+
+/**
+ * 사용자가 지금 결제해야 하는가 (ADR 0043): Saga 가 결제 대기이고, 낼 돈이 있고, 취소를 요청하지 않은 진행 중 주문.
+ * 취소를 요청하면 서버가 바로 되돌리므로 다시 읽기 전이라도 결제 버튼을 보이지 않는다
+ */
+export function awaitingPayment(
+  saga: { state: string },
+  order: { status: string; paidAmount: number; cancelRequestedAt?: string | null },
+): boolean {
+  return (
+    saga.state === "AWAITING_PAYMENT" &&
+    order.status === "PENDING" &&
+    order.paidAmount > 0 &&
+    !order.cancelRequestedAt
+  );
 }
