@@ -34,20 +34,29 @@ export function TossPaymentPanel({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // 비동기 초기화 도중에 정리될 수 있다(StrictMode·금액 변경). 단계마다 확인하고, 정리 뒤에 그려진 위젯은 바로 없앤다
     let cancelled = false;
-    const destroyers: (() => Promise<void>)[] = [];
+    let rendered: { destroy: () => Promise<void> }[] = [];
+    const destroyAll = () => rendered.forEach((r) => void r.destroy().catch(() => {}));
     (async () => {
       const toss = await loadTossPayments(clientKey);
+      if (cancelled) {
+        return;
+      }
       const w = toss.widgets({ customerKey: ANONYMOUS });
       await w.setAmount({ currency: "KRW", value: amount });
-      const rendered = await Promise.all([
+      if (cancelled) {
+        return;
+      }
+      rendered = await Promise.all([
         w.renderPaymentMethods({ selector: `#${methodsId}`, variantKey: "DEFAULT" }),
         w.renderAgreement({ selector: `#${agreementId}`, variantKey: "AGREEMENT" }),
       ]);
-      destroyers.push(...rendered.map((r) => () => r.destroy()));
-      if (!cancelled) {
-        setWidgets(w);
+      if (cancelled) {
+        destroyAll();
+        return;
       }
+      setWidgets(w);
     })().catch(() => {
       if (!cancelled) {
         setError("결제창을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
@@ -55,7 +64,7 @@ export function TossPaymentPanel({
     });
     return () => {
       cancelled = true;
-      destroyers.forEach((destroy) => void destroy().catch(() => {}));
+      destroyAll();
     };
   }, [clientKey, amount, methodsId, agreementId]);
 

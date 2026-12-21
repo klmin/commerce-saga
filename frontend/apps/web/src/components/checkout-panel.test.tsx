@@ -86,6 +86,39 @@ describe("결제 칸 고르기 (ADR 0043)", () => {
     });
   });
 
+  it("초기화 도중 정리되면(StrictMode 등) 그리지 않고, 정리 뒤에 그려진 위젯은 없앤다", async () => {
+    // 화면을 두 번 그리므로 응답도 매번 새로
+    fetchMock.mockImplementation(async () =>
+      json({ gateway: "toss", clientKey: "test_gck_dummy" }),
+    );
+    let release: () => void = () => {};
+    toss.loadTossPayments.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ widgets: vi.fn(() => toss.widgets) });
+        }),
+    );
+    const { unmount } = renderPanel();
+    await waitFor(() => expect(toss.loadTossPayments).toHaveBeenCalledTimes(1));
+
+    unmount();
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toss.widgets.renderPaymentMethods).not.toHaveBeenCalled();
+
+    // 그리는 중에 정리되면 그려진 위젯을 없앤다
+    const destroy = vi.fn(async () => {});
+    let finishRender: () => void = () => {};
+    toss.widgets.renderPaymentMethods.mockImplementationOnce(
+      () => new Promise((resolve) => (finishRender = () => resolve({ destroy }))),
+    );
+    const second = renderPanel();
+    await waitFor(() => expect(toss.widgets.renderPaymentMethods).toHaveBeenCalledTimes(1));
+    second.unmount();
+    finishRender();
+    await waitFor(() => expect(destroy).toHaveBeenCalledTimes(1));
+  });
+
   it("결제위젯을 불러오지 못하면 안내", async () => {
     fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_gck_dummy" }));
     toss.loadTossPayments.mockRejectedValueOnce(new Error("network"));
