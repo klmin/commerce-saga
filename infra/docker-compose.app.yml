@@ -43,7 +43,7 @@ services:
   # auth-jwt = auth-service 토큰 서명 키(ADR 0008), gateway-client-key = Gateway 클라이언트 인증 키(private_key_jwt, ADR 0033).
   # 공유 시크릿은 없다: auth-service 는 Gateway 공개키를 /bff/jwks 에서 읽는다
   keys-init:
-    image: alpine:3.25.0
+    image: alpine:3.25.1
     volumes:
       - auth-jwt:/keys/auth-jwt
       - gateway-client-key:/keys/gateway-client
