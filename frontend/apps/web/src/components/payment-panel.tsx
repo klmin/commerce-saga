@@ -3,34 +3,13 @@ import { uuid } from "@commerce/bff/uuid";
 import { Button } from "@commerce/ui/button";
 import { useState } from "react";
 
-import { submitPayment, type PaymentRejection } from "@/api/orders";
+import { submitPayment } from "@/api/orders";
+import { paymentErrorMessage } from "@/lib/payments/payment-errors";
 import { won } from "@/lib/products";
 
-// 409 거절 이유별 안내 (ADR 0043). 어느 쪽이든 주문을 다시 읽어 지금 상태를 보여 준다
-const REJECTION_MESSAGE: Record<PaymentRejection, string> = {
-  NOT_AWAITING_PAYMENT:
-    "이미 결제했거나 주문이 취소되어 결제할 수 없습니다. 주문 상태를 다시 확인합니다.",
-  PAYMENT_KEY_MISMATCH: "이 주문은 이미 다른 결제가 접수되었습니다. 주문 상태를 다시 확인합니다.",
-  AMOUNT_MISMATCH: "결제 금액이 주문과 달라 결제하지 못했습니다. 주문 정보를 다시 불러옵니다.",
-};
-
-function errorMessage(e: unknown): string {
-  if (e instanceof ApiError) {
-    if (e.status === 409) {
-      const code = e.problem?.code as PaymentRejection | undefined;
-      return (
-        (code && REJECTION_MESSAGE[code]) ??
-        "지금은 결제할 수 없습니다. 주문 상태를 다시 확인합니다."
-      );
-    }
-    return e.message;
-  }
-  return "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.";
-}
-
 /**
- * 결제 대기 중인 주문의 결제 (ADR 0043). 지금은 가짜 결제라 "테스트 결제" 버튼 하나로 임의의 결제 키를 낸다.
- * 토스 결제위젯(43-3)이 들어오면 이 자리를 바꾼다. 결과(접수·거절)는 주문·Saga 를 다시 읽어 보여 준다(onSettled)
+ * 결제 대기 중인 주문의 결제, 가짜 PG 일 때 (ADR 0043). "테스트 결제" 버튼 하나로 임의의 결제 키를 낸다
+ * (토스면 TossPaymentPanel, 고르는 것은 CheckoutPanel). 결과(접수·거절)는 주문·Saga 를 다시 읽어 보여 준다(onSettled)
  */
 export function PaymentPanel({
   orderId,
@@ -55,7 +34,7 @@ export function PaymentPanel({
       setSubmitted(true);
       onSettled();
     } catch (e) {
-      setError(errorMessage(e));
+      setError(paymentErrorMessage(e));
       if (e instanceof ApiError && e.status === 409) {
         onSettled();
       }

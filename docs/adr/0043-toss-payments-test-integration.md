@@ -117,3 +117,8 @@
   - 설정: `payment.gateway`(`PAYMENT_GATEWAY`, 기본 `fake`), `payment.toss.secret-key`(`TOSS_SECRET_KEY`, toss 인데 비면 기동 실패, `toString` 에 남기지 않음), `base-url`, `connect-timeout` 3s, `read-timeout` 10s. 서킷 브레이커는 고른 PG 의 승인을 감싼다
   - 테스트는 WireMock 대신 저장소의 다른 HTTP 어댑터처럼 JDK `HttpServer` 로 토스를 흉내 낸다(의존성 없이 지연·오류 응답까지)
   - 문서로 확인하지 못한 것(43-4 에서 테스트 키로 한 번 확인): 인증 뒤 승인하지 않은 주문 id 를 다시 결제창에 쓸 수 있는지, 같은 멱등 키에 다른 본문을 보냈을 때의 응답
+- 43-3 에서 정한 것
+  - 화면은 결제창 종류를 빌드 설정이 아니라 서버에서 받는다: `GET /api/payments/checkout` → `{gateway: fake}` 또는 `{gateway: toss, clientKey}`(4절의 "클라이언트 키는 화면 빌드 설정"을 바꿈). 화면 이미지·S3 정적 파일을 환경마다 다시 빌드하지 않고, 서버의 `payment.gateway` 와 화면의 결제창이 어긋나지 않게. 토스인데 `payment.toss.client-key`(`TOSS_CLIENT_KEY`)가 비면 payment-service 가 뜨지 않는다
+  - 결제위젯: `@tosspayments/tosspayments-sdk` v2 `widgets({customerKey: ANONYMOUS})`(사용자 id 를 토스에 보내지 않음) → `setAmount` → 결제수단·약관 → `requestPayment({orderId, orderName(100자까지), successUrl, failUrl})`. StrictMode 로 두 번 그려지는 것은 그린 위젯을 `destroy` 하고 자리 id 를 나눠 막는다
+  - 돌아오는 주소 `/orders/:id/payment/success`·`/fail`. 성공은 쿼리의 `orderId` 가 경로와 같고 키·금액이 맞을 때만 `POST /orders/{id}/payment` 를 한 번(새로고침해도 같은 키라 200), 그 뒤 주문 화면으로. 실패는 토스 문구를 텍스트로 보이고 주문으로 돌아가 다시 결제(결제창을 닫은 `PAY_PROCESS_CANCELED` 는 "결제를 취소했습니다")
+  - 브라우저 e2e·스모크는 가짜 PG 그대로(테스트 결제 버튼). 결제위젯은 SDK 를 흉내 낸 단위 테스트로 본다
