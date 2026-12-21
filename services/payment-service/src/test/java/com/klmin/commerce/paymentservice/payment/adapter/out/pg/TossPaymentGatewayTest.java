@@ -14,7 +14,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,6 +34,7 @@ class TossPaymentGatewayTest {
     private static final String KEY = "tgen_20261221_pk";
 
     private final AtomicReference<Recorded> last = new AtomicReference<>();
+    private final List<Recorded> requests = new CopyOnWriteArrayList<>();
     private volatile int status = 200;
     private volatile String body = "{}";
     private volatile long delayMillis;
@@ -45,10 +48,12 @@ class TossPaymentGatewayTest {
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         server.createContext("/v1/payments", exchange -> {
-            last.set(new Recorded(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
+            Recorded recorded = new Recorded(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
                     exchange.getRequestHeaders().getFirst("Authorization"),
                     exchange.getRequestHeaders().getFirst(TossPaymentGateway.IDEMPOTENCY_KEY),
-                    new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                    new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            last.set(recorded);
+            requests.add(recorded);
             try {
                 Thread.sleep(delayMillis);
             } catch (InterruptedException e) {
@@ -139,6 +144,13 @@ class TossPaymentGatewayTest {
     }
 
     @Test
+    void approve_unreadableErrorBody_onClientError_isUnknownNotDeclined() {
+        respond(400, "{\"code\":\"ALREADY_PROC");
+
+        assertThatThrownBy(this::approve).isInstanceOf(PaymentGatewayTimeoutException.class);
+    }
+
+    @Test
     void approve_slowResponse_isUnknown() {
         delayMillis = 1_500;
         respond(200, payment(ORDER.toString(), "DONE"));
@@ -205,8 +217,23 @@ class TossPaymentGatewayTest {
 
         gateway.refundPartially(ORDER, KEY, refundId, Money.of(2_000));
 
+        assertThat(requests).extracting(Recorded::method).containsExactly("GET", "POST");
         assertThat(last.get().idempotencyKey()).isEqualTo(refundId.toString());
-        assertThat(last.get().body()).contains("\"cancelAmount\":2000");
+        assertThat(last.get().body()).contains("\"cancelAmount\":2000",
+                "\"cancelReason\":\"" + TossPaymentGateway.PARTIAL_CANCEL_REASON + refundId + "\"");
+    }
+
+    @Test
+    void refundPartially_alreadyInTossCancels_isNotSentAgain() {
+        UUID refundId = UUID.randomUUID();
+        respond(200, """
+                {"paymentKey":"%s","orderId":"%s","status":"PARTIAL_CANCELED",
+                 "cancels":[{"cancelReason":"%s%s","cancelAmount":2000}]}
+                """.formatted(KEY, ORDER, TossPaymentGateway.PARTIAL_CANCEL_REASON, refundId));
+
+        gateway.refundPartially(ORDER, KEY, refundId, Money.of(2_000));
+
+        assertThat(requests).extracting(Recorded::method).containsExactly("GET");
     }
 
     @Test
@@ -222,8 +249,8 @@ class TossPaymentGatewayTest {
 
     @Test
     void properties_requireSecretKey_andHideIt() {
-        assertThatThrownBy(() -> new TossPaymentsProperties(URI.create("http://x"), " ", Duration.ofSeconds(1),
-                Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TossPaymentGateway(new TossPaymentsProperties(URI.create("http://x"), " ",
+                Duration.ofSeconds(1), Duration.ofSeconds(1)))).isInstanceOf(IllegalStateException.class);
         assertThat(new TossPaymentsProperties(URI.create("http://x"), SECRET, Duration.ofSeconds(1),
                 Duration.ofSeconds(1)).toString()).doesNotContain(SECRET);
     }

@@ -111,6 +111,8 @@
   - `PaymentGatewayPort` 는 PG 가 쓰는 식별자를 함께 받는다: `approve(…, paymentKey)`, `inquire(orderId, paymentKey)`, `refund(orderId, transactionId)`, `refundPartially(orderId, transactionId, refundId, amount)`. 가짜 PG 는 지금처럼 주문 id 만 쓴다. 토스 거래 id = paymentKey(최대 200자, `transaction_id` 를 200자로)
   - 조회 상태: `DONE`·`PARTIAL_CANCELED`·`CANCELED` → 승인, `ABORTED`·`EXPIRED` → 거절, `READY`·`IN_PROGRESS` 등 → 아직(보정이 `not-found-after` 뒤 거절로 확정), `NOT_FOUND_PAYMENT` → 없음
   - 취소: 전체는 `Idempotency-Key` = 주문 id, 부분은 환불 id. `ALREADY_CANCELED_PAYMENT` 는 끝난 것으로, 그 밖의 실패는 예외 → 보정이 다음 주기에 같은 키로 다시
+  - 멱등 키는 15일·같은 API 키 안에서만 중복을 막는다. 그래서 부분 취소는 취소 사유에 환불 id 를 남기고(`partial refund <id>`), 보내기 전에 결제의 취소 내역에서 그 사유를 찾아 있으면 보내지 않는다(전체 취소는 다시 보내도 `ALREADY_CANCELED_PAYMENT`)
+  - 승인 오류 본문을 읽지 못하면(잘림·타임아웃) 어떤 코드였는지 모르므로 거절이 아니라 결과 모름
   - `paymentKey` 없는 `Pay`(토스로 바꾸기 전 메시지)는 토스가 승인할 수 없으므로 거절(돈 안 나감)
   - 설정: `payment.gateway`(`PAYMENT_GATEWAY`, 기본 `fake`), `payment.toss.secret-key`(`TOSS_SECRET_KEY`, toss 인데 비면 기동 실패, `toString` 에 남기지 않음), `base-url`, `connect-timeout` 3s, `read-timeout` 10s. 서킷 브레이커는 고른 PG 의 승인을 감싼다
   - 테스트는 WireMock 대신 저장소의 다른 HTTP 어댑터처럼 JDK `HttpServer` 로 토스를 흉내 낸다(의존성 없이 지연·오류 응답까지)

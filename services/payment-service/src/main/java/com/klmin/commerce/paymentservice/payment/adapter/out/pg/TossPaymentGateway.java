@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -47,6 +48,7 @@ class TossPaymentGateway implements PaymentGatewayPort {
 
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
     static final String CANCEL_REASON = "order cancelled";
+    static final String PARTIAL_CANCEL_REASON = "partial refund ";
 
     // 4xx 지만 일시적이거나 이미 처리된 요청: 결과를 조회로 확정한다
     private static final Set<String> RESULT_UNKNOWN_CODES = Set.of(
@@ -60,6 +62,7 @@ class TossPaymentGateway implements PaymentGatewayPort {
     private final RestClient client;
 
     TossPaymentGateway(TossPaymentsProperties properties) {
+        properties.requireSecretKey();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(properties.connectTimeout())
                 .build());
@@ -101,7 +104,9 @@ class TossPaymentGateway implements PaymentGatewayPort {
             throw new PaymentGatewayTimeoutException(orderId, "confirm status " + (payment == null ? null : payment.status()), null);
         }
         TossError error = error(response);
-        if (status.is5xxServerError() || status.value() == 429 || RESULT_UNKNOWN_CODES.contains(error.code())) {
+        // 본문을 읽지 못하면 어떤 코드였는지 모른다(이미 처리됨일 수 있다) → 조회로 확정
+        if (status.is5xxServerError() || status.value() == 429 || error == TossError.UNREADABLE
+                || RESULT_UNKNOWN_CODES.contains(error.code())) {
             throw new PaymentGatewayTimeoutException(orderId, status.value() + " " + error.code(), null);
         }
         return GatewayResult.declined(error.code() + ": " + error.message());
@@ -148,9 +153,36 @@ class TossPaymentGateway implements PaymentGatewayPort {
         cancel(transactionId, orderId.toString(), new CancelRequest(CANCEL_REASON, null));
     }
 
+    /**
+     * 취소 사유에 환불 id 를 남기고, 보내기 전에 토스의 취소 내역에서 그 id 를 찾는다. 멱등 키는 15일·같은 API 키 안에서만
+     * 중복을 막으므로, 성공했는데 기록하지 못한 부분 환불을 오래 뒤나 키를 바꾼 뒤 다시 보내도 두 번 환불되지 않게.
+     * (전체 취소는 다시 보내도 {@code ALREADY_CANCELED_PAYMENT} 라 두 번 환불되지 않는다)
+     */
     @Override
     public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
-        cancel(transactionId, refundId.toString(), new CancelRequest(CANCEL_REASON, amount.value()));
+        String reason = PARTIAL_CANCEL_REASON + refundId;
+        if (alreadyCancelled(transactionId, reason)) {
+            log.info("토스 부분 취소가 이미 있음, 다시 보내지 않음 (orderId={}, refundId={})", orderId, refundId);
+            return;
+        }
+        cancel(transactionId, refundId.toString(), new CancelRequest(reason, amount.value()));
+    }
+
+    private boolean alreadyCancelled(String paymentKey, String reason) {
+        if (paymentKey == null) {
+            throw new IllegalStateException("toss cancel: transactionId missing");
+        }
+        TossPayment payment = client.get()
+                .uri("/v1/payments/{paymentKey}", paymentKey)
+                .exchange((request, response) -> {
+                    if (!response.getStatusCode().is2xxSuccessful()) {
+                        throw new IllegalStateException("toss inquiry before cancel failed: "
+                                + response.getStatusCode().value() + " " + error(response).code());
+                    }
+                    return response.bodyTo(TossPayment.class);
+                }, true);
+        return payment != null && payment.cancels() != null
+                && payment.cancels().stream().anyMatch(c -> reason.equals(c.cancelReason()));
     }
 
     // 실패는 예외로 알린다. 보정이 다음 주기에 같은 멱등 키로 다시 부른다
@@ -197,7 +229,11 @@ class TossPaymentGateway implements PaymentGatewayPort {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record TossPayment(String paymentKey, String orderId, String status) {
+    record TossPayment(String paymentKey, String orderId, String status, List<TossCancel> cancels) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record TossCancel(String cancelReason, Long cancelAmount) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

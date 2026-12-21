@@ -20,9 +20,10 @@ record TossPaymentsProperties(@DefaultValue("https://api.tosspayments.com") URI 
                               @DefaultValue("3s") Duration connectTimeout,
                               @DefaultValue("10s") Duration readTimeout) {
 
-    TossPaymentsProperties {
+    /** 토스를 쓸 때만 부른다(설정 스캔으로 늘 묶이므로 생성자에서 검사하지 않는다) */
+    void requireSecretKey() {
         if (secretKey == null || secretKey.isBlank()) {
-            throw new IllegalArgumentException("payment.toss.secret-key (TOSS_SECRET_KEY) is required for payment.gateway=toss");
+            throw new IllegalStateException("payment.toss.secret-key (TOSS_SECRET_KEY) is required for payment.gateway=toss");
         }
     }
 
