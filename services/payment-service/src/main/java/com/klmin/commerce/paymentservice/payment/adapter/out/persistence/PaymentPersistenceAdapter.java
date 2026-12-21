@@ -51,8 +51,9 @@ class PaymentPersistenceAdapter implements PaymentPort {
     @Override
     public void insert(Payment payment) {
         entityManager.persist(new PaymentJpaEntity(payment.id(), payment.orderId(), payment.userId(),
-                payment.amount().value(), payment.status(), payment.transactionId(), payment.reason(),
-                payment.cancelRequested(), payment.createdAt(), payment.updatedAt(), traceContext.currentTraceparent()));
+                payment.amount().value(), payment.paymentKey(), payment.status(), payment.transactionId(),
+                payment.reason(), payment.cancelRequested(), payment.createdAt(), payment.updatedAt(),
+                traceContext.currentTraceparent()));
         entityManager.flush();
     }
 
@@ -66,7 +67,7 @@ class PaymentPersistenceAdapter implements PaymentPort {
     }
 
     private static Payment toDomain(PaymentJpaEntity e) {
-        return Payment.restore(e.getId(), e.getOrderId(), e.getUserId(), Money.of(e.getAmount()), e.getStatus(),
+        return Payment.restore(e.getId(), e.getOrderId(), e.getUserId(), Money.of(e.getAmount()), e.getPaymentKey(), e.getStatus(),
                 e.getTransactionId(), e.getReason(), e.isCancelRequested(), e.getCreatedAt(), e.getUpdatedAt());
     }
 }

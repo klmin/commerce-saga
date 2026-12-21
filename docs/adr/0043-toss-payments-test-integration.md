@@ -54,15 +54,15 @@
 | 지금 포트 | 토스 API | 멱등 |
 |---|---|---|
 | `approve` | `POST /v1/payments/confirm` (`paymentKey`, `orderId`, `amount`) | `Idempotency-Key` = 주문 id |
-| `inquire` | `GET /v1/payments/orders/{orderId}` | 조회 |
-| `refund` | `POST /v1/payments/{paymentKey}/cancel` | `Idempotency-Key` = 주문 id 기반 |
+| `inquire` | `GET /v1/payments/{paymentKey}` | 조회 |
+| `refund` | `POST /v1/payments/{paymentKey}/cancel` | `Idempotency-Key` = 주문 id |
 | `refundPartially` | 같은 API + `cancelAmount` | `Idempotency-Key` = 환불 id(ADR 0024) |
 
 - `approve` 에 `paymentKey` 가 들어간다. 환불·조회는 저장된 거래 id(= `paymentKey`)를 쓴다
 - 결과 분류는 지금 계약을 따른다(ADR 0007)
   - 토스가 거절 코드로 답함(카드 거절·잔액 부족 등 4xx) → `DECLINED`
-  - 타임아웃·5xx·연결 실패 → `UNKNOWN` → 결제 보정이 `inquire` 로 확정
-  - 이미 처리된 결제(`ALREADY_PROCESSED_PAYMENT`) → `inquire` 로 결과를 읽는다
+  - 타임아웃·5xx·429·연결 실패, 4xx 중 일시 오류(`PROVIDER_ERROR`·`ALREADY_PROCESSING_REQUEST`·`IDEMPOTENT_REQUEST_PROCESSING` 등) → `UNKNOWN` → 결제 보정이 `inquire` 로 확정
+  - 이미 처리된 결제(`ALREADY_PROCESSED_PAYMENT`) → `UNKNOWN` → `inquire` 로 결과를 읽는다
 - 서킷 브레이커(`CircuitBreakingPaymentGateway`)는 그대로 승인만 감싼다
 - 어느 PG 를 쓸지는 설정 `payment.gateway`(`fake` | `toss`, 기본 `fake`)로 고른다. 로컬·CI·장애 시나리오(2·12·15 등)는 가짜 PG 그대로다. 토스는 지연·장애를 주입할 수 없어 시나리오를 대신할 수 없다
 - 비밀 키(`TOSS_SECRET_KEY`)는 저장소에 두지 않는다. EC2 는 SSM 파라미터, EKS 는 Secret. 클라이언트 키(`test_ck_…`)는 공개 값이라 화면 빌드 설정으로 둔다
@@ -106,3 +106,14 @@
   - 멈춘 Saga 스캔은 결제 대기를 `awaiting-payment` 기준으로 따로 고른다. 사용자가 결제창에 머무는 Saga 가 스캔마다 걸려 정말 멈춘 Saga 를 밀어내지 않게
   - 지표 `commerce.saga.active`·`oldest.active.age` 에서 결제 대기는 `phase="awaiting_user"`(멈춘 Saga 경보는 `forward` 만 본다). 결제 대기를 지난 뒤 단계(결제·보상)의 나이는 대기를 벗어난 때(`order_sagas.awaiting_payment_ended_at`: 결제 인증·시간 지남·취소)부터 잰다
   - `order_sagas.payment_key`: 결제 단계의 `Pay` 재전송과 같은 결제 인증의 재요청 확인에 쓴다(V13)
+- 43-2 에서 정한 것
+  - 조회는 주문 id 가 아니라 paymentKey 로 한다(`GET /v1/payments/{paymentKey}`). 결제위젯 시크릿 키로 주문 id 조회를 쓸 수 있는지 문서가 엇갈려서. 그래서 payment-service 도 결제 인증 키를 저장한다(`payments.payment_key`, V10). 조회한 결제의 `orderId` 가 우리 주문과 다르면 남의 결제 인증 키라 거절
+  - `PaymentGatewayPort` 는 PG 가 쓰는 식별자를 함께 받는다: `approve(…, paymentKey)`, `inquire(orderId, paymentKey)`, `refund(orderId, transactionId)`, `refundPartially(orderId, transactionId, refundId, amount)`. 가짜 PG 는 지금처럼 주문 id 만 쓴다. 토스 거래 id = paymentKey(최대 200자, `transaction_id` 를 200자로)
+  - 조회 상태: `DONE`·`PARTIAL_CANCELED`·`CANCELED` → 승인, `ABORTED`·`EXPIRED` → 거절, `READY`·`IN_PROGRESS` 등 → 아직(보정이 `not-found-after` 뒤 거절로 확정), `NOT_FOUND_PAYMENT` → 없음
+  - 취소: 전체는 `Idempotency-Key` = 주문 id, 부분은 환불 id. `ALREADY_CANCELED_PAYMENT` 는 끝난 것으로, 그 밖의 실패는 예외 → 보정이 다음 주기에 같은 키로 다시
+  - 멱등 키는 15일·같은 API 키 안에서만 중복을 막는다. 그래서 부분 취소는 취소 사유에 환불 id 를 남기고(`partial refund <id>`), 보내기 전에 결제의 취소 내역에서 그 사유를 찾아 있으면 보내지 않는다(전체 취소는 다시 보내도 `ALREADY_CANCELED_PAYMENT`)
+  - 승인 오류 본문을 읽지 못하면(잘림·타임아웃) 어떤 코드였는지 모르므로 거절이 아니라 결과 모름
+  - `paymentKey` 없는 `Pay`(토스로 바꾸기 전 메시지)는 토스가 승인할 수 없으므로 거절(돈 안 나감)
+  - 설정: `payment.gateway`(`PAYMENT_GATEWAY`, 기본 `fake`), `payment.toss.secret-key`(`TOSS_SECRET_KEY`, toss 인데 비면 기동 실패, `toString` 에 남기지 않음), `base-url`, `connect-timeout` 3s, `read-timeout` 10s. 서킷 브레이커는 고른 PG 의 승인을 감싼다
+  - 테스트는 WireMock 대신 저장소의 다른 HTTP 어댑터처럼 JDK `HttpServer` 로 토스를 흉내 낸다(의존성 없이 지연·오류 응답까지)
+  - 문서로 확인하지 못한 것(43-4 에서 테스트 키로 한 번 확인): 인증 뒤 승인하지 않은 주문 id 를 다시 결제창에 쓸 수 있는지, 같은 멱등 키에 다른 본문을 보냈을 때의 응답

@@ -82,7 +82,7 @@ flowchart LR
 
     kafka --> inventory[inventory-service\ninventory_db]
     kafka --> point[point-service\npoint_db]
-    kafka --> payment[payment-service\npayment_db · 가짜 PG\n서킷 브레이커 · 조회 보정 · 환불]
+    kafka --> payment[payment-service\npayment_db · 가짜 PG·토스\n서킷 브레이커 · 조회 보정 · 환불]
     inventory -- inventory.reply --> kafka
     point -- point.reply --> kafka
     payment -- payment.reply --> kafka
@@ -260,7 +260,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 ## 구성
 
 ```
-services/      order(오케스트레이터·장바구니), inventory, point, payment(가짜 PG), notification,
+services/      order(오케스트레이터·장바구니), inventory, point, payment(가짜 PG·토스), notification,
                product(상품·가격·카테고리·이미지), search(Elasticsearch), auth(SAS 로그인·토큰), gateway(BFF)
 libs/          messaging-contract(메시지 스키마), outbox(저장 + relay)
 frontend/      화면 SPA (pnpm workspace): apps/web 사용자, apps/admin 관리자, apps/auth 인증,

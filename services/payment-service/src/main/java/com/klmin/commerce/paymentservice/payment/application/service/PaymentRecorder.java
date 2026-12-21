@@ -70,9 +70,9 @@ class PaymentRecorder {
         Instant now = clock.instant();
         Payment payment = result.approved()
                 ? Payment.approved(UuidCreator.getTimeOrderedEpoch(), command.orderId(), command.userId(),
-                        Money.of(command.amount()), result.transactionId(), now)
+                        Money.of(command.amount()), command.paymentKey(), result.transactionId(), now)
                 : Payment.declined(UuidCreator.getTimeOrderedEpoch(), command.orderId(), command.userId(),
-                        Money.of(command.amount()), result.reason(), now);
+                        Money.of(command.amount()), command.paymentKey(), result.reason(), now);
         paymentPort.insert(payment);
         reply(payment);
     }
@@ -84,8 +84,8 @@ class PaymentRecorder {
             return;
         }
         paymentPort.insert(Payment.unknown(UuidCreator.getTimeOrderedEpoch(), command.orderId(), command.userId(),
-                Money.of(command.amount()), clock.instant()));
-        log.warn("PG 응답 타임아웃, 결과 조회로 확정 예정 (orderId={})", command.orderId());
+                Money.of(command.amount()), command.paymentKey(), clock.instant()));
+        log.warn("PG 결과 모름(타임아웃·일시 오류), 결과 조회로 확정 예정 (orderId={})", command.orderId());
     }
 
     /** 기록하지 않는 실패 응답 (잘못된 커맨드). 다시 와도 같은 이유로 실패한다 */

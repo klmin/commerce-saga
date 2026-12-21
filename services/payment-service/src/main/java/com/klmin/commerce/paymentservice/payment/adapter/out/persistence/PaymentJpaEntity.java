@@ -31,7 +31,10 @@ class PaymentJpaEntity {
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
 
-    @Column(name = "transaction_id", length = 100)
+    @Column(name = "payment_key", length = 200, updatable = false)
+    private String paymentKey;
+
+    @Column(name = "transaction_id", length = 200)
     private String transactionId;
 
     @Column(length = 200)
@@ -53,13 +56,15 @@ class PaymentJpaEntity {
     protected PaymentJpaEntity() {
     }
 
-    PaymentJpaEntity(UUID id, UUID orderId, UUID userId, long amount, PaymentStatus status, String transactionId,
+    PaymentJpaEntity(UUID id, UUID orderId, UUID userId, long amount, String paymentKey, PaymentStatus status,
+                     String transactionId,
                      String reason, boolean cancelRequested, Instant createdAt, Instant updatedAt,
                      String traceparent) {
         this.id = id;
         this.orderId = orderId;
         this.userId = userId;
         this.amount = amount;
+        this.paymentKey = paymentKey;
         this.status = status;
         this.transactionId = transactionId;
         this.reason = reason;
@@ -80,6 +85,10 @@ class PaymentJpaEntity {
         this.reason = reason;
         this.cancelRequested = cancelRequested;
         this.updatedAt = updatedAt;
+    }
+
+    String getPaymentKey() {
+        return paymentKey;
     }
 
     UUID getId() {
