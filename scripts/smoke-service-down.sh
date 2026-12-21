@@ -8,7 +8,8 @@
 #
 # 확인하는 것
 #   4a. 짧은 장애: point-service 가 내려간 동안 주문은 USING_POINT 에서 기다리고, order-service 가 UsePoint 를 다시 보낸다.
-#       복구되면 밀린 커맨드를 처리해 주문이 COMPLETED. 포인트는 한 번만 차감된다 (재전송은 주문별 기록으로 걸러짐)
+#       복구되면 밀린 커맨드를 처리해 결제 대기(AWAITING_PAYMENT) → 결제 인증(ADR 0043) → COMPLETED.
+#       포인트는 한 번만 차감된다 (재전송은 주문별 기록으로 걸러짐)
 #   4b. 긴 장애: 재전송해도 응답이 없으면 order-service 가 포기하고 역순 보상을 시작한다(REFUNDING_POINT).
 #       복구되면 밀린 UsePoint 가 먼저 처리되고 RefundPoint 가 뒤따라 포인트가 되돌아오며, 재고도 풀려 CANCELLED.
 #       포기한 뒤 늦게 온 PointUsed 응답은 Saga 를 되돌리지 않는다
@@ -17,6 +18,8 @@ set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID·가격 (product_id, seed_price)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order)
+source "$(dirname "$0")/lib/payment.sh"
 
 ORDER_URL=${ORDER_URL:-http://localhost:8081}
 INVENTORY_URL=${INVENTORY_URL:-http://localhost:8082}
@@ -121,6 +124,8 @@ expect_eq "장애 중 주문 상태" PENDING "$(order_json "$id" | field status)
 
 start_point
 echo "  point-service 복구"
+# 밀린 UsePoint 가 처리되면 결제 대기가 된다
+pay_order "$ORDER_URL" "$id" -H "$(auth "$USER_ID")"
 wait_until "주문 COMPLETED" "$TIMEOUT_SECONDS" order_status_is "$id" COMPLETED
 echo "  ok  복구 후 주문 …${id: -8} COMPLETED"
 expect_eq "포인트 잔액 (재전송해도 한 번만 차감)" $(( points_before - POINT_AMOUNT )) "$(points "$USER_ID")"

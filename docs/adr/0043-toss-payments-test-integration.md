@@ -99,3 +99,10 @@
 | 43-4 | EC2·EKS 에 `payment.gateway=toss` 와 비밀 키, 시나리오 문서(토스 테스트 결제 한 번), ADR 채택 |
 
 - 토스 API 의 경로·필드·에러 코드·승인 제한 시간은 구현할 때 공식 문서(docs.tosspayments.com)로 다시 확인한다
+- 43-1 에서 정한 것
+  - 화면의 "테스트 결제" 버튼(5절)은 43-3 에서 앞당겼다. 버튼 없이는 브라우저 e2e 의 주문이 결제 대기에서 멈춘다
+  - 409 는 `code`(`NOT_AWAITING_PAYMENT`·`PAYMENT_KEY_MISMATCH`·`AMOUNT_MISMATCH`)로 나눈다. 진행 기록 `PAYMENT_SUBMITTED`(결제 단계로 감), `PAYMENT_WAIT_EXPIRED`(결제 대기 시간 지남)
+  - 결제 대기 시간 지남은 서비스 장애가 아니므로 `TIMEOUT_GIVE_UP` 과 나눠 `SagaTimeoutGiveUp` 경보에 세지 않는다
+  - 멈춘 Saga 스캔은 결제 대기를 `awaiting-payment` 기준으로 따로 고른다. 사용자가 결제창에 머무는 Saga 가 스캔마다 걸려 정말 멈춘 Saga 를 밀어내지 않게
+  - 지표 `commerce.saga.active`·`oldest.active.age` 에서 결제 대기는 `phase="awaiting_user"`(멈춘 Saga 경보는 `forward` 만 본다). 결제 대기를 지난 뒤 단계(결제·보상)의 나이는 대기를 벗어난 때(`order_sagas.awaiting_payment_ended_at`: 결제 인증·시간 지남·취소)부터 잰다
+  - `order_sagas.payment_key`: 결제 단계의 `Pay` 재전송과 같은 결제 인증의 재요청 확인에 쓴다(V13)

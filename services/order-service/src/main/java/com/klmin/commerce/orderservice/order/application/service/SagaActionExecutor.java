@@ -43,7 +43,10 @@ final class SagaActionExecutor {
         switch (action) {
             case SagaAction.ReserveStock _ -> commandPort.reserveStock(loadOrder(orderId));
             case SagaAction.UsePoint usePoint -> commandPort.usePoint(orderId, saga.userId(), usePoint.amount());
-            case SagaAction.Pay pay -> commandPort.pay(orderId, saga.userId(), pay.amount());
+            case SagaAction.Pay pay -> commandPort.pay(orderId, saga.userId(), pay.amount(), pay.paymentKey());
+            // 사용자의 결제 인증을 기다린다. 보낼 커맨드가 없다 (ADR 0043)
+            case SagaAction.AwaitPayment _ -> {
+            }
             case SagaAction.RefundPoint _ -> commandPort.refundPoint(orderId);
             case SagaAction.UseCoupon _ -> commandPort.useCoupon(loadOrder(orderId));
             case SagaAction.RestoreCoupon _ -> commandPort.restoreCoupon(orderId);

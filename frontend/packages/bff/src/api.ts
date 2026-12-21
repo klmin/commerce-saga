@@ -17,6 +17,8 @@ export type ProblemDetail = {
   couponRejection?: string;
   /** 거절 이유 코드 (예: 재입고 알림 신청의 ALREADY_IN_STOCK·TOO_MANY, ADR 0026) */
   reason?: string;
+  /** 오류 코드 (예: 결제 인증 제출의 NOT_AWAITING_PAYMENT·PAYMENT_KEY_MISMATCH·AMOUNT_MISMATCH, ADR 0043) */
+  code?: string;
 };
 
 export class ApiError extends Error {

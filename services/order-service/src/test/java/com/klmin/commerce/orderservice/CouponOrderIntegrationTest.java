@@ -34,6 +34,8 @@ import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderComma
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentUseCase;
 import com.klmin.commerce.orderservice.order.domain.Money;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderStatus;
@@ -93,6 +95,9 @@ class CouponOrderIntegrationTest {
     CancelOrderUseCase cancelOrderUseCase;
 
     @Autowired
+    SubmitPaymentUseCase submitPaymentUseCase;
+
+    @Autowired
     ConsumerFactory<String, String> consumerFactory;
 
     // 참여 서비스 역할로 응답을 보낼 때만 쓴다 (서비스 코드는 outbox 만 사용)
@@ -137,7 +142,12 @@ class CouponOrderIntegrationTest {
         reply(order, Topics.COUPON_REPLY, CouponUsed.TYPE, new CouponUsed(order.id()));
         assertThat(expect(order, Topics.POINT_COMMAND, UsePoint.TYPE, UsePoint.class, null).amount()).isEqualTo(500L);
         reply(order, Topics.POINT_REPLY, PointUsed.TYPE, new PointUsed(order.id()));
-        assertThat(expect(order, Topics.PAYMENT_COMMAND, Pay.TYPE, Pay.class, null).amount()).isEqualTo(1_900L);
+        // 결제 인증은 할인·포인트를 뺀 결제 금액으로 (ADR 0043)
+        await().atMost(Duration.ofSeconds(30)).until(() -> saga(order) == SagaState.AWAITING_PAYMENT);
+        submitPaymentUseCase.submitPayment(new SubmitPaymentCommand(order.id(), userId, "pk-" + order.id(), 1_900L));
+        Pay pay = expect(order, Topics.PAYMENT_COMMAND, Pay.TYPE, Pay.class, null);
+        assertThat(pay.amount()).isEqualTo(1_900L);
+        assertThat(pay.paymentKey()).isEqualTo("pk-" + order.id());
         reply(order, Topics.PAYMENT_REPLY, PaymentApproved.TYPE, new PaymentApproved(order.id(), UUID.randomUUID()));
         OrderCompleted completed = expect(order, Topics.ORDER_EVENTS, OrderCompleted.TYPE, OrderCompleted.class, null);
         assertThat(completed.couponDiscount()).isEqualTo(600L);

@@ -13,9 +13,12 @@ import com.klmin.commerce.orderservice.order.application.port.in.GetOrderSagaUse
 import com.klmin.commerce.orderservice.order.application.port.in.GetOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentUseCase;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderSaga;
 import com.klmin.commerce.orderservice.order.domain.OrderStatus;
+import com.klmin.commerce.orderservice.order.domain.PaymentConflictException;
 import com.klmin.commerce.orderservice.order.domain.SagaEventType;
 import com.klmin.commerce.orderservice.order.domain.SagaHistoryEntry;
 import com.klmin.commerce.orderservice.order.domain.SagaState;
@@ -45,6 +48,7 @@ import java.util.UUID;
 import static com.klmin.commerce.orderservice.TestProductIds.pid;
 import static com.klmin.commerce.orderservice.TestUserIds.uid;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 /**
@@ -54,6 +58,7 @@ import static org.awaitility.Awaitility.await;
 @SpringBootTest(properties = {
         "saga.timeout.step-timeout=2s",
         "saga.timeout.max-resends=1",
+        "saga.timeout.awaiting-payment=8s",
         "saga.timeout.scan-interval=500ms"
 })
 @Import({TestcontainersConfiguration.class, StubProductCatalogConfiguration.class})
@@ -68,6 +73,9 @@ class SagaTimeoutIntegrationTest {
 
     @Autowired
     GetOrderSagaUseCase getOrderSagaUseCase;
+
+    @Autowired
+    SubmitPaymentUseCase submitPaymentUseCase;
 
     @Autowired
     ConsumerFactory<String, String> consumerFactory;
@@ -130,10 +138,56 @@ class SagaTimeoutIntegrationTest {
         // 참여 서비스가 복구되어 재전송된 커맨드에 응답했다
         reply(order, Topics.INVENTORY_REPLY, StockReserved.TYPE, new StockReserved(order.id()));
 
+        // 다음은 결제 인증 대기 (ADR 0043). 받으면 결제로 간다
+        awaitSagaState(order, SagaState.AWAITING_PAYMENT);
+        submitPayment(order);
         awaitCount(order, Pay.TYPE, 1);
         assertThat(getOrderSagaUseCase.getSaga(new GetOrderQuery(order.id(), order.userId().value())).state())
                 .isEqualTo(SagaState.PAYING);
         assertThat(count(order, ReleaseStock.TYPE)).isZero();
+    }
+
+    // ADR 0043: 결제 인증 대기는 stepTimeout 으로 재전송·포기하지 않고, awaiting-payment 가 지나면 결제 취소 없이 역순 보상한다
+    @Test
+    void noPaymentSubmitted_waitsAwaitingPayment_thenReleasesStock_andRejectsLateSubmit() {
+        Order order = place(uid(24));
+        awaitCount(order, ReserveStock.TYPE, 1);
+        reply(order, Topics.INVENTORY_REPLY, StockReserved.TYPE, new StockReserved(order.id()));
+        awaitSagaState(order, SagaState.AWAITING_PAYMENT);
+
+        // stepTimeout(2s) 을 몇 번 지나도 그대로 기다린다
+        await().during(Duration.ofSeconds(4)).atMost(Duration.ofSeconds(6)).until(() -> {
+            consumer.poll(Duration.ofMillis(200)).forEach(received::add);
+            return count(order, ReleaseStock.TYPE) == 0 && count(order, Pay.TYPE) == 0
+                    && saga(order).state() == SagaState.AWAITING_PAYMENT;
+        });
+
+        awaitCount(order, ReleaseStock.TYPE, 1);
+        assertThat(count(order, Pay.TYPE)).isZero();
+        assertThat(saga(order).history()).extracting(SagaHistoryEntry::event)
+                .contains(OrderSaga.PAYMENT_WAIT_EXPIRED).doesNotContain(OrderSaga.TIMEOUT_GIVE_UP);
+        assertThatThrownBy(() -> submitPayment(order))
+                .isInstanceOfSatisfying(PaymentConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(PaymentConflictException.Code.NOT_AWAITING_PAYMENT));
+
+        reply(order, Topics.INVENTORY_REPLY, StockReleased.TYPE, new StockReleased(order.id()));
+        awaitStatus(order, OrderStatus.CANCELLED);
+        assertThat(getOrderUseCase.getOrder(new GetOrderQuery(order.id(), order.userId().value())).cancelReason())
+                .isEqualTo("timeout: no payment in AWAITING_PAYMENT for 8s");
+        assertThat(count(order, Pay.TYPE)).isZero();
+    }
+
+    private OrderSaga saga(Order order) {
+        return getOrderSagaUseCase.getSaga(new GetOrderQuery(order.id(), order.userId().value()));
+    }
+
+    private void submitPayment(Order order) {
+        submitPaymentUseCase.submitPayment(new SubmitPaymentCommand(order.id(), order.userId().value(),
+                "pk-" + order.id(), order.paidAmount().value()));
+    }
+
+    private void awaitSagaState(Order order, SagaState expected) {
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(saga(order).state()).isEqualTo(expected));
     }
 
     // ADR 0022: 재전송은 문맥 없는 주기 작업에서 나가지만, Saga 행에 저장한 문맥을 이어 주문 요청과 같은 trace 에 남는다

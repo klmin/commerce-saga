@@ -3,8 +3,9 @@ package com.klmin.commerce.orderservice.order.domain;
 /**
  * 주문 Saga 단계.
  * <pre>
- * 정방향:  RESERVING_STOCK -> USING_COUPON -> USING_POINT -> PAYING -> COMPLETED
- *          (쿠폰이 없으면 USING_COUPON, 포인트 0 이면 USING_POINT, 결제 금액 0 이면 PAYING 건너뜀)
+ * 정방향:  RESERVING_STOCK -> USING_COUPON -> USING_POINT -> AWAITING_PAYMENT -> PAYING -> COMPLETED
+ *          (쿠폰이 없으면 USING_COUPON, 포인트 0 이면 USING_POINT, 결제 금액 0 이면 AWAITING_PAYMENT·PAYING 건너뜀.
+ *           AWAITING_PAYMENT 는 사용자가 결제창에서 인증하기를 기다린다. 오지 않으면 역순 보상, ADR 0043)
  * 보상:    (실패) -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
  *          (결제 결과를 끝내 못 받아 포기하면 CANCELLING_PAYMENT 부터: 결제 취소 -> 포인트 환불 -> 쿠폰 복원 -> 재고 해제)
  *          (포인트를 차감하지 않았으면 REFUNDING_POINT, 쿠폰을 쓰지 않았으면 RESTORING_COUPON 건너뜀,
@@ -25,6 +26,8 @@ public enum SagaState {
     /** 쿠폰 사용 (ADR 0028) */
     USING_COUPON,
     USING_POINT,
+    /** 사용자의 결제 인증을 기다림 (ADR 0043). 보낸 커맨드가 없어 다시 보내지 않고, 오래 오지 않으면 역순 보상 */
+    AWAITING_PAYMENT,
     PAYING,
     COMPLETED,
     CANCELLING_PAYMENT,
@@ -52,6 +55,11 @@ public enum SagaState {
     public boolean isCompensating() {
         return this == CANCELLING_PAYMENT || this == REFUNDING_POINT || this == RESTORING_COUPON
                 || this == RELEASING_STOCK || this == RETURNING_STOCK || isPartialCancel();
+    }
+
+    /** 서비스 응답이 아니라 사용자를 기다리는 단계 (ADR 0043). 멈춘 Saga 경보·단계 타임아웃과 따로 본다 */
+    public boolean isAwaitingUser() {
+        return this == AWAITING_PAYMENT;
     }
 
     /** 부분 취소 단계 (취소 건을 처리 중) */

@@ -39,6 +39,11 @@ class OrderSagaCouponTest {
         return OrderSaga.start(order, T0);
     }
 
+    /** 결제 인증 대기에서 결제 인증을 받아 결제 단계로 (ADR 0043) */
+    private static SagaAction submit(OrderSaga saga) {
+        return saga.submitPayment("pk-1", saga.paidAmount(), T0);
+    }
+
     @Test
     void forward_stockThenCouponThenPointThenPay() {
         OrderSaga saga = start(1_000L);
@@ -47,7 +52,8 @@ class OrderSagaCouponTest {
         assertThat(saga.state()).isEqualTo(SagaState.USING_COUPON);
         assertThat(saga.handle(COUPON_USED, null, T0)).isEqualTo(new SagaAction.UsePoint(Points.of(1_000L)));
         assertThat(saga.couponUsed()).isTrue();
-        assertThat(saga.handle(POINT_USED, null, T0)).isEqualTo(new SagaAction.Pay(Money.of(6_000L)));
+        assertThat(saga.handle(POINT_USED, null, T0)).isEqualTo(new SagaAction.AwaitPayment());
+        assertThat(submit(saga)).isEqualTo(new SagaAction.Pay(Money.of(6_000L), "pk-1"));
         assertThat(saga.handle(PAYMENT_APPROVED, null, T0)).isEqualTo(new SagaAction.Complete());
         // 늦게 온 같은 응답은 무시
         assertThat(saga.handle(COUPON_USED, null, T0)).isEqualTo(new SagaAction.Ignore());
@@ -59,7 +65,8 @@ class OrderSagaCouponTest {
                 Points.ZERO, T0);
         OrderSaga saga = OrderSaga.start(order, T0);
 
-        assertThat(saga.handle(STOCK_RESERVED, null, T0)).isEqualTo(new SagaAction.Pay(Money.of(5_000L)));
+        assertThat(saga.handle(STOCK_RESERVED, null, T0)).isEqualTo(new SagaAction.AwaitPayment());
+        assertThat(submit(saga)).isEqualTo(new SagaAction.Pay(Money.of(5_000L), "pk-1"));
     }
 
     @Test
@@ -89,6 +96,7 @@ class OrderSagaCouponTest {
         saga.handle(STOCK_RESERVED, null, T0);
         saga.handle(COUPON_USED, null, T0);
         saga.handle(POINT_USED, null, T0);
+        submit(saga);
 
         assertThat(saga.handle(PAYMENT_FAILED, "PG 거절", T0)).isEqualTo(new SagaAction.RefundPoint());
         assertThat(saga.handle(POINT_REFUNDED, null, T0)).isEqualTo(new SagaAction.RestoreCoupon());
@@ -101,7 +109,8 @@ class OrderSagaCouponTest {
     void paymentFailed_withoutPoint_restoresCouponFirst() {
         OrderSaga saga = start(0L);
         saga.handle(STOCK_RESERVED, null, T0);
-        assertThat(saga.handle(COUPON_USED, null, T0)).isEqualTo(new SagaAction.Pay(Money.of(7_000L)));
+        assertThat(saga.handle(COUPON_USED, null, T0)).isEqualTo(new SagaAction.AwaitPayment());
+        assertThat(submit(saga)).isEqualTo(new SagaAction.Pay(Money.of(7_000L), "pk-1"));
 
         assertThat(saga.handle(PAYMENT_FAILED, "PG 거절", T0)).isEqualTo(new SagaAction.RestoreCoupon());
     }
@@ -161,6 +170,7 @@ class OrderSagaCouponTest {
         saga.handle(STOCK_RESERVED, null, T0);
         saga.handle(COUPON_USED, null, T0);
         saga.handle(POINT_USED, null, T0);
+        submit(saga);
         Instant t = T0;
         for (int i = 0; i <= POLICY.maxPaymentResends(); i++) {
             t = t.plus(POLICY.stepTimeout());
@@ -176,6 +186,7 @@ class OrderSagaCouponTest {
         saga.handle(STOCK_RESERVED, null, T0);
         saga.handle(COUPON_USED, null, T0);
         saga.handle(POINT_USED, null, T0);
+        submit(saga);
         saga.handle(PAYMENT_APPROVED, null, T0);
         assertThat(saga.state()).isEqualTo(SagaState.COMPLETED);
         return saga;
@@ -220,6 +231,7 @@ class OrderSagaCouponTest {
                 Points.ZERO, T0);
         OrderSaga saga = OrderSaga.start(order, T0);
         saga.handle(STOCK_RESERVED, null, T0);
+        submit(saga);
         saga.handle(PAYMENT_APPROVED, null, T0);
         saga.startPartialCancel(C1, Money.of(5_000L), Points.ZERO, true, T0);
 

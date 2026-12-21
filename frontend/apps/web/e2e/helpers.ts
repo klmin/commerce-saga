@@ -51,3 +51,14 @@ export async function signUpFresh(page: Page): Promise<string> {
   }).toPass({ timeout: 20_000 });
   return loginId;
 }
+
+/**
+ * 주문 상세에서 결제 대기(ADR 0043)가 되면 "테스트 결제"를 누른다. 낼 돈이 있는 주문은 사용자가 결제해야 결제로 넘어간다.
+ * 결제가 접수되면 결제 칸이 사라진다
+ */
+export async function payWithTestPayment(page: Page) {
+  const panel = page.getByRole("region", { name: "결제하기" });
+  await expect(page.getByTestId("saga-state")).toHaveText("결제 대기", { timeout: 20_000 });
+  await panel.getByRole("button", { name: "테스트 결제" }).click();
+  await expect(panel).toHaveCount(0, { timeout: 20_000 });
+}

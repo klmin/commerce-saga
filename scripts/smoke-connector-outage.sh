@@ -10,6 +10,7 @@
 #   1. 커넥터 네 개를 멈추면(STOPPED) slot 이 비활성이 되고, 그동안 낸 주문은 PENDING 에서 멈춘다
 #      outbox 테이블은 비어 있다 (넣고 바로 지움). 메시지는 WAL 에만 있고 slot 이 그 WAL 을 붙잡아 적체가 늘어난다
 #   2. 커넥터를 재개하면 slot 의 마지막 확인 위치부터 다시 읽어 멈췄던 주문이 모두 COMPLETED 가 된다 (유실 0)
+#      (주문마다 결제 대기(AWAITING_PAYMENT)가 되면 결제 인증을 보낸다, ADR 0043·lib/payment.sh)
 #      포인트·재고는 주문 수만큼 정확히 한 번 반영된다 (재개 때 다시 나간 메시지는 컨슈머가 걸러낸다)
 #   3. heartbeat 로 적체가 다시 줄어든다
 set -euo pipefail
@@ -17,6 +18,8 @@ set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID·가격 (product_id, seed_price)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order)
+source "$(dirname "$0")/lib/payment.sh"
 
 ORDER_URL=${ORDER_URL:-http://localhost:8081}
 INVENTORY_URL=${INVENTORY_URL:-http://localhost:8082}
@@ -122,6 +125,10 @@ psql_q postgres "select slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_cur
 resume_start=$(date +%s%3N)
 resume_all
 wait_until "connectors RUNNING" all_connectors RUNNING
+# 밀린 메시지가 흘러 주문마다 결제 대기가 되면 결제 인증을 보낸다. 주문별로 함께 기다린다
+pids=()
+for id in $order_ids; do pay_order "$ORDER_URL" "$id" -H "$(auth "$USER_ID")" & pids+=($!); done
+for p in "${pids[@]}"; do wait "$p"; done
 wait_until "orders COMPLETED" all_completed
 echo "  ok  재개 후 주문 $ORDERS건 모두 COMPLETED ($(( $(date +%s%3N) - resume_start ))ms)"
 

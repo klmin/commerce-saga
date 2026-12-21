@@ -37,6 +37,11 @@ class OrderSagaCancelTest {
         return saga.handle(event, event.name().endsWith("FAILED") ? "reason of " + event : null, T0.plusSeconds(1));
     }
 
+    /** 결제 인증 대기에서 결제 인증을 받아 결제 단계로 (ADR 0043) */
+    private static SagaAction submit(OrderSaga saga) {
+        return saga.submitPayment("pk-1", saga.paidAmount(), T0.plusSeconds(1));
+    }
+
     private static OrderSaga completed(long pointAmount) {
         OrderSaga saga = start(pointAmount);
         on(saga, STOCK_RESERVED);
@@ -44,6 +49,7 @@ class OrderSagaCancelTest {
             on(saga, POINT_USED);
         }
         if (pointAmount < 10_000L) {
+            submit(saga);
             on(saga, PAYMENT_APPROVED);
         }
         assertThat(saga.state()).isEqualTo(SagaState.COMPLETED);
@@ -91,6 +97,7 @@ class OrderSagaCancelTest {
         OrderSaga saga = start(3_000L);
         on(saga, STOCK_RESERVED);
         on(saga, POINT_USED);
+        submit(saga);
         saga.requestCancel(T0);
 
         assertThat(on(saga, PAYMENT_APPROVED)).isEqualTo(new SagaAction.CancelPayment(Money.of(7_000L)));
@@ -104,6 +111,7 @@ class OrderSagaCancelTest {
     void whilePaying_failedReplyCompensatesAsUsual() {
         OrderSaga saga = start(0L);
         on(saga, STOCK_RESERVED);
+        submit(saga);
         saga.requestCancel(T0);
 
         assertThat(on(saga, PAYMENT_FAILED)).isEqualTo(new SagaAction.ReleaseStock());
@@ -114,6 +122,7 @@ class OrderSagaCancelTest {
     void whileCompensating_requestIsOnlyRecorded() {
         OrderSaga saga = start(0L);
         on(saga, STOCK_RESERVED);
+        submit(saga);
         on(saga, PAYMENT_FAILED);
 
         assertThat(saga.requestCancel(T0)).isEqualTo(new SagaAction.Ignore());

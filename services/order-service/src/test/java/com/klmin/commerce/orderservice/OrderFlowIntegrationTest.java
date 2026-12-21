@@ -20,6 +20,8 @@ import com.klmin.commerce.orderservice.order.application.port.in.GetOrderSagaUse
 import com.klmin.commerce.orderservice.order.application.port.in.GetOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentUseCase;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderStatus;
 import com.klmin.commerce.orderservice.order.domain.SagaHistoryEntry;
@@ -70,6 +72,9 @@ class OrderFlowIntegrationTest {
     GetOrderSagaUseCase getOrderSagaUseCase;
 
     @Autowired
+    SubmitPaymentUseCase submitPaymentUseCase;
+
+    @Autowired
     ConsumerFactory<String, String> consumerFactory;
 
     // 테스트에서 참여 서비스 역할로 응답을 보낼 때만 쓴다 (서비스 코드는 outbox 만 사용)
@@ -116,8 +121,15 @@ class OrderFlowIntegrationTest {
         assertThat(usePoint.userId()).isEqualTo(uid(1));
         reply(order, Topics.POINT_REPLY, PointUsed.TYPE, new PointUsed(order.id()));
 
+        // 결제 인증 대기에서는 Pay 를 보내지 않는다. 결제 인증을 받으면 그 키로 보낸다 (ADR 0043)
+        awaitSagaState(order, SagaState.AWAITING_PAYMENT);
+        poll();
+        assertThat(find(order, Topics.PAYMENT_COMMAND, Pay.TYPE)).isNull();
+        assertThat(submitPayment(order)).isTrue();
+
         Pay pay = expect(order, Topics.PAYMENT_COMMAND, Pay.TYPE, Pay.class);
         assertThat(pay.amount()).isEqualTo(1_500L);
+        assertThat(pay.paymentKey()).isEqualTo(paymentKey(order));
         reply(order, Topics.PAYMENT_REPLY, PaymentApproved.TYPE, new PaymentApproved(order.id(), UUID.randomUUID()));
 
         OrderCompleted completed = expect(order, Topics.ORDER_EVENTS, OrderCompleted.TYPE, OrderCompleted.class);
@@ -135,6 +147,8 @@ class OrderFlowIntegrationTest {
         reply(order, Topics.INVENTORY_REPLY, StockReserved.TYPE, new StockReserved(order.id()));
         expect(order, Topics.POINT_COMMAND, UsePoint.TYPE, UsePoint.class);
         reply(order, Topics.POINT_REPLY, PointUsed.TYPE, new PointUsed(order.id()));
+        awaitSagaState(order, SagaState.AWAITING_PAYMENT);
+        submitPayment(order);
         expect(order, Topics.PAYMENT_COMMAND, Pay.TYPE, Pay.class);
 
         reply(order, Topics.PAYMENT_REPLY, PaymentFailed.TYPE, new PaymentFailed(order.id(), "card declined"));
@@ -149,8 +163,8 @@ class OrderFlowIntegrationTest {
         assertThat(cancelled.reason()).isEqualTo("card declined");
         awaitStatus(order, OrderStatus.CANCELLED);
         assertThat(getOrderSagaUseCase.getSaga(new GetOrderQuery(order.id(), order.userId().value())).history()).extracting(SagaHistoryEntry::state)
-                .containsExactly(SagaState.RESERVING_STOCK, SagaState.USING_POINT, SagaState.PAYING,
-                        SagaState.REFUNDING_POINT, SagaState.RELEASING_STOCK, SagaState.CANCELLED);
+                .containsExactly(SagaState.RESERVING_STOCK, SagaState.USING_POINT, SagaState.AWAITING_PAYMENT,
+                        SagaState.PAYING, SagaState.REFUNDING_POINT, SagaState.RELEASING_STOCK, SagaState.CANCELLED);
     }
 
     @Test
@@ -161,11 +175,18 @@ class OrderFlowIntegrationTest {
         reply(order, Topics.INVENTORY_REPLY, StockReserved.TYPE, new StockReserved(order.id()));
         reply(order, Topics.INVENTORY_REPLY, StockReserved.TYPE, new StockReserved(order.id()));
 
+        awaitSagaState(order, SagaState.AWAITING_PAYMENT);
+        submitPayment(order);
+        // 같은 결제 인증을 다시 보내도(새로고침) Pay 는 한 번
+        assertThat(submitPayment(order)).isFalse();
+
         expect(order, Topics.PAYMENT_COMMAND, Pay.TYPE, Pay.class);
         await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(5)).until(() -> {
             poll();
             return count(order, Pay.TYPE) == 1;
         });
+        assertThat(getOrderSagaUseCase.getSaga(new GetOrderQuery(order.id(), order.userId().value())).history())
+                .extracting(SagaHistoryEntry::event).containsOnlyOnce("STOCK_RESERVED");
     }
 
     @Test
@@ -185,6 +206,8 @@ class OrderFlowIntegrationTest {
 
             // 같은 키(같은 파티션)의 다음 정상 응답이 막히지 않는다
             reply(order, Topics.INVENTORY_REPLY, StockReserved.TYPE, new StockReserved(order.id()));
+            awaitSagaState(order, SagaState.AWAITING_PAYMENT);
+            submitPayment(order);
             expect(order, Topics.PAYMENT_COMMAND, Pay.TYPE, Pay.class);
 
             List<ConsumerRecord<String, String>> dlt = new ArrayList<>();
@@ -227,6 +250,22 @@ class OrderFlowIntegrationTest {
         record.headers().add(MessageHeaders.ID, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
         record.headers().add(MessageHeaders.TYPE, type.getBytes(StandardCharsets.UTF_8));
         kafkaTemplate.send(record).join();
+    }
+
+    private static String paymentKey(Order order) {
+        return "pk-" + order.id();
+    }
+
+    /** 화면이 결제창 인증 뒤 보내는 결제 인증 (ADR 0043). 주문한 사용자, 주문의 결제 금액 그대로 */
+    private boolean submitPayment(Order order) {
+        return submitPaymentUseCase.submitPayment(new SubmitPaymentCommand(order.id(), order.userId().value(),
+                paymentKey(order), order.paidAmount().value()));
+    }
+
+    private void awaitSagaState(Order order, SagaState expected) {
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(getOrderSagaUseCase.getSaga(new GetOrderQuery(order.id(), order.userId().value())).state())
+                        .isEqualTo(expected));
     }
 
     private void awaitStatus(Order order, OrderStatus expected) {

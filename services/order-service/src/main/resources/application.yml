@@ -112,6 +112,8 @@ saga:
     step-timeout: ${SAGA_STEP_TIMEOUT:30s}
     max-resends: ${SAGA_MAX_RESENDS:3}
     max-payment-resends: ${SAGA_PAYMENT_MAX_RESENDS:10}
+    # 사용자의 결제 인증을 기다리는 시간 (ADR 0043). 지나면 다시 보낼 것 없이 역순 보상
+    awaiting-payment: ${SAGA_AWAITING_PAYMENT_TIMEOUT:10m}
     scan-interval: ${SAGA_TIMEOUT_SCAN_INTERVAL:5s}
     batch-size: 100
 

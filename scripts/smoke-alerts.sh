@@ -11,6 +11,7 @@
 #        (메트릭 출처: kafka-exporter 의 토픽 끝 오프셋)
 #   12b. PG 를 45초 늦추면 결제가 UNKNOWN 으로 30초 넘게 남아 PaymentResultUnknown 이 firing,
 #        Saga 가 결제를 포기하면 SagaTimeoutGiveUp 이 firing (메트릭 출처: payment·order-service /actuator/prometheus).
+#        주문은 결제 대기(AWAITING_PAYMENT)에서 결제 인증(ADR 0043, lib/payment.sh)을 받은 뒤 Pay 를 보내고, 지연은 그 Pay 에서 걸린다.
 #        PG 가 늦게 승인해 환불까지 끝나면 PaymentResultUnknown 이 풀린다
 #   12c. Prometheus 가 firing 경보를 Alertmanager 로 보내 DeadLetterMessage 가 Alertmanager 에 도착하고 receiver 가 붙는다
 #        (DISCORD_WEBHOOK_URL 이 있으면 discord, 없으면 null. Discord 로 실제 나갔는지는 채널에서 본다)
@@ -19,6 +20,8 @@ set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order)
+source "$(dirname "$0")/lib/payment.sh"
 export MSYS_NO_PATHCONV=1
 
 ORDER_URL=${ORDER_URL:-http://localhost:8081}
@@ -102,6 +105,7 @@ id=$(curl -sf -X POST "$ORDER_URL/orders" -H 'Content-Type: application/json' -H
   -d "{\"lines\":[{\"productId\":\"$PRODUCT_KEYBOARD\",\"quantity\":1,\"unitPrice\":39000}],\"pointAmount\":100}" \
   | sed -nE 's/.*"orderId":"([^"]+)".*/\1/p')
 echo "  주문 …${id: -8}"
+pay_order "$ORDER_URL" "$id" -H "$(auth "$USER_ID")"
 payment_status() { curl -s "$PAYMENT_URL/payments/orders/$id" -H "$(auth "$USER_ID")" | sed -nE 's/.*"status":"([A-Z]+)".*/\1/p'; }
 payment_is() { [ "$(payment_status)" = "$1" ]; }
 wait_until "결제 UNKNOWN" 30 payment_is UNKNOWN

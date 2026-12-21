@@ -7,14 +7,19 @@
 # 확인하는 것
 #   20a. 완료된 주문 취소: 202 → 남은 줄 전부의 취소 건(ADR 0024) → 부분 결제 환불 → 부분 포인트 환불 → 줄 재고 반환 → CANCELLED.
 #        결제는 APPROVED + 부분 환불 기록, 포인트·재고(가용·예약)는 주문 전과 같다. 다시 취소하면 200 이고 아무것도 두 번 되돌리지 않는다
-#   20b. 결제 중 취소: 결제 응답을 기다렸다가(PG 지연) 승인되면 결제 취소부터 보상 → CANCELLED(사용자 취소).
+#   20b. 결제 중 취소: 결제 인증 뒤 결제 응답을 기다렸다가(PG 지연) 승인되면 결제 취소부터 보상 → CANCELLED(사용자 취소).
 #        Saga 기록에 CANCEL_REQUESTED 가 결제 승인보다 앞서고, 결제는 REFUNDED, 포인트·재고는 그대로
 #   20c. 남의 주문 취소 → 404, 주문은 그대로
+#   20d. 결제 대기(AWAITING_PAYMENT) 중 취소 (ADR 0043): 기다릴 응답이 없으므로 바로 포인트 환불 → 재고 해제 → CANCELLED.
+#        결제는 부르지 않는다. 그 뒤 늦게 온 결제 인증은 409(NOT_AWAITING_PAYMENT)
+# 현금이 있는 주문은 결제 대기에서 멈추므로 lib/payment.sh 의 pay_order 로 결제 인증을 보낸다 (ADR 0043)
 set -euo pipefail
 # access token (ADR 0008). 개발용 시드 사용자 USER1~USER4, 관리자 ADMIN (고정 UUID, lib/users.sh)
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order, pay_request)
+source "$(dirname "$0")/lib/payment.sh"
 
 ORDER_URL=${ORDER_URL:-http://localhost:8081}
 INVENTORY_URL=${INVENTORY_URL:-http://localhost:8082}
@@ -46,6 +51,7 @@ place() { # quantity pointAmount → orderId
     -d "{\"lines\":[{\"productId\":\"$PRODUCT\",\"quantity\":$1,\"unitPrice\":$PRICE}],\"pointAmount\":$2}" \
     | field orderId
 }
+pay() { pay_order "$ORDER_URL" "$1" -H "$(auth "$USER")"; }   # orderId
 cancel() { # userId orderId → HTTP 상태
   curl -s -o /dev/null -w '%{http_code}' -X POST "$ORDER_URL/orders/$2/cancel" -H "$(auth "$1")"
 }
@@ -73,6 +79,7 @@ avail_before=$(stock | field available)
 reserved_before=$(stock | field reserved)
 points_before=$(points)
 order_a=$(place 1 300)
+pay "$order_a"
 wait_until "주문 COMPLETED" status_is "$order_a" COMPLETED
 expect_eq "완료 뒤 포인트" "$((points_before - 300))" "$(points)"
 expect_eq "완료 뒤 가용 재고" "$((avail_before - 1))" "$(stock | field available)"
@@ -105,6 +112,8 @@ reserved_before=$(stock | field reserved)
 points_before=$(points)
 set_pg DELAY "$PG_DELAY_MILLIS"
 order_b=$(place 1 200)
+# 결제 인증이 접수되면(202) 그 트랜잭션에서 PAYING 이 되고, PG 지연 동안 결제 응답을 기다린다
+pay "$order_b"
 wait_until "Saga PAYING" saga_state_is "$order_b" PAYING
 expect_eq "결제 중 취소 요청" 202 "$(cancel "$USER" "$order_b")"
 expect_eq "요청 직후 주문 상태" PENDING "$(order_json "$order_b" | field status)"
@@ -124,6 +133,7 @@ expect_eq "예약 재고 원복" "$reserved_before" "$(stock | field reserved)"
 
 echo "== 20c. 남의 주문 취소 → 404"
 order_c=$(place 1 0)
+pay "$order_c"
 wait_until "주문 COMPLETED" status_is "$order_c" COMPLETED
 expect_eq "남의 주문 취소" 404 "$(cancel "$OTHER" "$order_c")"
 expect_eq "주문 상태 그대로" COMPLETED "$(order_json "$order_c" | field status)"
@@ -132,4 +142,30 @@ expect_eq "취소 요청 없음" null "$(order_json "$order_c" | field cancelReq
 expect_eq "본인 취소" 202 "$(cancel "$USER" "$order_c")"
 wait_until "주문 CANCELLED" status_is "$order_c" CANCELLED
 
-echo "PASS: 주문 취소 시나리오 20a·20b·20c"
+echo "== 20d. 결제 대기 중 취소 → 바로 보상(결제 없음), 늦은 결제 인증은 409"
+avail_before=$(stock | field available)
+reserved_before=$(stock | field reserved)
+points_before=$(points)
+order_d=$(place 1 200)
+wait_until "Saga AWAITING_PAYMENT" saga_state_is "$order_d" AWAITING_PAYMENT
+paid_d=$(order_json "$order_d" | field paidAmount)
+expect_eq "결제 대기 중 포인트" "$((points_before - 200))" "$(points)"
+expect_eq "결제 대기 중 주문 상태" PENDING "$(order_json "$order_d" | field status)"
+expect_eq "결제 대기 중 취소 요청" 202 "$(cancel "$USER" "$order_d")"
+wait_until "주문 CANCELLED" status_is "$order_d" CANCELLED
+expect_eq "취소 사유" "사용자 취소" "$(order_json "$order_d" | field cancelReason)"
+events=$(saga "$order_d" | grep -oE '"event":"[A-Z_]+"' | sed -E 's/"event":"([A-Z_]+)"/\1/' | tr '\n' ' ')
+case "$events" in
+  *PAYMENT_*) fail "결제 대기 중 취소인데 결제 기록이 있음: $events" ;;
+  *CANCEL_REQUESTED*POINT_REFUNDED*STOCK_RELEASED*) echo "  ok  Saga 기록 = $events" ;;
+  *) fail "Saga 기록 순서가 다름: $events" ;;
+esac
+expect_eq "포인트 원복" "$points_before" "$(points)"
+expect_eq "가용 재고 원복" "$avail_before" "$(stock | field available)"
+expect_eq "예약 재고 원복" "$reserved_before" "$(stock | field reserved)"
+late=$(pay_request "$ORDER_URL" "$order_d" "$paid_d" -H "$(auth "$USER")")
+expect_eq "취소 뒤 결제 인증" 409 "${late%% *}"
+expect_eq "409 사유" NOT_AWAITING_PAYMENT "$(echo "${late#* }" | field code)"
+expect_eq "늦은 결제 인증 뒤 주문 상태" CANCELLED "$(order_json "$order_d" | field status)"
+
+echo "PASS: 주문 취소 시나리오 20a·20b·20c·20d"
