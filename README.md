@@ -214,6 +214,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 26 | [로그인 잠금을 아이디 + 클라이언트 IP 로: 남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱](docs/scenarios/26-login-lock-per-client.md) | 단위·통합 테스트 |
 | 27 | [Redis(세션 저장소)가 다시 뜨거나 멈춰도 로그인이 끝나지 않는다: 재시작 뒤 세션 유지, 멈춘 동안 503 + `Retry-After`·쿠키 그대로, 복구 뒤 같은 쿠키로 200, 로그인 fail-closed·실패 횟수 유지](docs/scenarios/27-redis-outage.md) | `scripts/smoke-redis-outage.sh` (compose CI) |
 | 28 | [기기를 로그아웃하면 그 로그인의 Bearer 토큰도 바로 401, 화면 세션도 401, 다른 기기 토큰은 그대로](docs/scenarios/28-bearer-revocation.md) | `scripts/smoke-bearer-revocation.sh` (compose CI) |
+| 29 | [토스 테스트 결제: 결제 대기 → 결제위젯 인증 → 승인 → 주문 완료, 결제하지 않으면 10분 뒤 보상, 완료 후 취소는 토스 취소로 환불](docs/scenarios/29-toss-test-payment.md) | 운영(EC2)에서 사람이 한 번 (마지막 인증은 자동화 안 함) |
 | 30 | [환불 상태: PG 가 환불을 거절해도 취소·포인트·재고는 끝나고 환불만 `FAILED` → 관리자 재시도 → `REFUNDED`, 결제 중 취소의 통째 환불](docs/scenarios/30-refund-status.md) | 통과 (로컬), CI `e2e` |
 | 31 | [가입 이메일 인증: 메일로 받은 6자리 코드로만 가입, 재요청 제한, 틀린 코드·다른 이메일·쓴 코드 거절](docs/scenarios/31-email-verification.md) | 통과 (CI `e2e`) |
 | 32 | [비밀번호 재설정: 메일로 받은 코드로만 변경, 가입 여부를 알리지 않음, 바꾸면 모든 기기 로그아웃](docs/scenarios/32-password-reset.md) | 통과 (CI `e2e`) |

@@ -1,6 +1,6 @@
 # ADR 0043. 결제를 토스페이먼츠 테스트 결제로: 주문 Saga 에 "결제 대기" 단계를 두고, 사용자가 결제창에서 인증한 뒤 결제 서비스가 승인한다
 
-- 상태: 제안 (2026-12-21)
+- 상태: 채택 (2026-12-22, EC2 에서 토스 테스트 결제·취소 확인 [시나리오 29](../scenarios/29-toss-test-payment.md))
 - 날짜: 2026-12-21
 - 잇는 것: [PROGRESS 4-10절](../PROGRESS.md) "후속 29 토스 테스트 결제"
 
@@ -118,6 +118,11 @@
   - 설정: `payment.gateway`(`PAYMENT_GATEWAY`, 기본 `fake`), `payment.toss.secret-key`(`TOSS_SECRET_KEY`, toss 인데 비면 기동 실패, `toString` 에 남기지 않음), `base-url`, `connect-timeout` 3s, `read-timeout` 10s. 서킷 브레이커는 고른 PG 의 승인을 감싼다
   - 테스트는 WireMock 대신 저장소의 다른 HTTP 어댑터처럼 JDK `HttpServer` 로 토스를 흉내 낸다(의존성 없이 지연·오류 응답까지)
   - 문서로 확인하지 못한 것(43-4b 에서 테스트 키로 한 번 확인): 인증 뒤 승인하지 않은 주문 id 를 다시 결제창에 쓸 수 있는지, 같은 멱등 키에 다른 본문을 보냈을 때의 응답
+- 43-4b 에서 확인한 것 (2026-12-22, [시나리오 29](../scenarios/29-toss-test-payment.md))
+  - EC2 에서 결제 대기 → 결제위젯 → 토스 샌드박스 결제창 → 사용자 인증 → 승인 → 주문 완료, 완료 후 취소 → 토스 취소 → 환불 완료, 결제하지 않은 주문은 10분 뒤 보상
+  - 키는 토스 문서의 공용 테스트 키(결제위젯용 `_docs_`)로 확인했다. 공용 키의 결제는 토스의 공용 테스트 상점에 남아 본인 개발자센터 로그에 보이지 않는다. 본인 상점의 결제위젯 테스트 키로 바꾸는 것은 사용자가 정한다(사이트 설정·SecureString 만 바꾸고 다시 배포). 바꾸기 전 공용 키로 결제한 주문은 바꾼 뒤 취소할 수 없으므로 먼저 정리한다
+  - 클라이언트 키 끝에 복사된 `.` 하나로 위젯이 401 로 뜨지 않았다 → `deploy.sh` 가 클라이언트 키 형식도 검사(PR #287)
+  - "문서로 확인하지 못한 것" 두 가지는 이번에 확인하지 못했다. 둘 다 지금 구현이 보수적으로 다룬다(같은 주문의 결제창은 화면이 다시 열 수 있게 두고, 멱등 키는 주문 id·환불 id 로 본문이 같다). 본인 상점 키로 바꿀 때 본다
 - 43-3 에서 정한 것
   - 화면은 결제창 종류를 빌드 설정이 아니라 서버에서 받는다: `GET /api/payments/checkout` → `{gateway: fake}` 또는 `{gateway: toss, clientKey}`(4절의 "클라이언트 키는 화면 빌드 설정"을 바꿈). 화면 이미지·S3 정적 파일을 환경마다 다시 빌드하지 않고, 서버의 `payment.gateway` 와 화면의 결제창이 어긋나지 않게. 토스인데 `payment.toss.client-key`(`TOSS_CLIENT_KEY`)가 비면 payment-service 가 뜨지 않는다
   - 결제위젯: `@tosspayments/tosspayments-sdk` v2 `widgets({customerKey: ANONYMOUS})`(사용자 id 를 토스에 보내지 않음) → `setAmount` → 결제수단·약관 → `requestPayment({orderId, orderName(100자까지), successUrl, failUrl})`. StrictMode 로 두 번 그려지는 것은 그린 위젯을 `destroy` 하고 자리 id 를 나눠 막는다
