@@ -11,7 +11,7 @@ const toss = vi.hoisted(() => {
     renderAgreement: vi.fn(async () => ({ destroy: vi.fn(async () => {}) })),
     requestPayment: vi.fn(async () => {}),
   };
-  const payment = { requestPayment: vi.fn(async () => {}) };
+  const payment = { requestPayment: vi.fn(async () => {}), destroy: vi.fn(async () => {}) };
   const sdk = { widgets: vi.fn(() => widgets), payment: vi.fn(() => payment) };
   return {
     widgets,
@@ -178,6 +178,34 @@ describe("결제 칸 고르기 (ADR 0043)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "카드·간편결제로 결제하기" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("결제를 취소했습니다");
     expect(screen.getByRole("button", { name: "카드·간편결제로 결제하기" })).toBeEnabled();
+  });
+
+  it("결제창을 연 채 화면을 떠나면 결제창을 닫는다", async () => {
+    fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_ck_dummy" }));
+    // 결제창이 열려 있는 동안 requestPayment 는 끝나지 않는다
+    toss.payment.requestPayment.mockImplementationOnce(() => new Promise(() => {}));
+    const { unmount } = renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "카드·간편결제로 결제하기" }));
+    await waitFor(() => expect(toss.payment.requestPayment).toHaveBeenCalledTimes(1));
+    unmount();
+    expect(toss.payment.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("SDK 를 불러오는 사이에 화면을 떠나면 결제창을 열지 않는다", async () => {
+    fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_ck_dummy" }));
+    let release: () => void = () => {};
+    toss.loadTossPayments.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(toss.sdk))),
+    );
+    const { unmount } = renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "카드·간편결제로 결제하기" }));
+    await waitFor(() => expect(toss.loadTossPayments).toHaveBeenCalledTimes(1));
+    unmount();
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toss.payment.requestPayment).not.toHaveBeenCalled();
   });
 
   it("결제창을 열지 못하면 안내", async () => {

@@ -2,9 +2,10 @@ import { Button } from "@commerce/ui/button";
 import {
   ANONYMOUS,
   loadTossPayments,
+  type TossPaymentsPayment,
   type TossPaymentsWidgets,
 } from "@tosspayments/tosspayments-sdk";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { won } from "@/lib/products";
 import { tossIntegration } from "@/lib/payments/toss-keys";
@@ -52,18 +53,38 @@ function requestFailureText(e: unknown, fallback: string): string {
 function TossWindowCheckout({ clientKey, orderId, orderName, amount }: TossCheckoutProps) {
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 열린 결제창. 화면을 떠나면(뒤로 가기·결제 대기가 끝나 칸이 사라짐) 닫는다: SDK 가 띄운 창은 화면과 따로 남는다
+  const payment = useRef<TossPaymentsPayment | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void payment.current?.destroy().catch(() => {});
+      payment.current = null;
+    };
+  }, []);
 
   async function pay() {
     setRequesting(true);
     setError(null);
     try {
       const toss = await loadTossPayments(clientKey);
-      await toss.payment({ customerKey: ANONYMOUS }).requestPayment({
+      // SDK 를 불러오는 사이에 화면을 떠났으면 열지 않는다
+      if (!mounted.current) {
+        return;
+      }
+      payment.current = toss.payment({ customerKey: ANONYMOUS });
+      await payment.current.requestPayment({
         method: "CARD",
         amount: { currency: "KRW", value: amount },
         ...paymentRequest(orderId, orderName),
       });
     } catch (e) {
+      if (!mounted.current) {
+        return; // 떠나며 닫은 결제창(PaymentRequestAbortedError)
+      }
       // 리다이렉트 전 오류(입력값·키 등) 또는 구매자가 결제창을 닫음
       setError(requestFailureText(e, "결제창을 열지 못했습니다. 잠시 뒤 다시 시도해 주세요."));
       setRequesting(false);
