@@ -8,7 +8,7 @@
 |---|---|
 | 주문 | 요청에 `userCouponId`·`couponDiscount`(화면이 계산한 할인액). order 는 쿠폰을 동기로 조회하지 않는다. 검사는 할인 > 0 과 쿠폰 id 를 함께, 포인트 + 할인 <= 총액. 결제 금액 = 총액 − 할인 − 포인트 |
 | 할인 배분 | 주문을 만들 때 줄 금액 비율로 나눠 줄마다 `discount_share` 에 저장(V12). 내림한 뒤 남는 원은 버린 나머지가 큰 줄부터 1원씩(같으면 앞 줄). 합 = 할인액, 줄마다 0 이상 줄 금액 이하 |
-| Saga | `RESERVING_STOCK → USING_COUPON → USING_POINT → PAYING`. 쿠폰이 없으면 쿠폰 단계를 건너뛴다. 보상은 `CANCELLING_PAYMENT → REFUNDING_POINT → RESTORING_COUPON → RELEASING_STOCK`(쓴 쿠폰만 복원). 쿠폰 단계를 타임아웃으로 포기하면 응답이 없어도 `RESTORING_COUPON` 을 지난다(사용은 커밋됐는데 응답만 늦었을 수 있다) |
+| Saga | `RESERVING_STOCK → USING_COUPON → USING_POINT → AWAITING_PAYMENT → PAYING`(결제 대기는 ADR 0043). 쿠폰이 없으면 쿠폰 단계를 건너뛴다. 보상은 `CANCELLING_PAYMENT → REFUNDING_POINT → RESTORING_COUPON → RELEASING_STOCK`(쓴 쿠폰만 복원). 쿠폰 단계를 타임아웃으로 포기하면 응답이 없어도 `RESTORING_COUPON` 을 지난다(사용은 커밋됐는데 응답만 늦었을 수 있다) |
 | 완료 후 취소 | 부분 취소는 (줄 금액 − 할인 몫) 을 현금 먼저 돌려주고 쿠폰은 그대로. 마지막 줄까지 취소하는 취소 건만 `PARTIAL_REFUNDING_POINT` 다음 `PARTIAL_RESTORING_COUPON` 을 지난다. `CouponRestored` 에는 취소 건 id 가 없다(주문당 한 번) |
 | 메시지 | `coupon.command`(`UseCoupon`, `RestoreCoupon`) → `coupon.reply`(`CouponUsed`, `CouponUseFailed`, `CouponRestored`). 키 = orderId. `OrderCompleted` 에 `couponDiscount` 추가(필드 추가, 옛 메시지는 0) |
 

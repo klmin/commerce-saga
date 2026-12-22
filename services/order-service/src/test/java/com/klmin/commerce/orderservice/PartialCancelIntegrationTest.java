@@ -26,6 +26,8 @@ import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderComma
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentUseCase;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderCancellation;
 import com.klmin.commerce.orderservice.order.domain.OrderLine;
@@ -82,6 +84,9 @@ class PartialCancelIntegrationTest {
 
     @Autowired
     CancelOrderUseCase cancelOrderUseCase;
+
+    @Autowired
+    SubmitPaymentUseCase submitPaymentUseCase;
 
     @Autowired
     ConsumerFactory<String, String> consumerFactory;
@@ -201,6 +206,10 @@ class PartialCancelIntegrationTest {
         reply(order, Topics.INVENTORY_REPLY, StockReserved.TYPE, new StockReserved(order.id()));
         expect(order, Topics.POINT_COMMAND, UsePoint.TYPE, UsePoint.class, null);
         reply(order, Topics.POINT_REPLY, PointUsed.TYPE, new PointUsed(order.id()));
+        // 결제 인증을 받아야 결제한다 (ADR 0043)
+        await().atMost(Duration.ofSeconds(30)).until(() -> saga(order) == SagaState.AWAITING_PAYMENT);
+        submitPaymentUseCase.submitPayment(new SubmitPaymentCommand(order.id(), order.userId().value(),
+                "pk-" + order.id(), order.paidAmount().value()));
         expect(order, Topics.PAYMENT_COMMAND, Pay.TYPE, Pay.class, null);
         reply(order, Topics.PAYMENT_REPLY, PaymentApproved.TYPE, new PaymentApproved(order.id(), UUID.randomUUID()));
         expect(order, Topics.ORDER_EVENTS, OrderCompleted.TYPE, OrderCompleted.class, null);

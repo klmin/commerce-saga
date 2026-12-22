@@ -40,8 +40,8 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
     }
 
     @Override
-    public List<StuckSagaResult> findStuckSagas(Instant updatedBefore, int limit) {
-        return repository.findStuckSagas(updatedBefore, Limit.of(limit)).stream()
+    public List<StuckSagaResult> findStuckSagas(Instant updatedBefore, Instant awaitingPaymentBefore, int limit) {
+        return repository.findStuckSagas(updatedBefore, awaitingPaymentBefore, Limit.of(limit)).stream()
                 .map(r -> new StuckSagaResult(r.getOrderId(), r.getTraceparent()))
                 .toList();
     }
@@ -61,6 +61,7 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
         entity.change(saga.state(), saga.pointUsed(), saga.couponUsed(), saga.failureReason(), saga.stepResends(),
                 saga.cancelRequested(), saga.afterCompletion(), saga.updatedAt(), traceContext.currentTraceparent(),
                 toEmbeddables(saga.history()));
+        entity.changePayment(saga.paymentKey(), saga.awaitingPaymentEndedAt().orElse(null));
         OrderSaga.PartialCancel current = saga.currentCancel();
         if (current == null) {
             entity.changeCurrentCancel(null, null, null, false);
@@ -84,6 +85,7 @@ class OrderSagaPersistenceAdapter implements OrderSagaPort {
                 e.getCurrentCancellationId() == null ? null : new OrderSaga.PartialCancel(e.getCurrentCancellationId(),
                         Money.of(e.getCurrentRefundAmount()), Points.of(e.getCurrentRefundPoint()),
                         e.isCurrentCancelsRest()),
+                e.getPaymentKey(),
                 e.getHistory().stream()
                         .map(h -> new SagaHistoryEntry(h.getEvent(), h.getState(), h.getReason(), h.getOccurredAt()))
                         .toList(),

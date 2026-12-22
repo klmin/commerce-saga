@@ -7,13 +7,16 @@
 #
 # 확인하는 것
 #   13a. 새로 가입한 사용자에게 포인트 계정이 생기고 잔액 = 가입 축하 포인트(기본 1,000P)
-#   13b. 그 사용자가 포인트를 써서 주문 → COMPLETED, 잔액이 쓴 만큼 줄어든다 (전에는 계정이 없어 보상으로 끝났다)
+#   13b. 그 사용자가 포인트를 써서 주문 → 결제 인증(ADR 0043) → COMPLETED, 잔액이 쓴 만큼 줄어든다
+#        (전에는 계정이 없어 보상으로 끝났다)
 #   13c. 계정은 사용자 하나에 하나 (point_db 의 그 사용자 행 1개), 다른 사용자 계정은 그대로
 #   13d. 포인트 내역(GET /api/points/me/history) = 최신순으로 주문 사용, 가입 축하 지급. 지급 기록(point_grants)은 1개
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order)
+source "$(dirname "$0")/lib/payment.sh"
 
 GATEWAY_URL=${GATEWAY_URL:-http://localhost:8000}
 TIMEOUT_SECONDS=${TIMEOUT_SECONDS:-60}
@@ -71,6 +74,8 @@ res=$(call POST /api/orders "${auth[@]}" -H 'Content-Type: application/json' \
   -d "{\"lines\":[{\"productId\":\"$PRODUCT_KEYBOARD\",\"quantity\":1,\"unitPrice\":39000}],\"pointAmount\":$USE_POINT}")
 [ "$(status_of <<< "$res")" = 201 ] || fail "주문 → $(status_of <<< "$res")"
 order_id=$(body_of <<< "$res" | field orderId)
+# 포인트를 차감하면 결제 대기(AWAITING_PAYMENT)에서 멈춘다. 포인트 계정이 없어 보상으로 끝나면 pay_order 는 그냥 돌아온다
+pay_order "$GATEWAY_URL/api" "$order_id" "${auth[@]}" || fail "결제 인증 실패"
 deadline=$(( $(date +%s) + TIMEOUT_SECONDS ))
 while :; do
   s=$(call GET "/api/orders/$order_id" "${auth[@]}" | body_of | field status)

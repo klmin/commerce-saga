@@ -1,32 +1,35 @@
 # cp terraform.tfvars.example terraform.tfvars 후 고친다 (terraform.tfvars 는 Git 에 올리지 않는다)
 
-# NAT 없이 싸게: EC2 를 public 서브넷에 (보안 그룹이 ALB 에서 오는 80 만 받는다)
+# NAT 없이 싸게: EC2 를 public 서브넷에 (보안 그룹이 ALB 에서 오는 8000·8086 만 받는다)
 # private_app = false
 
 # instance_type = "t4g.xlarge"
 # instance_arch = "arm64"
 
+# 아래 도메인 셋·인증서 둘·screens_on_s3·alb_cloudfront_only 는 필수 (ADR 0042, 빠지면 plan 이 멈춘다)
 # 도메인 + ACM 인증서 (서울 리전에서 발급, DNS 검증 CNAME 을 도메인 DNS 에 추가)
-# domain          = "shop.example.com"
-# certificate_arn = "arn:aws:acm:ap-northeast-2:123456789012:certificate/xxxx"
-# 화면마다 도메인(호스트 방식, ADR 0037). 인증서는 셋을 모두 덮는 것(예: *.example.com). 비우면 경로 방식
-# admin_domain    = "admin.example.com"
-# auth_domain     = "auth.example.com"
+domain          = "shop.example.com"
+certificate_arn = "arn:aws:acm:ap-northeast-2:123456789012:certificate/xxxx"
+# 화면마다 도메인(호스트 방식, ADR 0037). 인증서는 셋을 모두 덮는 것(예: *.example.com)
+admin_domain    = "admin.example.com"
+auth_domain     = "auth.example.com"
 
 # CloudFront 배포 하나 (ADR 0039·0042). 호스트 방식 + certificate_arn 과 함께. 인증서는 us-east-1 ACM 에서 따로 발급(세 도메인을 덮게)
-# cloudfront_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/xxxx"
-# 화면 셋을 S3 에서 바로 낸다 (한꺼번에. false 로 되돌리면 ALB → Caddy → nginx)
-# screens_on_s3 = true
-# DNS 를 CloudFront 로 옮긴 뒤: ALB 는 우리 CloudFront 를 거친 요청만 (직접 오면 403)
-# alb_cloudfront_only = true
+cloudfront_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/xxxx"
+# 화면 셋을 S3 에서 낸다 (EC2 에 화면 컨테이너가 없다)
+screens_on_s3 = true
+# ALB 는 우리 CloudFront 를 거친 요청만 (직접 오면 403. 앞단 헤더 정리를 CloudFront 가 하므로 필수)
+alb_cloudfront_only = true
 
 # Loki·Tempo 를 이미 있는 S3 버킷에 (ADR 0040). 그 버킷의 loki/·tempo/ 아래만 쓰고, 비우면 서버 디스크(컨테이너를 다시 만들면 사라짐)
 # observability_bucket = "tfd-dev"
 # alert_profile = "demo"   # 경보 문턱값. 기본 prod(운영 값), demo 는 시연용 짧은 값 (ADR 0013)
 # alert_overrides = { ALERT_CONSUMER_LAG = "5000" }   # 값 하나만 (이름은 infra/prometheus/alert-profiles/*.env)
 
-# Cloudflare 프록시(주황 구름)를 켜면 ALB 에는 Cloudflare 만 들어오게 (https://www.cloudflare.com/ips/)
-# alb_ingress_cidrs = ["173.245.48.0/20", "103.21.244.0/22", "..."]
-
 # 계정에 GitHub OIDC 공급자가 이미 있으면
 # create_github_oidc_provider = false
+
+# 결제를 토스페이먼츠 테스트 결제위젯으로 (ADR 0043). 기본 fake(가짜 PG). 비밀 키는 여기 두지 않는다:
+# apply 뒤 outputs toss_secret_key_param 의 SecureString 파라미터에 넣고 다시 배포한다 (deploy/ec2/README.md)
+# payment_gateway = "toss"
+# toss_client_key = "test_gck_..."

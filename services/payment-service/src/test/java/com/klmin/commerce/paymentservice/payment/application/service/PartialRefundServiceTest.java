@@ -39,11 +39,11 @@ class PartialRefundServiceTest {
     private final InMemoryProcessedMessages processed = new InMemoryProcessedMessages();
     private final PartialRefundService service = new PartialRefundService(
             new PartialRefundRecorder(payments, refunds, replies, processed, Clock.fixed(NOW, ZoneOffset.UTC)),
-            refunds, gateway, new PaymentReconcileProperties(Duration.ofMinutes(2), 100));
+            refunds, payments, gateway, new PaymentReconcileProperties(Duration.ofMinutes(2), 100));
 
     private UUID approvedOrder(long amount) {
         UUID orderId = UUID.randomUUID();
-        payments.insert(Payment.approved(UUID.randomUUID(), orderId, PaymentServiceTest.USER_1, Money.of(amount),
+        payments.insert(Payment.approved(UUID.randomUUID(), orderId, PaymentServiceTest.USER_1, Money.of(amount), null,
                 "tx", NOW));
         return orderId;
     }

@@ -4,7 +4,7 @@ output "public_url" {
 }
 
 output "alb_dns_name" {
-  description = "도메인을 쓰면 DNS 에 CNAME 으로 이 주소를 건다(CloudFront 를 쓰면 cloudfront_domains 로)"
+  description = "CloudFront 의 원본. DNS 는 cloudfront_domains 로 건다 (check-cdn.sh 의 ALB 직접 요청 확인에 쓴다)"
   value       = aws_lb.this.dns_name
 }
 
@@ -34,16 +34,16 @@ output "ssm_grafana" {
 }
 
 output "cloudfront_domains" {
-  description = "CloudFront 를 쓰면 화면 도메인마다 DNS 에 CNAME 으로 걸 주소 (배포 하나라 셋 다 같다, ADR 0042)"
+  description = "화면 도메인마다 DNS 에 CNAME 으로 걸 주소 (배포 하나라 셋 다 같다, ADR 0042)"
   value       = { for d in keys(local.screen_folders) : d => aws_cloudfront_distribution.screens[0].domain_name }
 }
 
 output "screens_bucket" {
-  description = "화면 정적 파일 버킷 (GitHub 저장소 변수 SCREENS_BUCKET). CloudFront 를 안 쓰면 null"
+  description = "화면 정적 파일 버킷 (GitHub 저장소 변수 SCREENS_BUCKET)"
   value       = local.cdn ? aws_s3_bucket.screens[0].bucket : null
 }
 
-output "screens_on_s3" {
-  description = "CloudFront 가 화면 셋을 S3 에서 내는가. false 면 ALB → Caddy → nginx"
-  value       = var.screens_on_s3
+output "toss_secret_key_param" {
+  description = "payment_gateway = toss 면 토스 테스트 비밀 키(test_gsk_…)를 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md). fake 면 null"
+  value       = var.payment_gateway == "toss" ? local.toss_secret_key_param : null
 }

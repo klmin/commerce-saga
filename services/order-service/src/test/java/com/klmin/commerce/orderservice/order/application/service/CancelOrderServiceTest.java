@@ -5,9 +5,11 @@ import com.klmin.commerce.orderservice.order.application.port.in.CancelOrderComm
 import com.klmin.commerce.orderservice.order.application.port.in.CancelOrderResult;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.SagaReplyCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentCommand;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderSaga;
 import com.klmin.commerce.orderservice.order.domain.OrderStatus;
+import com.klmin.commerce.orderservice.order.domain.PaymentConflictException;
 import com.klmin.commerce.orderservice.order.domain.SagaEventType;
 import com.klmin.commerce.orderservice.order.domain.SagaState;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,11 @@ class CancelOrderServiceTest {
 
     private void reply(Order order, SagaEventType type, UUID cancellationId) {
         service.handle(UUID.randomUUID(), SagaReplyCommand.ofCancellation(order.id(), type, cancellationId));
+    }
+
+    /** 결제 인증 대기에서 결제 인증을 보낸다 (ADR 0043) */
+    private boolean submit(Order order) {
+        return service.submitPayment(new SubmitPaymentCommand(order.id(), uid(1), "pk-1", order.paidAmount().value()));
     }
 
     private CancelOrderResult cancel(Order order) {
@@ -94,12 +101,38 @@ class CancelOrderServiceTest {
                 .containsExactly(SagaState.CANCELLED);
     }
 
+    // 결제 인증 대기는 기다리는 응답이 없으므로 바로 역순 보상한다. 그 뒤 온 결제 인증은 409 (ADR 0043)
+    @Test
+    void awaitingPayment_compensatesImmediately_andLaterPaymentIsRejected() {
+        Order order = place(1_000L);
+        reply(order, SagaEventType.STOCK_RESERVED);
+        reply(order, SagaEventType.POINT_USED);
+        assertThat(sagas.store.get(order.id()).state()).isEqualTo(SagaState.AWAITING_PAYMENT);
+        sent.log.clear();
+
+        assertThat(cancel(order).inProgress()).isTrue();
+
+        assertThat(sent.log).containsExactly("refundPoint:" + order.id());
+        assertThat(sagas.store.get(order.id()).state()).isEqualTo(SagaState.REFUNDING_POINT);
+        assertThatThrownBy(() -> submit(order))
+                .isInstanceOfSatisfying(PaymentConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(PaymentConflictException.Code.NOT_AWAITING_PAYMENT));
+
+        reply(order, SagaEventType.POINT_REFUNDED);
+        reply(order, SagaEventType.STOCK_RELEASED);
+        assertThat(sent.log).containsExactly("refundPoint:" + order.id(), "releaseStock:" + order.id(),
+                "cancelled:" + order.id());
+        assertThat(sent.log).noneMatch(l -> l.startsWith("pay:") || l.startsWith("cancelPayment:"));
+        assertThat(orders.store.get(order.id()).cancelReason()).isEqualTo(OrderSaga.USER_CANCEL_REASON);
+    }
+
     // 완료 후 전체 취소는 남은 줄 전부의 취소 건으로 부분 취소 경로를 탄다 (ADR 0024)
     @Test
     void afterCompletion_refundsAndReturnsStock_andPublishesAfterCompletion() {
         Order order = place(1_000L);
         reply(order, SagaEventType.STOCK_RESERVED);
         reply(order, SagaEventType.POINT_USED);
+        submit(order);
         reply(order, SagaEventType.PAYMENT_APPROVED);
         assertThat(orders.store.get(order.id()).status()).isEqualTo(OrderStatus.COMPLETED);
         sent.log.clear();
@@ -132,6 +165,7 @@ class CancelOrderServiceTest {
     void repeatedRequest_sendsCommandsOnce_andCancelledOrderReturnsNotInProgress() {
         Order order = place(0L);
         reply(order, SagaEventType.STOCK_RESERVED);
+        submit(order);
         reply(order, SagaEventType.PAYMENT_APPROVED);
         sent.log.clear();
 

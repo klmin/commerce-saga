@@ -19,10 +19,12 @@ public interface OrderSagaPort {
     Optional<OrderSaga> findByOrderIdForUpdate(UUID orderId);
 
     /**
-     * 끝나지 않았고 {@code updatedBefore} 까지(포함) 마지막으로 바뀐 Saga 의 주문 id 와 trace 문맥 (오래 멈춘 순, 최대 {@code limit} 개).
+     * 끝나지 않았고 오래 바뀌지 않은 Saga 의 주문 id 와 trace 문맥 (오래 멈춘 순, 최대 {@code limit} 개).
+     * 결제 인증 대기는 {@code awaitingPaymentBefore}, 그 밖은 {@code updatedBefore} 까지(포함) 마지막으로 바뀐 것.
+     * 사용자가 결제창에 머무는 Saga 가 스캔마다 걸려 정말 멈춘 Saga 를 밀어내지 않게 나눈다 (ADR 0043).
      * 잠그지 않는다. 처리할 때 {@link #findByOrderIdForUpdate} 로 잠근 뒤 다시 판단한다
      */
-    List<StuckSagaResult> findStuckSagas(Instant updatedBefore, int limit);
+    List<StuckSagaResult> findStuckSagas(Instant updatedBefore, Instant awaitingPaymentBefore, int limit);
 
     /** 지금 trace 문맥도 함께 저장한다 (ADR 0022) */
     void insert(OrderSaga saga);

@@ -12,11 +12,15 @@
 #   2b. PG 가 Saga 의 결제 대기 한도(10초 × 재전송 2번 + 10초 = 약 30초)보다 늦게(45초) 승인:
 #       Saga 가 결제를 포기하고 CancelPayment → 포인트 환불 → 재고 해제 → CANCELLED.
 #       그 뒤 PG 가 승인하면 결제 서비스가 PG 조회로 알아채고 승인 응답 없이 PG 환불한다 (REFUNDED, 원장 refunded=true)
+# 두 경우 모두 주문은 결제 대기(AWAITING_PAYMENT)에서 결제 인증(ADR 0043, lib/payment.sh)을 받은 뒤 PAYING 이 되어
+# Pay 를 보낸다. PG 지연은 그 Pay 에서 걸린다
 set -euo pipefail
 # access token (ADR 0008). 개발용 시드 사용자 USER1~USER4, 관리자 ADMIN (고정 UUID, lib/users.sh)
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID·가격 (product_id, seed_price)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order)
+source "$(dirname "$0")/lib/payment.sh"
 export MSYS_NO_PATHCONV=1
 
 ORDER_URL=${ORDER_URL:-http://localhost:8081}
@@ -88,6 +92,7 @@ reserved_before=$(stock "$PRODUCT_ID" | field reserved)
 
 fault DELAY "$SHORT_DELAY_MILLIS"
 id=$(place_order)
+pay_order "$ORDER_URL" "$id" -H "$(auth "$USER_ID")"
 wait_until "결제 UNKNOWN" 30 payment_is "$id" UNKNOWN
 fault APPROVE 0   # 이미 PG 에서 처리 중인 요청은 지연 그대로 진행된다
 echo "  ok  PG 타임아웃 → 결제 UNKNOWN (실패로 응답하지 않음)"
@@ -112,6 +117,7 @@ reserved_before=$(stock "$PRODUCT_ID" | field reserved)
 
 fault DELAY "$LONG_DELAY_MILLIS"
 id=$(place_order)
+pay_order "$ORDER_URL" "$id" -H "$(auth "$USER_ID")"
 wait_until "결제 UNKNOWN" 30 payment_is "$id" UNKNOWN
 fault APPROVE 0
 echo "  ok  PG 타임아웃 → 결제 UNKNOWN, PG 는 ${LONG_DELAY_MILLIS}ms 뒤 승인 예정"

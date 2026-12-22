@@ -29,7 +29,7 @@ public interface SagaCommandPort {
     /** 이 주문에 쓴 쿠폰을 돌려줌 (보상, 완료 후 전체 취소, ADR 0028) */
     void restoreCoupon(UUID orderId);
 
-    void pay(UUID orderId, UserId userId, Money amount);
+    void pay(UUID orderId, UserId userId, Money amount, String paymentKey);
 
     /** 결제 취소 (결제 결과를 끝내 못 받아 포기). 승인됐으면 결제 서비스가 환불한다 */
     void cancelPayment(UUID orderId, UserId userId, Money amount);

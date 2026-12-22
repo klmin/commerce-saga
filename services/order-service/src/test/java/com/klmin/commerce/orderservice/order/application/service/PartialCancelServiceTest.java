@@ -7,6 +7,7 @@ import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderComma
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelResult;
 import com.klmin.commerce.orderservice.order.application.port.in.SagaReplyCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentCommand;
 import com.klmin.commerce.orderservice.order.application.service.OrderServiceTest.InMemoryOrders;
 import com.klmin.commerce.orderservice.order.application.service.OrderServiceTest.InMemorySagas;
 import com.klmin.commerce.orderservice.order.application.service.OrderServiceTest.Recording;
@@ -47,7 +48,7 @@ class PartialCancelServiceTest {
             new InMemoryProcessedMessages(), new InMemoryIdempotencyKeys(), new InMemoryCart(), outcomes,
             OrderServiceTest.CANCEL, clock);
     private final SagaTimeoutService timeouts = new SagaTimeoutService(orders, orders, sagas, sent, sent, outcomes,
-            new SagaTimeoutProperties(STEP, 1, 2, 100), clock);
+            new SagaTimeoutProperties(STEP, 1, 2, Duration.ofMinutes(10), 100), clock);
 
     /** 합계 2,800 (2,000 + 500 + 300), 포인트 1,000, 결제 1,800. 완료까지 진행 */
     private Order completedOrder() {
@@ -57,6 +58,7 @@ class PartialCancelServiceTest {
                 new PlaceOrderCommand.Line(pid(12), 1, 300L)), 1_000L)).order();
         reply(order, SagaEventType.STOCK_RESERVED, null);
         reply(order, SagaEventType.POINT_USED, null);
+        service.submitPayment(new SubmitPaymentCommand(order.id(), uid(1), "pk-1", order.paidAmount().value()));
         reply(order, SagaEventType.PAYMENT_APPROVED, null);
         assertThat(orders.store.get(order.id()).status()).isEqualTo(OrderStatus.COMPLETED);
         sent.log.clear();

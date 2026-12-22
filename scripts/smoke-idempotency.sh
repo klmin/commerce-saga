@@ -9,12 +9,14 @@
 #   10a. 같은 키로 두 번 → 201 다음 200(Idempotent-Replayed: true), 같은 orderId
 #   10b. 같은 키로 동시에 5번 → 모두 같은 orderId, 새 주문은 하나 (내 주문 목록 맨 위 두 건이 10b·10a 주문)
 #   10c. 같은 키 + 다른 본문 → 422, 주문 안 생김
-#   10d. 두 주문 모두 COMPLETED, 포인트는 주문마다 한 번씩만 차감 (Saga 도 주문마다 하나)
+#   10d. 두 주문 모두 결제 인증(ADR 0043, lib/payment.sh) 뒤 COMPLETED, 포인트는 주문마다 한 번씩만 차감 (Saga 도 주문마다 하나)
 #   10e. 내 주문·결제 목록: 최신순 커서 페이징, 다른 사용자에게는 안 보임
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order, ADR 0043)
+source "$(dirname "$0")/lib/payment.sh"
 
 GATEWAY_URL=${GATEWAY_URL:-http://localhost:8000}
 TIMEOUT_SECONDS=${TIMEOUT_SECONDS:-60}
@@ -110,7 +112,12 @@ read -r s3 _ _ <<< "$(place "$key_a" 2)"
   || fail "422 뒤에 주문이 생김"
 ok "다른 본문 → 422, 주문 안 생김"
 
-echo "== 10d. 두 주문 COMPLETED, 포인트는 주문마다 한 번"
+echo "== 10d. 두 주문 결제 → COMPLETED, 포인트는 주문마다 한 번"
+# 두 주문 모두 결제 대기(AWAITING_PAYMENT)에서 기다리고 있다. 함께 결제 인증을 보낸다 (429 는 pay_order 가 다시 보낸다)
+pay_order "$GATEWAY_URL/api" "$order_a" -H "$(auth "$USER_ID")" & pay_a=$!
+pay_order "$GATEWAY_URL/api" "$order_b" -H "$(auth "$USER_ID")" & pay_b=$!
+wait "$pay_a" || fail "주문 …${order_a: -8} 결제 인증 실패"
+wait "$pay_b" || fail "주문 …${order_b: -8} 결제 인증 실패"
 wait_completed "$order_a"
 wait_completed "$order_b"
 ok "두 주문 COMPLETED"

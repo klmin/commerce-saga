@@ -9,7 +9,9 @@
 #   1. 유휴 부하: 트래픽 없이 IDLE_SECONDS 동안 DB 네 개의 커밋 수·outbox 테이블 스캔 수 (relay 폴링 비용)
 #   2. 지연: 진행 중인 Saga 를 최대 CONCURRENCY 건으로 유지하며 주문 ORDERS 건. 한 묶음(CONCURRENCY 건)을 넣고
 #      모두 끝난 뒤 다음 묶음을 넣는다 (CONCURRENCY=1 이면 Saga 하나씩 직렬). 주문 생성 → COMPLETED 시간은
-#      서버 시각(orders.updated_at - created_at)이라 스크립트의 폴링 간격 오차가 없다
+#      서버 시각(orders.updated_at - created_at)이라 스크립트의 폴링 간격 오차가 없다.
+#      단 결제 대기(AWAITING_PAYMENT, ADR 0043)에서 사용자 대신 결제 인증을 보내기까지의 시간이 들어간다. 완료 확인과 같은
+#      조회(0.2초 간격)로 결제 대기 주문을 찾아 바로 보내므로 주문당 최대 약 0.2초(+ 요청 시간)가 더해진다
 #   3. 부하 중 커밋: 2 의 구간 커밋 수에서 측정기 자신의 조회(완료 확인 등) 커밋과 같은 길이의 유휴분(1 의 비율)을
 #      뺀 값을 주문 수로 나눈다
 #
@@ -22,6 +24,8 @@ set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 1~3 의 고정 UUID·가격 (product-service V2). 서버 가격과 다르면 주문이 409 (ADR 0016)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 인증 요청 (pay_request, ADR 0043)
+source "$(dirname "$0")/lib/payment.sh"
 
 ORDER_URL=${ORDER_URL:-http://localhost:8081}
 PAYMENT_URL=${PAYMENT_URL:-http://localhost:8084}
@@ -90,6 +94,16 @@ for db in $DBS; do
 done
 printf '    %-13s %10d %10s %14d\n' total "$total_c" "$(calc "$total_c / $idle_secs")" "$total_s"
 
+# 결제 대기 주문을 order_db 조회로 찾아 결제 인증을 보낸다. HTTP 로 Saga 를 폴링하면 order-service 의 읽기 트랜잭션이
+# 측정 구간 커밋에 섞이므로, 측정기 조회(psql_q, probe 로 빼는 커밋)로 찾는다. 결제 인증 요청 자체는 주문 흐름의 일부다
+pay_waiting() { # 지금 묶음(ids)에서 결제 대기인 주문에 결제 인증
+  local row res
+  for row in $(psql_q order_db "select order_id || ':' || paid_amount from order_sagas where order_id in ($ids) and state = 'AWAITING_PAYMENT'"); do
+    res=$(pay_request "$ORDER_URL" "${row%%:*}" "${row#*:}" -H "$(auth "$USER_ID")")
+    case "${res%% *}" in 200|202) ;; *) echo "FAIL: 결제 인증 → $res" >&2; exit 1 ;; esac
+  done
+}
+
 # 2. 지연: 묶음 단위로 넣고 그 묶음이 끝나면 다음 묶음 (진행 중인 Saga 최대 CONCURRENCY 건)
 sleep "$STATS_SETTLE_SECONDS"
 mark=$(psql_q order_db "select now()")
@@ -109,7 +123,7 @@ while [ "$sent" -lt "$ORDERS" ]; do
   ids=$(for f in "$tmp"/ids/*; do id=$(cat "$f"); [ -n "$id" ] && printf "'%s'\n" "$id"; done | paste -sd, -)
   [ "$(echo "$ids" | tr ',' '\n' | grep -c .)" -eq "$batch" ] || { echo "FAIL: 주문 생성 실패" >&2; exit 1; }
   deadline=$(( $(date +%s) + TIMEOUT_SECONDS ))
-  while [ "$(psql_q order_db "select count(*) from orders where id in ($ids) and status in ('COMPLETED', 'CANCELLED')")" -lt "$batch" ]; do
+  while pay_waiting; [ "$(psql_q order_db "select count(*) from orders where id in ($ids) and status in ('COMPLETED', 'CANCELLED')")" -lt "$batch" ]; do
     if [ "$(date +%s)" -gt "$deadline" ]; then
       echo "FAIL: ${TIMEOUT_SECONDS}초 안에 묶음이 끝나지 않음" >&2
       exit 1

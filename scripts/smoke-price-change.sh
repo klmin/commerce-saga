@@ -10,11 +10,15 @@
 #   14c. 같은 Idempotency-Key 로 새 가격을 보내면 주문된다 (409 는 키를 남기지 않음). 주문에는 그 가격이 스냅샷된다
 #   14d. 판매 중지 상품 주문 → 422
 #   14e. 장바구니: 가격 변경 전에 담은 상품은 "담을 때 가격 → 지금 가격"으로 보이고, 장바구니 주문(fromCart)은 주문한 줄을 뺀다
-# 끝나면 가격·판매 상태를 원래대로 돌려놓는다
+# 끝나면 가격·판매 상태를 원래대로 돌려놓는다.
+# 만든 주문은 결제 인증(ADR 0043, lib/payment.sh)까지 보내 끝낸다. 결제 대기로 두면 결제 대기 타임아웃(기본 10분)까지
+# 재고를 잡고 있다가 뒤 시나리오 도중에 풀려 그 시나리오의 재고 비교가 흔들린다
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID·가격 (product_id, seed_price)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order)
+source "$(dirname "$0")/lib/payment.sh"
 
 GATEWAY_URL=${GATEWAY_URL:-http://localhost:8000}
 # 상품 id (UUID). 시드 번호 1~5 로 줘도 된다
@@ -28,11 +32,15 @@ admin_put() { # path json
   curl -sf -X PUT "$GATEWAY_URL/api/admin/products/$PRODUCT_ID$1" -H "$(auth "$ADMIN")" \
     -H 'Content-Type: application/json' -d "$2" > /dev/null
 }
-order() { # key unitPrice → "status body"
-  local out
-  out=$(curl -s -w '\n%{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$USER_ID")" \
-    -H 'Content-Type: application/json' -H "Idempotency-Key: $1" \
-    -d "{\"lines\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1,\"unitPrice\":$2}],\"pointAmount\":0}")
+order() { # key unitPrice → "status body". Gateway rate limit(429)은 서비스에 가기 전 거절이라 기다렸다 다시 보낸다
+  local out _
+  for _ in $(seq 1 30); do
+    out=$(curl -s -w '\n%{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$USER_ID")" \
+      -H 'Content-Type: application/json' -H "Idempotency-Key: $1" \
+      -d "{\"lines\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1,\"unitPrice\":$2}],\"pointAmount\":0}")
+    [ "$(tail -n1 <<< "$out")" = 429 ] || break
+    sleep 1
+  done
   echo "$(tail -n1 <<< "$out") $(head -n -1 <<< "$out")"
 }
 
@@ -68,6 +76,7 @@ ok "주문 …${order_id: -8} 생성, 줄 가격 $changed"
 read -r code body <<< "$(order "$key" "$changed")"
 [ "$code" = 200 ] && [ "$(field orderId <<< "$body")" = "$order_id" ] || fail "같은 키 재요청 → $code $body"
 ok "같은 키 재요청은 같은 주문 (200)"
+pay_order "$GATEWAY_URL/api" "$order_id" -H "$(auth "$USER_ID")" || fail "주문 …${order_id: -8} 결제 인증 실패"
 
 echo "== 14e. 장바구니: 가격 변경 표시, 장바구니 주문은 주문한 줄을 뺀다"
 cart=$(curl -sf "$GATEWAY_URL/api/cart" -H "$(auth "$USER_ID")")
@@ -77,6 +86,8 @@ ok "장바구니 담을 때 $original → 지금 $changed"
 out=$(curl -s -w '\n%{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$USER_ID")" -H 'Content-Type: application/json' \
   -d "{\"lines\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1,\"unitPrice\":$changed}],\"pointAmount\":0,\"fromCart\":true}")
 [ "$(tail -n1 <<< "$out")" = 201 ] || fail "장바구니 주문 → $(tail -n1 <<< "$out")"
+cart_order=$(head -n -1 <<< "$out" | field orderId)
+pay_order "$GATEWAY_URL/api" "$cart_order" -H "$(auth "$USER_ID")" || fail "장바구니 주문 결제 인증 실패"
 cart=$(curl -sf "$GATEWAY_URL/api/cart" -H "$(auth "$USER_ID")")
 grep -q "\"productId\":\"$PRODUCT_ID\"," <<< "$cart" && fail "주문한 상품이 장바구니에 남음: $cart"
 ok "장바구니 주문 201, 주문한 줄이 빠짐"

@@ -138,6 +138,28 @@ export async function requestCancellation(
   );
 }
 
+const paymentSubmission = z.object({
+  paymentKey: z.string().trim().min(1).max(200),
+  amount: z.number().int().nonnegative(),
+});
+
+export type PaymentSubmission = z.infer<typeof paymentSubmission>;
+
+/** 결제 인증 제출을 거절한 이유 (409 Problem Details 의 code, ADR 0043) */
+export type PaymentRejection = "NOT_AWAITING_PAYMENT" | "PAYMENT_KEY_MISMATCH" | "AMOUNT_MISMATCH";
+
+/**
+ * 결제 인증 결과를 주문에 낸다 (ADR 0043). 주문이 결제 대기(AWAITING_PAYMENT)일 때만 받고, 금액은 주문의 결제 금액과 같아야 한다.
+ * 접수되면(202) Saga 가 결제를 시작한다. 같은 paymentKey 로 다시 보내면 200(이미 접수됨). 결과는 주문·Saga 를 다시 읽어 본다.
+ * 409(결제 대기가 아님·다른 결제가 이미 접수됨·금액이 다름, problem.code), 404(남의 주문)는 ApiError
+ */
+export async function submitPayment(orderId: string, input: PaymentSubmission): Promise<void> {
+  await api<unknown>(`/api/orders/${encodeURIComponent(orderId)}/payment`, {
+    method: "POST",
+    body: JSON.stringify(paymentSubmission.parse(input)),
+  });
+}
+
 export async function getOrderSaga(orderId: string): Promise<OrderSaga> {
   return saga.parse(await api<unknown>(`/api/orders/${encodeURIComponent(orderId)}/saga`));
 }

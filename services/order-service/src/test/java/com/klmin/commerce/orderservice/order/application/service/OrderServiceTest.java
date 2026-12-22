@@ -8,6 +8,7 @@ import com.klmin.commerce.orderservice.order.application.port.in.GetOrderQuery;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderResult;
 import com.klmin.commerce.orderservice.order.application.port.in.SagaReplyCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentCommand;
 import com.klmin.commerce.orderservice.order.application.port.out.LoadOrderPort;
 import com.klmin.commerce.orderservice.order.application.port.out.OrderEventPort;
 import com.klmin.commerce.orderservice.order.application.port.out.OrderSagaPort;
@@ -17,6 +18,7 @@ import com.klmin.commerce.orderservice.order.domain.Money;
 import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderSaga;
 import com.klmin.commerce.orderservice.order.domain.OrderStatus;
+import com.klmin.commerce.orderservice.order.domain.PaymentConflictException;
 import com.klmin.commerce.orderservice.order.domain.Points;
 import com.klmin.commerce.orderservice.order.domain.SagaEventType;
 import com.klmin.commerce.orderservice.order.domain.SagaState;
@@ -70,6 +72,16 @@ class OrderServiceTest {
 
     private void reply(Order order, SagaEventType type) {
         service.handle(UUID.randomUUID(), new SagaReplyCommand(order.id(), type, type.name().endsWith("FAILED") ? "why" : null));
+    }
+
+    /** 결제 인증 대기에서 주문한 사용자가 결제 인증을 보낸다 (ADR 0043) */
+    private boolean submit(Order order) {
+        return submit(order, uid(1), "pk-1");
+    }
+
+    private boolean submit(Order order, UUID userId, String paymentKey) {
+        return service.submitPayment(new SubmitPaymentCommand(order.id(), userId, paymentKey,
+                order.paidAmount().value()));
     }
 
     @Test
@@ -168,12 +180,16 @@ class OrderServiceTest {
 
         reply(order, STOCK_RESERVED);
         reply(order, POINT_USED);
+        // 결제 인증을 기다린다: 보낼 커맨드가 없다 (ADR 0043)
+        assertThat(sagas.store.get(order.id()).state()).isEqualTo(SagaState.AWAITING_PAYMENT);
+        assertThat(sent.log).last().isEqualTo("usePoint:" + order.id() + ":" + uid(1) + ":1000");
+        assertThat(submit(order)).isTrue();
         reply(order, PAYMENT_APPROVED);
 
         assertThat(sent.log).containsExactly(
                 "reserveStock:" + order.id(),
                 "usePoint:" + order.id() + ":" + uid(1) + ":1000",
-                "pay:" + order.id() + ":" + uid(1) + ":1500",
+                "pay:" + order.id() + ":" + uid(1) + ":1500:pk-1",
                 "completed:" + order.id());
         assertThat(orders.store.get(order.id()).status()).isEqualTo(OrderStatus.COMPLETED);
         assertThat(sagas.store.get(order.id()).state()).isEqualTo(SagaState.COMPLETED);
@@ -185,6 +201,7 @@ class OrderServiceTest {
     void lateReplyAfterFinish_doesNotRecordOutcomeAgain() {
         Order order = place(uid(1), 0L);
         reply(order, STOCK_RESERVED);
+        submit(order);
         reply(order, PAYMENT_APPROVED);
 
         // 다른 messageId 로 늦게 온 같은 응답: Saga 는 이미 끝나 Ignore
@@ -199,6 +216,7 @@ class OrderServiceTest {
         Order order = place(uid(1), 1_000L);
         reply(order, STOCK_RESERVED);
         reply(order, POINT_USED);
+        submit(order);
 
         reply(order, PAYMENT_FAILED);
         reply(order, POINT_REFUNDED);
@@ -234,13 +252,14 @@ class OrderServiceTest {
         reply(order, STOCK_RESERVED);
         reply(order, SagaEventType.COUPON_USED);
         reply(order, POINT_USED);
+        submit(order);
         reply(order, PAYMENT_APPROVED);
 
         assertThat(sent.log).containsExactly(
                 "reserveStock:" + order.id(),
                 "useCoupon:" + order.id() + ":" + COUPON + ":1000:2500",
                 "usePoint:" + order.id() + ":" + uid(1) + ":500",
-                "pay:" + order.id() + ":" + uid(1) + ":1000",
+                "pay:" + order.id() + ":" + uid(1) + ":1000:pk-1",
                 "completed:" + order.id());
         assertThat(sagas.store.get(order.id()).couponUsed()).isTrue();
     }
@@ -265,6 +284,7 @@ class OrderServiceTest {
         reply(order, STOCK_RESERVED);
         reply(order, SagaEventType.COUPON_USED);
         reply(order, POINT_USED);
+        submit(order);
 
         reply(order, PAYMENT_FAILED);
         reply(order, POINT_REFUNDED);
@@ -356,6 +376,67 @@ class OrderServiceTest {
                 .isInstanceOf(OrderNotFoundException.class);
     }
 
+    // ADR 0043: 결제 인증 받기
+    @Test
+    void submitPayment_onlyOwner_otherUserGetsNotFound_andNothingSent() {
+        Order order = place(uid(1), 0L);
+        reply(order, STOCK_RESERVED);
+        int before = sent.log.size();
+        int updates = sagas.updates;
+
+        assertThatThrownBy(() -> submit(order, uid(2), "pk-1")).isInstanceOf(OrderNotFoundException.class);
+        assertThatThrownBy(() -> service.submitPayment(new SubmitPaymentCommand(UUID.randomUUID(), uid(1), "pk-1",
+                2_500L))).isInstanceOf(OrderNotFoundException.class);
+
+        assertThat(sent.log).hasSize(before);
+        assertThat(sagas.updates).isEqualTo(updates);
+        assertThat(sagas.store.get(order.id()).state()).isEqualTo(SagaState.AWAITING_PAYMENT);
+    }
+
+    @Test
+    void submitPayment_movesToPaying_andSendsPayWithKey_thenDuplicateReturnsFalseWithoutSecondPay() {
+        Order order = place(uid(1), 0L);
+        reply(order, STOCK_RESERVED);
+
+        assertThat(submit(order)).isTrue();
+
+        OrderSaga saga = sagas.store.get(order.id());
+        assertThat(saga.state()).isEqualTo(SagaState.PAYING);
+        assertThat(saga.paymentKey()).isEqualTo("pk-1");
+        assertThat(saga.awaitingPaymentEndedAt()).contains(NOW);
+        assertThat(sent.log).last().isEqualTo("pay:" + order.id() + ":" + uid(1) + ":2500:pk-1");
+        int before = sent.log.size();
+        int updates = sagas.updates;
+
+        // 새로고침으로 같은 결제 인증이 다시 와도 Pay 를 다시 보내지 않는다
+        assertThat(submit(order)).isFalse();
+
+        assertThat(sent.log).hasSize(before);
+        assertThat(sagas.updates).isEqualTo(updates);
+    }
+
+    @Test
+    void submitPayment_conflicts_doNotSendPay() {
+        Order order = place(uid(1), 0L);
+
+        // 아직 재고 예약 중
+        assertThatThrownBy(() -> submit(order))
+                .isInstanceOfSatisfying(PaymentConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(PaymentConflictException.Code.NOT_AWAITING_PAYMENT));
+        reply(order, STOCK_RESERVED);
+        // 금액이 다름
+        assertThatThrownBy(() -> service.submitPayment(new SubmitPaymentCommand(order.id(), uid(1), "pk-1", 2_499L)))
+                .isInstanceOfSatisfying(PaymentConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(PaymentConflictException.Code.AMOUNT_MISMATCH));
+        submit(order);
+        // 다른 결제 인증
+        assertThatThrownBy(() -> submit(order, uid(1), "pk-2"))
+                .isInstanceOfSatisfying(PaymentConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(PaymentConflictException.Code.PAYMENT_KEY_MISMATCH));
+
+        assertThat(sent.log).filteredOn(l -> l.startsWith("pay:")).hasSize(1);
+    }
+
     static class InMemoryOrders implements LoadOrderPort, SaveOrderPort {
 
         final Map<UUID, Order> store = new HashMap<>();
@@ -399,9 +480,10 @@ class OrderServiceTest {
 
         @Override
         public List<com.klmin.commerce.orderservice.order.application.port.in.StuckSagaResult> findStuckSagas(
-                Instant updatedBefore, int limit) {
+                Instant updatedBefore, Instant awaitingPaymentBefore, int limit) {
             return store.values().stream()
-                    .filter(s -> !s.state().isFinished() && !s.updatedAt().isAfter(updatedBefore))
+                    .filter(s -> !s.state().isFinished() && !s.updatedAt().isAfter(
+                            s.state().isAwaitingUser() ? awaitingPaymentBefore : updatedBefore))
                     .sorted(java.util.Comparator.comparing(OrderSaga::updatedAt))
                     .limit(limit)
                     .map(s -> new com.klmin.commerce.orderservice.order.application.port.in.StuckSagaResult(
@@ -423,7 +505,8 @@ class OrderServiceTest {
         private static OrderSaga copy(OrderSaga s) {
             return OrderSaga.restore(s.orderId(), s.userId(), s.pointAmount(), s.paidAmount(), s.couponDiscount(),
                     s.state(), s.pointUsed(), s.couponUsed(), s.failureReason(), s.stepResends(), s.cancelRequested(),
-                    s.afterCompletion(), s.currentCancel(), s.history(), s.createdAt(), s.updatedAt());
+                    s.afterCompletion(), s.currentCancel(), s.paymentKey(), s.history(), s.createdAt(),
+                    s.updatedAt());
         }
     }
 
@@ -468,8 +551,8 @@ class OrderServiceTest {
         }
 
         @Override
-        public void pay(UUID orderId, UserId userId, Money amount) {
-            log.add("pay:" + orderId + ":" + userId.value() + ":" + amount.value());
+        public void pay(UUID orderId, UserId userId, Money amount, String paymentKey) {
+            log.add("pay:" + orderId + ":" + userId.value() + ":" + amount.value() + ":" + paymentKey);
         }
 
         @Override

@@ -116,7 +116,9 @@ stateDiagram-v2
     [*] --> RESERVING_STOCK: 주문 생성
     RESERVING_STOCK --> USING_POINT: StockReserved
     RESERVING_STOCK --> CANCELLED: StockReservationFailed
-    USING_POINT --> PAYING: PointUsed
+    USING_POINT --> AWAITING_PAYMENT: PointUsed
+    AWAITING_PAYMENT --> PAYING: 결제 인증 (ADR 0043)
+    AWAITING_PAYMENT --> REFUNDING_POINT: 결제 시간 지남·사용자 취소
     USING_POINT --> RELEASING_STOCK: PointUseFailed
     PAYING --> COMPLETED: PaymentApproved
     PAYING --> REFUNDING_POINT: PaymentFailed
@@ -134,7 +136,8 @@ stateDiagram-v2
 ```
 
 그림에서 줄인 부분:
-- 포인트를 쓰지 않으면 `USING_POINT` 를, 결제 금액이 0 이면 `PAYING` 을 건너뛴다
+- 포인트를 쓰지 않으면 `USING_POINT` 를, 결제 금액이 0 이면 `AWAITING_PAYMENT`·`PAYING` 을 건너뛴다
+- `AWAITING_PAYMENT` 는 사용자가 결제창에서 인증하기를 기다린다(보낸 커맨드 없음). 화면이 `POST /orders/{id}/payment` 로 결제 인증 키·금액을 보내면 `Pay` 를 보낸다. `saga.timeout.awaiting-payment`(기본 10분) 동안 오지 않거나 사용자가 취소하면 결제 취소 없이 역순 보상한다(`PAYMENT_WAIT_EXPIRED`, [ADR 0043](adr/0043-toss-payments-test-integration.md))
 - 포인트를 차감하지 않았으면 보상에서 `REFUNDING_POINT` 를 건너뛴다
 - 완료 후 취소는 `COMPLETED → CANCELLING_PAYMENT → REFUNDING_POINT → RETURNING_STOCK → CANCELLED` 순서다. 팔린 재고는 해제(`ReleaseStock`)가 아니라 반환(`ReturnStock`)이다
 - 진행 중 취소 요청은 상태를 바로 바꾸지 않는다. 다음 정방향 성공 응답(`StockReserved`·`PointUsed`·`PaymentApproved`)이 오면 다음 단계 대신 보상으로 간다(`PaymentApproved` 면 `CANCELLING_PAYMENT`)

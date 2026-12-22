@@ -82,7 +82,7 @@ flowchart LR
 
     kafka --> inventory[inventory-service\ninventory_db]
     kafka --> point[point-service\npoint_db]
-    kafka --> payment[payment-service\npayment_db · 가짜 PG\n서킷 브레이커 · 조회 보정 · 환불]
+    kafka --> payment[payment-service\npayment_db · 가짜 PG·토스\n서킷 브레이커 · 조회 보정 · 환불]
     inventory -- inventory.reply --> kafka
     point -- point.reply --> kafka
     payment -- payment.reply --> kafka
@@ -97,8 +97,9 @@ flowchart LR
 ```
 
 ```
-정방향:       RESERVING_STOCK -> USING_COUPON -> USING_POINT -> PAYING -> COMPLETED
+정방향:       RESERVING_STOCK -> USING_COUPON -> USING_POINT -> AWAITING_PAYMENT -(결제 인증)-> PAYING -> COMPLETED
 보상:         (실패) -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
+결제 대기:    AWAITING_PAYMENT -(시간 지남·사용자 취소)-> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
 결제 포기:    PAYING -(응답 없음)-> CANCELLING_PAYMENT -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
 완료 후 취소: COMPLETED -> PARTIAL_REFUNDING_PAYMENT -> PARTIAL_REFUNDING_POINT -> PARTIAL_RESTORING_COUPON
               -> PARTIAL_RETURNING_STOCK -> COMPLETED (남은 줄 있음) / CANCELLED (모든 줄 취소)
@@ -259,7 +260,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 ## 구성
 
 ```
-services/      order(오케스트레이터·장바구니), inventory, point, payment(가짜 PG), notification,
+services/      order(오케스트레이터·장바구니), inventory, point, payment(가짜 PG·토스), notification,
                product(상품·가격·카테고리·이미지), search(Elasticsearch), auth(SAS 로그인·토큰), gateway(BFF)
 libs/          messaging-contract(메시지 스키마), outbox(저장 + relay)
 frontend/      화면 SPA (pnpm workspace): apps/web 사용자, apps/admin 관리자, apps/auth 인증,

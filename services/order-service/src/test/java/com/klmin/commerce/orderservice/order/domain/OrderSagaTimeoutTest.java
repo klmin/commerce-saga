@@ -42,6 +42,11 @@ class OrderSagaTimeoutTest {
         saga.handle(event, event.name().endsWith("FAILED") ? "why" : null, saga.updatedAt().plusSeconds(1));
     }
 
+    /** 결제 인증 대기에서 결제 인증을 받아 결제 단계로 (ADR 0043) */
+    private static void submit(OrderSaga saga) {
+        saga.submitPayment("pk-1", saga.paidAmount(), saga.updatedAt().plusSeconds(1));
+    }
+
     @Test
     void beforeStepTimeout_doesNothing() {
         OrderSaga saga = start(0L);
@@ -111,10 +116,11 @@ class OrderSagaTimeoutTest {
         OrderSaga saga = start(3_000L);
         reply(saga, STOCK_RESERVED);
         reply(saga, POINT_USED);
+        submit(saga);
 
-        // 결과가 애매하므로 재고·포인트보다 오래 다시 묻는다
+        // 결과가 애매하므로 재고·포인트보다 오래 다시 묻는다. 받은 결제 인증 키를 그대로 싣는다
         for (int i = 0; i < MAX_PAYMENT_RESENDS; i++) {
-            assertThat(timeout(saga)).isEqualTo(new SagaAction.Pay(Money.of(7_000L)));
+            assertThat(timeout(saga)).isEqualTo(new SagaAction.Pay(Money.of(7_000L), "pk-1"));
         }
         assertThat(saga.state()).isEqualTo(SagaState.PAYING);
 
@@ -137,6 +143,7 @@ class OrderSagaTimeoutTest {
     void cancellingPayment_withoutPointUse_goesToReleaseStock() {
         OrderSaga saga = start(0L);
         reply(saga, STOCK_RESERVED);
+        submit(saga);
         for (int i = 0; i <= MAX_PAYMENT_RESENDS; i++) {
             timeout(saga);
         }
@@ -150,6 +157,7 @@ class OrderSagaTimeoutTest {
     void cancellingPayment_ignoresLateApprovalOrFailure_andKeepsResendingCancel() {
         OrderSaga saga = start(0L);
         reply(saga, STOCK_RESERVED);
+        submit(saga);
         for (int i = 0; i <= MAX_PAYMENT_RESENDS; i++) {
             timeout(saga);
         }
@@ -173,6 +181,7 @@ class OrderSagaTimeoutTest {
         OrderSaga saga = start(3_000L);
         reply(saga, STOCK_RESERVED);
         reply(saga, POINT_USED);
+        submit(saga);
         reply(saga, PAYMENT_FAILED);
         assertThat(saga.state()).isEqualTo(SagaState.REFUNDING_POINT);
 

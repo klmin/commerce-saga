@@ -47,7 +47,8 @@ class SagaMetrics implements MeterBinder {
             if (state.isFinished()) {
                 continue;
             }
-            String phase = state.isCompensating() ? "compensating" : "forward";
+            // 결제 인증 대기는 서비스가 아니라 사용자를 기다린다. 멈춘 Saga 경보(phase="forward")에서 뺀다 (ADR 0043)
+            String phase = state.isCompensating() ? "compensating" : state.isAwaitingUser() ? "awaiting_user" : "forward";
             Gauge.builder("commerce.saga.active", this, m -> m.state(state).count())
                     .tag("state", state.name())
                     .tag("phase", phase)

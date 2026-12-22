@@ -56,7 +56,16 @@ fake-pg:
 
 # 결제 보정 (ADR 0007): UNKNOWN 결제를 PG 조회로 확정, 취소된 주문의 승인 결제를 PG 환불
 #   not-found-after: PG 에 거래가 계속 없으면 이 시간 뒤 거절로 확정 (PG 최대 처리 시간보다 길게)
+# 결제 PG (ADR 0043): fake(가짜 PG, 기본: 로컬·CI·장애 시나리오) | toss(토스페이먼츠, 비밀 키는 TOSS_SECRET_KEY)
 payment:
+  gateway: ${PAYMENT_GATEWAY:fake}
+  toss:
+    base-url: ${TOSS_API_BASE_URL:https://api.tosspayments.com}
+    secret-key: ${TOSS_SECRET_KEY:}
+    # 화면 결제위젯의 클라이언트 키(공개 값, test_gck_…). GET /payments/checkout 으로 화면에 내려 준다
+    client-key: ${TOSS_CLIENT_KEY:}
+    connect-timeout: 3s
+    read-timeout: ${TOSS_READ_TIMEOUT:10s}
   reconcile:
     enabled: ${PAYMENT_RECONCILE_ENABLED:true}
     interval: ${PAYMENT_RECONCILE_INTERVAL:2s}

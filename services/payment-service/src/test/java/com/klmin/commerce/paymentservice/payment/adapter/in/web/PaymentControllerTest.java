@@ -58,7 +58,8 @@ class PaymentControllerTest {
     @Test
     void getByOrder_ownPayment() throws Exception {
         UUID orderId = UUID.randomUUID();
-        Payment payment = Payment.approved(UUID.randomUUID(), orderId, USER_1, Money.of(5_000L), "tx", Instant.now());
+        Payment payment = Payment.approved(UUID.randomUUID(), orderId, USER_1, Money.of(5_000L), null, "tx",
+                Instant.now());
         given(getPaymentUseCase.getPayment(new GetPaymentQuery(orderId, USER_1))).willReturn(payment);
 
         mvc.perform(get("/payments/orders/{id}", orderId).with(jwt().jwt(j -> j.subject(USER_1.toString()))))

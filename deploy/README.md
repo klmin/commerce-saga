@@ -92,6 +92,19 @@ Secret 이름·키는 `observability.alertmanager.discordWebhookSecret` 으로 �
 
 서비스의 trace·로그에는 `service.name`(= `spring.application.name`) 말고도 OTel 표준 resource 속성이 붙는다: `service.namespace`, `service.version`(이미지 태그), `deployment.environment.name`(`observability.environment`, 기본 `local`, EKS 는 `eks`), `service.instance.id`·`k8s.pod.name`·`k8s.node.name`·`k8s.namespace.name`. 파드 값은 Downward API 로 넣은 `OTEL_RESOURCE_ATTRIBUTES` 를 Spring Boot 가 읽는다(`templates/services.yaml`). replica 가 여럿이어도 어느 파드·노드의 trace·로그인지 보인다
 
+## 토스 테스트 결제 ([ADR 0043](../docs/adr/0043-toss-payments-test-integration.md))
+
+기본은 가짜 PG 다. 토스페이먼츠 결제위젯으로 바꾸려면 `values-eks.yaml` 의 `commerceValues.payment` 에 `gateway: toss` 와 클라이언트 키(공개 값, `test_gck_…`)를 넣고, 비밀 키(`test_gsk_…`)는 차트·Git 에 넣지 않고 Secret 으로 만든다. 둘 다 토스페이먼츠 개발자센터 → API 키 → **결제위젯 연동 키**의 테스트 키다(라이브 키·API 개별 연동 키는 차트가 렌더링을 거절한다). Secret 이 없으면 payment-service Pod 가 `CreateContainerConfigError` 로 뜨지 않는다: Secret 을 먼저 만들고 values 를 바꾼다
+
+```bash
+read -rs TOSS_SECRET_KEY   # test_gsk_... 붙여 넣고 Enter (셸 기록·화면에 남지 않게)
+kubectl -n commerce create secret generic toss-payments --from-literal=secret-key="$TOSS_SECRET_KEY"
+unset TOSS_SECRET_KEY
+# 키를 바꿀 때: 같은 명령에 --dry-run=client -o yaml | kubectl apply -f - 뒤 kubectl -n commerce rollout restart deploy/payment-service
+```
+
+되돌리기(`gateway: fake`)는 진행 중인 주문이 없을 때 한다. 토스로 승인된 주문의 취소·환불이 가짜 PG 로 가서 토스에서는 취소되지 않는다
+
 ## ArgoCD 로 올리기 (K-3, GitOps)
 
 `deploy/argocd/root.yaml`(app-of-apps) 하나만 apply 하면 ArgoCD 가 Git 에서 나머지를 가져와 맞춘다.

@@ -44,7 +44,8 @@ class OrderSagaControllerTest {
         Order order = Order.place(UUID.randomUUID(), UserId.of(uid(1)), List.of(OrderLine.of(pid(1), 1, 1_000L)), Points.ZERO, t0);
         OrderSaga saga = OrderSaga.start(order, t0);
         saga.handle(SagaEventType.STOCK_RESERVED, null, t0.plusSeconds(1));
-        saga.handle(SagaEventType.PAYMENT_FAILED, "declined", t0.plusSeconds(2));
+        saga.submitPayment("pk-1", saga.paidAmount(), t0.plusSeconds(2));
+        saga.handle(SagaEventType.PAYMENT_FAILED, "declined", t0.plusSeconds(3));
         given(getOrderSagaUseCase.getSaga(new GetOrderQuery(order.id(), uid(1)))).willReturn(saga);
 
         mvc.perform(get("/orders/{id}/saga", order.id()).with(jwt().jwt(j -> j.subject(uid(1).toString()))))
@@ -52,8 +53,10 @@ class OrderSagaControllerTest {
                 .andExpect(jsonPath("$.state").value("RELEASING_STOCK"))
                 .andExpect(jsonPath("$.compensating").value(true))
                 .andExpect(jsonPath("$.failureReason").value("declined"))
-                .andExpect(jsonPath("$.history.length()").value(3))
-                .andExpect(jsonPath("$.history[2].event").value("PAYMENT_FAILED"));
+                .andExpect(jsonPath("$.history.length()").value(4))
+                .andExpect(jsonPath("$.history[1].state").value("AWAITING_PAYMENT"))
+                .andExpect(jsonPath("$.history[2].event").value(OrderSaga.PAYMENT_SUBMITTED))
+                .andExpect(jsonPath("$.history[3].event").value("PAYMENT_FAILED"));
     }
 
     @Test

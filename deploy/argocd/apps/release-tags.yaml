@@ -1,20 +1,20 @@
 # release 워크플로가 쓴다 (release/eks 에만 있다, scripts/release-plan.sh). 손으로 고치지 않는다
 # 이미지마다 마지막으로 다시 빌드된 main 커밋. 이번에 안 바뀐 이미지는 이전 태그 그대로 → 그 Deployment 는 롤링하지 않는다
-releasedCommit: 47aa4b0920b5518f578d2b920a489379a7f94bd7
+releasedCommit: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
 commerceValues:
   image:
     tags:
-      auth-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      product-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      search-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      coupon-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      order-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      inventory-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      point-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      payment-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      notification-service: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      gateway: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      web: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      admin: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      auth: 47aa4b0920b5518f578d2b920a489379a7f94bd7
-      connect: 47aa4b0920b5518f578d2b920a489379a7f94bd7
+      auth-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      product-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      search-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      coupon-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      order-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      inventory-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      point-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      payment-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      notification-service: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      gateway: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      web: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      admin: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      auth: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
+      connect: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
