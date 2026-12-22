@@ -253,7 +253,7 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
    unset TOSS_SECRET_KEY
    ```
 4. deploy-ec2 를 다시 돌린다. `deploy.sh` 가 파라미터를 복호화해 root 만 읽는 `/var/lib/commerce-saga/secret.env` 에 두고 payment-service 에만 환경 변수로 넘긴다.
-   파라미터가 없거나 테스트 키가 아니면 배포가 멈춘다(값은 출력하지 않는다). 키를 바꾸면 put-parameter 뒤 다시 배포 → payment-service 만 롤링된다
+   파라미터가 없거나 테스트 키가 아니면 배포가 멈춘다(값은 출력하지 않는다). 클라이언트 키도 `test_gck_` + 영문·숫자·`_` 가 아니면 멈추고, 공개 값이라 그 값을 그대로 보여 준다(문서에서 복사할 때 끝의 `.` 이 따라오기 쉽다). 키를 바꾸면 put-parameter 뒤 다시 배포 → payment-service 만 롤링된다
 5. 확인: 사용자 화면에서 주문 → 결제위젯 → 테스트 카드로 결제 → 주문 완료. 토스 개발자센터의 테스트 결제 내역에도 보인다
 
 - 비밀 키는 서버의 `docker inspect payment-service` 에는 보인다(root 만). 서버 셸에 들어올 수 있는 사람은 이미 DB 비밀번호도 본다
