@@ -81,7 +81,7 @@ main 머지 → ci: 마지막 배포 이후 main 커밋들의 CI 가 끝나고 �
 - release 커밋은 부모가 (이전 release 커밋, 이번 main 커밋)이라 `release/eks` 는 force push 없이 앞으로만 간다. `git log --first-parent origin/release/eks` 가 배포 이력이다
 - EKS 의 ArgoCD 는 `release/eks` 를 본다(`deploy/argocd/eks/root.yaml`). `release-tags.yaml` 은 apps 차트(`templates/commerce-saga.yaml`)가 `.Files` 로 직접 읽어서 이미 등록된 root 를 다시 apply 하지 않아도 된다. CI 에는 클러스터 권한이 없다
 - 머지가 몰리면 한 번에 하나씩 돈다. 대기 중인 실행은 GitHub 가 최신 것 하나만 남긴다(건너뛴 커밋의 변경은 다음 실행에 포함된다)
-- main CI 가 실패하면 같은 워크플로가 뒤 커밋에서 통과할 때까지 release 가 멈춘다(backend 는 실패한 커밋이 범위에 남아 있는 동안). 일시 실패면 그 CI 를 다시 돌려(Re-run failed jobs) 통과시키면 `release-retry` 가 release 를 다시 돌린다(마지막 release 가 실패했고, 대기·실행 중인 release 가 없고, main 최신이 아직 배포되지 않았을 때. release 가 main push 로만 돌아 예전에는 다음 머지나 손으로 다시 돌려야 했다). backend 를 뒤 커밋이 고쳤다면 고친 커밋의 CI 통과를 확인하고 Actions 에서 release 를 수동 실행하며 `ci_from` = 고친 커밋(그 커밋부터만 판정)
+- main CI 가 실패하면 같은 워크플로가 뒤 커밋에서 통과할 때까지 release 가 멈춘다(backend 는 실패한 커밋이 범위에 남아 있는 동안). 일시 실패면 그 CI 를 다시 돌려(Re-run failed jobs) 통과시키면 `release-retry` 가 release 를 다시 돌린다(마지막 release 가 실패했고, 대기·실행 중인 release 가 없고, main 최신이 아직 배포되지 않았을 때. release 가 main push 로만 돌아 예전에는 다음 머지나 손으로 다시 돌려야 했다). `release-retry` 가 띄운 release 는 GITHUB_TOKEN 이 시작한 실행이라 끝나도 `deploy-ec2`(`workflow_run`)가 뜨지 않아서, release 의 마지막 단계가 `deploy-ec2` 를 직접 띄운다(2026-12-22 이 빈틈으로 EC2 배포를 손으로 돌렸다). backend 를 뒤 커밋이 고쳤다면 고친 커밋의 CI 통과를 확인하고 Actions 에서 release 를 수동 실행하며 `ci_from` = 고친 커밋(그 커밋부터만 판정)
 - 로컬·CI 검증용 ArgoCD(`deploy/argocd/root.yaml`)는 `main` 을 보고 `image.tags` 없이 공통 태그를 쓴다. 자세한 구성은 [deploy/README.md](../deploy/README.md), 결정은 [ADR 0014](adr/0014-k8s-deployment.md)
 
 **롤백**: 옛 release 커밋으로 브랜치를 되돌린다. 그 커밋의 `release-tags.yaml` 이 가리키는 이미지가 GHCR 에 남아 있다.
