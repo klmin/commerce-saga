@@ -45,19 +45,22 @@ site() { sed -n "s/^$1=//p" "$STATE/site.env" | tail -1; }
   umask 077
   : > "$STATE/secret.env"
   if [ "$(site PAYMENT_GATEWAY)" = toss ]; then
-    # 클라이언트 키는 화면이 결제위젯을 열 때 쓰는 공개 값이라 그대로 보여 준다(복사할 때 붙은 끝의 "." 같은 것을 바로 찾게).
-    # 형식이 틀리면 배포는 되지만 결제창이 "인증되지 않은 클라이언트 키"로 뜨지 않는다(2026-12-22) → 여기서 멈춘다
+    # 클라이언트 키는 화면이 결제창을 열 때 쓰는 공개 값이라 그대로 보여 준다(복사할 때 붙은 끝의 "." 같은 것을 바로 찾게).
+    # 형식이 틀리면 배포는 되지만 결제창이 "인증되지 않은 클라이언트 키"로 뜨지 않는다(2026-12-22) → 여기서 멈춘다.
+    # 테스트 키 두 종류: 결제위젯 연동 키 test_gck_/test_gsk_, API 개별 연동 키 test_ck_/test_sk_(결제창, 사업자 없이 받음).
+    # 화면은 클라이언트 키 접두사로 위젯·결제창을 고르고, 비밀 키는 같은 종류여야 한다(섞으면 토스가 INVALID_API_KEY)
     client=$(site TOSS_CLIENT_KEY)
-    [[ "$client" =~ ^test_gck_[A-Za-z0-9_]+$ ]] \
-      || { echo "TOSS_CLIENT_KEY 가 토스 결제위젯 테스트 클라이언트 키(test_gck_…)가 아니다: '$client'" >&2; exit 1; }
+    [[ "$client" =~ ^test_(g?)ck_[A-Za-z0-9_]+$ ]] \
+      || { echo "TOSS_CLIENT_KEY 가 토스 테스트 클라이언트 키(test_gck_… 또는 test_ck_…)가 아니다: '$client'" >&2; exit 1; }
+    kind=${BASH_REMATCH[1]}
     param=$(site TOSS_SECRET_KEY_PARAM)
     [ -n "$param" ] || { echo "site.env 에 TOSS_SECRET_KEY_PARAM 이 없다" >&2; exit 1; }
     key=$(aws ssm get-parameter --region "$AWS_REGION" --name "$param" \
       --with-decryption --query Parameter.Value --output text) \
       || { echo "토스 비밀 키 파라미터 $param 을 읽지 못했다: put-parameter 로 넣었는지 본다 (deploy/ec2/README.md)" >&2; exit 1; }
     # 테스트 키만 (ADR 0043: 실결제 없음). 값은 출력하지 않는다
-    [[ "$key" =~ ^test_gsk_[A-Za-z0-9_]+$ ]] \
-      || { echo "$param 이 토스 결제위젯 테스트 비밀 키(test_gsk_…)가 아니다" >&2; exit 1; }
+    [[ "$key" =~ ^test_${kind}sk_[A-Za-z0-9_]+$ ]] \
+      || { echo "$param 이 클라이언트 키(test_${kind}ck_…)와 짝인 토스 테스트 비밀 키(test_${kind}sk_…)가 아니다" >&2; exit 1; }
     echo "TOSS_SECRET_KEY=$key" > "$STATE/secret.env"
   fi
 )

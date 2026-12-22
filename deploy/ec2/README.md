@@ -237,24 +237,31 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 
 ## 토스 테스트 결제 ([ADR 0043](../../docs/adr/0043-toss-payments-test-integration.md))
 
-기본은 가짜 PG(화면에 "테스트 결제" 버튼)다. 토스페이먼츠 결제위젯으로 바꾸면 화면이 결제위젯을 띄우고 payment-service 가 토스 API 로 승인·조회·취소한다. **테스트 키만 받는다**(실결제 없음): 클라이언트 키 `test_gck_…`, 비밀 키 `test_gsk_…`. 토스페이먼츠 개발자센터 → API 키 → **결제위젯 연동 키**(API 개별 연동 키 `test_ck_`·`test_sk_` 는 결제위젯에 쓸 수 없다)
+기본은 가짜 PG(화면에 "테스트 결제" 버튼)다. 토스로 바꾸면 화면이 토스 결제창을 띄우고 payment-service 가 토스 API 로 승인·조회·취소한다. **테스트 키만 받는다**(실결제 없음). 토스페이먼츠 개발자센터 → API 키에서 둘 중 한 세트:
+
+| 키 세트 | 클라이언트 / 비밀 | 화면 | 받는 조건 |
+|---|---|---|---|
+| API 개별 연동 키 | `test_ck_…` / `test_sk_…` | 결제 버튼 → 토스 결제창(카드·간편결제) | 가입만 하면 "개발 연동 체험 상점"으로. 개발자센터 API 로그·테스트 결제내역에 보인다 |
+| 결제위젯 연동 키 | `test_gck_…` / `test_gsk_…` | 결제수단·약관을 화면 안에 그리는 결제위젯 | 전자결제 신청(사업자번호) 뒤. 신청 전에는 문서의 공용 키(`_docs_`)뿐이라 내 개발자센터에 기록이 남지 않는다 |
+
+화면은 클라이언트 키 접두사로 결제창·결제위젯을 고른다. 비밀 키는 같은 세트여야 한다(섞으면 토스가 `INVALID_API_KEY`)
 
 1. `terraform.tfvars` 에 PG 와 클라이언트 키(공개 값)
    ```hcl
    payment_gateway = "toss"
-   toss_client_key = "test_gck_..."
+   toss_client_key = "test_ck_..."   # 또는 test_gck_...
    ```
 2. `terraform apply`: 사이트 설정에 `PAYMENT_GATEWAY`·`TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY_PARAM`(비밀 키 파라미터 이름)이 들어가고, 인스턴스 역할이 그 파라미터 하나를 읽을 수 있게 된다
 3. 비밀 키는 Terraform 밖에서 SecureString 으로 넣는다(값이 state·사이트 설정에 남지 않게). 셸 기록에 남지 않게 입력받는다
    ```bash
-   read -rs TOSS_SECRET_KEY   # test_gsk_... 붙여 넣고 Enter (화면에 안 보임)
+   read -rs TOSS_SECRET_KEY   # test_sk_... (위젯이면 test_gsk_...) 붙여 넣고 Enter (화면에 안 보임)
    aws ssm put-parameter --region ap-northeast-2 --name "$(terraform output -raw toss_secret_key_param)" \
      --type SecureString --value "$TOSS_SECRET_KEY" --overwrite
    unset TOSS_SECRET_KEY
    ```
 4. deploy-ec2 를 다시 돌린다. `deploy.sh` 가 파라미터를 복호화해 root 만 읽는 `/var/lib/commerce-saga/secret.env` 에 두고 payment-service 에만 환경 변수로 넘긴다.
-   파라미터가 없거나 테스트 키가 아니면 배포가 멈춘다(값은 출력하지 않는다). 클라이언트 키도 `test_gck_` + 영문·숫자·`_` 가 아니면 멈추고, 공개 값이라 그 값을 그대로 보여 준다(문서에서 복사할 때 끝의 `.` 이 따라오기 쉽다). 키를 바꾸면 put-parameter 뒤 다시 배포 → payment-service 만 롤링된다
-5. 확인: 사용자 화면에서 주문 → 결제위젯 → 테스트 카드로 결제 → 주문 완료. 토스 개발자센터의 테스트 결제 내역에도 보인다
+   파라미터가 없거나 테스트 키가 아니거나 클라이언트 키와 세트가 다르면 배포가 멈춘다(값은 출력하지 않는다). 클라이언트 키도 `test_gck_`·`test_ck_` + 영문·숫자·`_` 가 아니면 멈추고, 공개 값이라 그 값을 그대로 보여 준다(문서에서 복사할 때 끝의 `.` 이 따라오기 쉽다). 키를 바꾸면 put-parameter 뒤 다시 배포 → payment-service 만 롤링된다
+5. 확인: 사용자 화면에서 주문 → 결제창(또는 결제위젯) → 결제 → 주문 완료. 내 키(`_docs_` 가 아닌 키)면 토스 개발자센터의 API 로그·테스트 결제내역에도 보인다
 
 - 비밀 키는 서버의 `docker inspect payment-service` 에는 보인다(root 만). 서버 셸에 들어올 수 있는 사람은 이미 DB 비밀번호도 본다
 - 되돌리기: `payment_gateway = "fake"` → apply → 다시 배포. 결제 대기 중이던 주문은 화면이 테스트 결제 버튼으로 바뀌고, 토스로 이미 승인된 주문의 취소·환불은 토스로 가지 않는다(가짜 PG 로 간다). 바꾸기 전에 진행 중인 주문이 없을 때 바꾼다

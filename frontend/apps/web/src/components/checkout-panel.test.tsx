@@ -11,9 +11,13 @@ const toss = vi.hoisted(() => {
     renderAgreement: vi.fn(async () => ({ destroy: vi.fn(async () => {}) })),
     requestPayment: vi.fn(async () => {}),
   };
+  const payment = { requestPayment: vi.fn(async () => {}) };
+  const sdk = { widgets: vi.fn(() => widgets), payment: vi.fn(() => payment) };
   return {
     widgets,
-    loadTossPayments: vi.fn(async () => ({ widgets: vi.fn(() => widgets) })),
+    payment,
+    sdk,
+    loadTossPayments: vi.fn(async () => sdk),
   };
 });
 
@@ -95,7 +99,7 @@ describe("결제 칸 고르기 (ADR 0043)", () => {
     toss.loadTossPayments.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          release = () => resolve({ widgets: vi.fn(() => toss.widgets) });
+          release = () => resolve(toss.sdk);
         }),
     );
     const { unmount } = renderPanel();
@@ -140,6 +144,51 @@ describe("결제 칸 고르기 (ADR 0043)", () => {
     renderPanel();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("결제창을 불러오지 못했습니다");
+  });
+
+  it("API 개별 연동 키면 결제위젯을 그리지 않고, 버튼으로 카드·간편결제 결제창을 연다", async () => {
+    fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_ck_dummy" }));
+    renderPanel();
+
+    const button = await screen.findByRole("button", { name: "카드·간편결제로 결제하기" });
+    expect(toss.loadTossPayments).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(toss.payment.requestPayment).toHaveBeenCalledTimes(1));
+    expect(toss.loadTossPayments).toHaveBeenCalledWith("test_ck_dummy");
+    expect(toss.sdk.payment).toHaveBeenCalledWith({ customerKey: "@@ANONYMOUS" });
+    expect(toss.sdk.widgets).not.toHaveBeenCalled();
+    expect(toss.payment.requestPayment).toHaveBeenCalledWith({
+      method: "CARD",
+      amount: { currency: "KRW", value: 24_700 },
+      orderId: ORDER_ID,
+      orderName: "키보드 외 1건",
+      successUrl: `${window.location.origin}/orders/${ORDER_ID}/payment/success`,
+      failUrl: `${window.location.origin}/orders/${ORDER_ID}/payment/fail`,
+    });
+  });
+
+  it("결제창을 닫으면 취소 안내, 다시 누를 수 있다", async () => {
+    fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_ck_dummy" }));
+    toss.payment.requestPayment.mockRejectedValueOnce(
+      Object.assign(new Error("closed"), { code: "USER_CANCEL" }),
+    );
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "카드·간편결제로 결제하기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("결제를 취소했습니다");
+    expect(screen.getByRole("button", { name: "카드·간편결제로 결제하기" })).toBeEnabled();
+  });
+
+  it("결제창을 열지 못하면 안내", async () => {
+    fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_ck_dummy" }));
+    toss.payment.requestPayment.mockRejectedValueOnce(
+      Object.assign(new Error("bad"), { code: "UNKNOWN" }),
+    );
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "카드·간편결제로 결제하기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("결제창을 열지 못했습니다");
   });
 
   it("설정을 읽지 못하면 안내", async () => {

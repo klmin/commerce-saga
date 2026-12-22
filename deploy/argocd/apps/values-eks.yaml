@@ -51,7 +51,7 @@ commerceValues:
   # payment:
   #   gateway: toss
   #   toss:
-  #     clientKey: test_gck_...
+  #     clientKey: test_ck_...   # 결제창 (결제위젯이면 test_gck_...)
 
   # TLS(도메인·인증서)를 붙이기 전까지는 LB 주소를 http 로 연다. 쿠키 Secure 는 공개 주소의 스킴(http 면 끔)으로 차트가 정한다
   services:

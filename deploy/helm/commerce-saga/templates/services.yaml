@@ -240,8 +240,8 @@ spec:
             - name: PAYMENT_GATEWAY
               value: {{ $pay.gateway | quote }}
             {{- if eq $pay.gateway "toss" }}
-            {{- if not (regexMatch "^test_gck_[A-Za-z0-9_]+$" ($pay.toss.clientKey | default "")) }}
-            {{- fail "payment.gateway=toss 면 payment.toss.clientKey 에 토스 결제위젯 테스트 클라이언트 키(test_gck_…)" }}
+            {{- if not (regexMatch "^test_g?ck_[A-Za-z0-9_]+$" ($pay.toss.clientKey | default "")) }}
+            {{- fail "payment.gateway=toss 면 payment.toss.clientKey 에 토스 테스트 클라이언트 키(test_gck_… 또는 test_ck_…)" }}
             {{- end }}
             - name: TOSS_CLIENT_KEY
               value: {{ $pay.toss.clientKey | quote }}
