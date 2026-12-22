@@ -94,10 +94,10 @@ Secret 이름·키는 `observability.alertmanager.discordWebhookSecret` 으로 �
 
 ## 토스 테스트 결제 ([ADR 0043](../docs/adr/0043-toss-payments-test-integration.md))
 
-기본은 가짜 PG 다. 토스페이먼츠 결제위젯으로 바꾸려면 `values-eks.yaml` 의 `commerceValues.payment` 에 `gateway: toss` 와 클라이언트 키(공개 값, `test_gck_…`)를 넣고, 비밀 키(`test_gsk_…`)는 차트·Git 에 넣지 않고 Secret 으로 만든다. 둘 다 토스페이먼츠 개발자센터 → API 키 → **결제위젯 연동 키**의 테스트 키다(라이브 키·API 개별 연동 키는 차트가 렌더링을 거절한다). Secret 이 없으면 payment-service Pod 가 `CreateContainerConfigError` 로 뜨지 않는다: Secret 을 먼저 만들고 values 를 바꾼다
+기본은 가짜 PG 다. 토스로 바꾸려면 `values-eks.yaml` 의 `commerceValues.payment` 에 `gateway: toss` 와 클라이언트 키(공개 값)를 넣고, 비밀 키는 차트·Git 에 넣지 않고 Secret 으로 만든다. 토스페이먼츠 개발자센터 → API 키의 테스트 키 한 세트: API 개별 연동 키 `test_ck_…`·`test_sk_…`(화면은 결제창, 가입만으로 받음) 또는 결제위젯 연동 키 `test_gck_…`·`test_gsk_…`(화면은 결제위젯, 전자결제 신청 뒤). 화면은 클라이언트 키 접두사로 고른다. 라이브 키는 차트가 렌더링을 거절한다. Secret 이 없으면 payment-service Pod 가 `CreateContainerConfigError` 로 뜨지 않는다: Secret 을 먼저 만들고 values 를 바꾼다
 
 ```bash
-read -rs TOSS_SECRET_KEY   # test_gsk_... 붙여 넣고 Enter (셸 기록·화면에 남지 않게)
+read -rs TOSS_SECRET_KEY   # test_sk_... (위젯이면 test_gsk_...) 붙여 넣고 Enter (셸 기록·화면에 남지 않게)
 kubectl -n commerce create secret generic toss-payments --from-literal=secret-key="$TOSS_SECRET_KEY"
 unset TOSS_SECRET_KEY
 # 키를 바꿀 때: 같은 명령에 --dry-run=client -o yaml | kubectl apply -f - 뒤 kubectl -n commerce rollout restart deploy/payment-service

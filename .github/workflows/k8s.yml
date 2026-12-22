@@ -96,9 +96,14 @@ jobs:
           echo "$toss" | grep -A1 "name: TOSS_CLIENT_KEY" | grep -q 'value: "test_gck_ci"'
           echo "$toss" | grep -A2 "name: TOSS_SECRET_KEY" | grep -q "secretKeyRef: { name: toss-payments, key: secret-key }"
           [ "$(echo "$toss" | grep -c "name: TOSS_SECRET_KEY")" = 1 ]
-          if helm template t "$chart" -s templates/services.yaml --set payment.gateway=toss --set payment.toss.clientKey=live_gck_ci > /dev/null 2>&1; then
-            echo "라이브 키가 렌더링됐다" >&2; exit 1
-          fi
+          # API 개별 연동 키(결제창)도 테스트 키면 받는다
+          helm template t "$chart" -s templates/services.yaml --set payment.gateway=toss --set payment.toss.clientKey=test_ck_ci \
+            | grep -A1 "name: TOSS_CLIENT_KEY" | grep -q 'value: "test_ck_ci"'
+          for live in live_gck_ci live_ck_ci; do
+            if helm template t "$chart" -s templates/services.yaml --set payment.gateway=toss --set payment.toss.clientKey=$live > /dev/null 2>&1; then
+              echo "라이브 키($live)가 렌더링됐다" >&2; exit 1
+            fi
+          done
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:

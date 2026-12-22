@@ -118,12 +118,27 @@ run "unknown_gateway" {
   expect_failures = [var.payment_gateway]
 }
 
+# API 개별 연동 키(결제창, 사업자 없이 받는 테스트 키)도 받는다
 run "toss_api_individual_key" {
   command = plan
 
   variables {
     payment_gateway = "toss"
     toss_client_key = "test_ck_abc"
+  }
+
+  assert {
+    condition     = contains(split("\n", aws_ssm_parameter.site_env.value), "TOSS_CLIENT_KEY=test_ck_abc")
+    error_message = "API 개별 연동 테스트 키가 사이트 설정에 들어가야 한다"
+  }
+}
+
+run "toss_api_individual_live_key" {
+  command = plan
+
+  variables {
+    payment_gateway = "toss"
+    toss_client_key = "live_ck_abc"
   }
 
   expect_failures = [var.toss_client_key]
