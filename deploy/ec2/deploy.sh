@@ -45,13 +45,16 @@ site() { sed -n "s/^$1=//p" "$STATE/site.env" | tail -1; }
   umask 077
   : > "$STATE/secret.env"
   if [ "$(site PAYMENT_GATEWAY)" = toss ]; then
-    # 클라이언트 키는 화면이 결제창을 열 때 쓰는 공개 값이라 그대로 보여 준다(복사할 때 붙은 끝의 "." 같은 것을 바로 찾게).
+    # 클라이언트 키는 공개 값이라 틀리면 그대로 보여 준다(복사할 때 붙은 끝의 "." 같은 것을 바로 찾게).
+    # 단, 이 자리에 비밀 키를 넣는 실수가 있어(2026-12-22) 클라이언트 키 모양일 때만. 배포 로그는 공개된다
     # 형식이 틀리면 배포는 되지만 결제창이 "인증되지 않은 클라이언트 키"로 뜨지 않는다(2026-12-22) → 여기서 멈춘다.
     # 테스트 키 두 종류: 결제위젯 연동 키 test_gck_/test_gsk_, API 개별 연동 키 test_ck_/test_sk_(결제창, 사업자 없이 받음).
     # 화면은 클라이언트 키 접두사로 위젯·결제창을 고르고, 비밀 키는 같은 종류여야 한다(섞으면 토스가 INVALID_API_KEY)
     client=$(site TOSS_CLIENT_KEY)
+    shown="'$client'"
+    [[ "$client" =~ ^(test|live)_g?ck_ && "$client" != *sk_* ]] || shown="(클라이언트 키 모양이 아니라 값은 숨김. 비밀 키를 넣지 않았는지 본다)"
     [[ "$client" =~ ^test_(g?)ck_[A-Za-z0-9_]+$ ]] \
-      || { echo "TOSS_CLIENT_KEY 가 토스 테스트 클라이언트 키(test_gck_… 또는 test_ck_…)가 아니다: '$client'" >&2; exit 1; }
+      || { echo "TOSS_CLIENT_KEY 가 토스 테스트 클라이언트 키(test_gck_… 또는 test_ck_…)가 아니다: $shown" >&2; exit 1; }
     kind=${BASH_REMATCH[1]}
     param=$(site TOSS_SECRET_KEY_PARAM)
     [ -n "$param" ] || { echo "site.env 에 TOSS_SECRET_KEY_PARAM 이 없다" >&2; exit 1; }
