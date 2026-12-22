@@ -28,3 +28,8 @@ alb_cloudfront_only = true
 
 # 계정에 GitHub OIDC 공급자가 이미 있으면
 # create_github_oidc_provider = false
+
+# 결제를 토스페이먼츠 테스트 결제위젯으로 (ADR 0043). 기본 fake(가짜 PG). 비밀 키는 여기 두지 않는다:
+# apply 뒤 outputs toss_secret_key_param 의 SecureString 파라미터에 넣고 다시 배포한다 (deploy/ec2/README.md)
+# payment_gateway = "toss"
+# toss_client_key = "test_gck_..."

@@ -234,6 +234,24 @@ spec:
               valueFrom:
                 secretKeyRef: { name: {{ $root.Values.rustfs.credentialsSecret }}, key: secret-key }
             {{- end }}
+            {{- if eq $name "payment-service" }}
+            {{- $pay := $root.Values.payment }}
+            # 결제 PG (ADR 0043). toss 면 클라이언트 키(공개 값)와 Secret 의 비밀 키
+            - name: PAYMENT_GATEWAY
+              value: {{ $pay.gateway | quote }}
+            {{- if eq $pay.gateway "toss" }}
+            {{- if not (regexMatch "^test_gck_[A-Za-z0-9_]+$" ($pay.toss.clientKey | default "")) }}
+            {{- fail "payment.gateway=toss 면 payment.toss.clientKey 에 토스 결제위젯 테스트 클라이언트 키(test_gck_…)" }}
+            {{- end }}
+            - name: TOSS_CLIENT_KEY
+              value: {{ $pay.toss.clientKey | quote }}
+            - name: TOSS_SECRET_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $pay.toss.secretKeySecret.name }}, key: {{ $pay.toss.secretKeySecret.key }} }
+            {{- else if ne $pay.gateway "fake" }}
+            {{- fail "payment.gateway 는 fake 또는 toss" }}
+            {{- end }}
+            {{- end }}
             {{- range $k, $v := $svc.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}

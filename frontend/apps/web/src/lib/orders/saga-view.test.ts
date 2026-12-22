@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  awaitingPayment,
   canCancel,
   cancelReasonText,
   failureMessage,
@@ -439,5 +440,106 @@ describe("화면 문구에 서버의 코드·영문 원인을 보이지 않는�
     expect(orderStatusLabel("SOMETHING_NEW").label).toBe("처리 중");
     expect(sagaStateLabel("SOMETHING_NEW")).toBe("처리 중");
     expect(sagaEventLabel("SOMETHING_NEW")).toBe("진행");
+  });
+});
+
+describe("결제 대기 (ADR 0043)", () => {
+  const reserved = h("STARTED", "STOCK_RESERVED", "POINT_USED");
+
+  it("결제 대기 중이면 결제 단계가 진행 중이고 무엇을 기다리는지 보인다", () => {
+    const steps = sagaSteps({ state: "AWAITING_PAYMENT", history: reserved }, withPointAndPay);
+    expect(statuses(steps)).toEqual({
+      stock: "done",
+      point: "done",
+      payment: "current:결제 기다리는 중",
+      done: "pending",
+    });
+    expect(sagaStateLabel("AWAITING_PAYMENT")).toBe("결제 대기");
+  });
+
+  it("결제를 내면 결제 중, 승인되면 완료", () => {
+    const submitted = [...reserved, ...h("PAYMENT_SUBMITTED")];
+    expect(
+      statuses(sagaSteps({ state: "PAYING", history: submitted }, withPointAndPay)).payment,
+    ).toBe("current");
+    expect(
+      statuses(
+        sagaSteps(
+          { state: "COMPLETED", history: [...submitted, ...h("PAYMENT_APPROVED")] },
+          withPointAndPay,
+        ),
+      ),
+    ).toEqual({ stock: "done", point: "done", payment: "done", done: "done" });
+    expect(sagaEventLabel("PAYMENT_SUBMITTED")).toBe("결제 요청");
+    expect(historyKind({ event: "PAYMENT_SUBMITTED", state: "AWAITING_PAYMENT" })).toBe("forward");
+    expect(historyKind({ event: "PAYMENT_SUBMITTED", state: "PAYING" })).toBe("forward");
+  });
+
+  it("결제하지 않은 채 시간이 지나면 결제 취소 없이 포인트 환불 → 재고 해제", () => {
+    const expired = [...reserved, ...h("PAYMENT_WAIT_EXPIRED")];
+    const refunding = sagaSteps({ state: "REFUNDING_POINT", history: expired }, withPointAndPay);
+    expect(statuses(refunding)).toEqual({
+      stock: "done",
+      point: "current:포인트 환불 중",
+      payment: "failed:결제 시간 지남",
+      done: "pending",
+    });
+    const cancelled = sagaSteps(
+      { state: "CANCELLED", history: [...expired, ...h("POINT_REFUNDED", "STOCK_RELEASED")] },
+      withPointAndPay,
+    );
+    expect(statuses(cancelled)).toEqual({
+      stock: "undone:재고 해제",
+      point: "undone:포인트 환불",
+      payment: "failed:결제 시간 지남",
+      done: "failed",
+    });
+    expect(historyKind({ event: "PAYMENT_WAIT_EXPIRED", state: "REFUNDING_POINT" })).toBe(
+      "failure",
+    );
+    expect(sagaEventLabel("PAYMENT_WAIT_EXPIRED")).toBe("결제 시간 지남, 되돌리기 시작");
+  });
+
+  it("결제 시간이 지난 주문의 문구: 되돌리는 중과 끝난 뒤", () => {
+    const history = [...reserved, ...h("PAYMENT_WAIT_EXPIRED")];
+    expect(failureMessage({ state: "REFUNDING_POINT", failureReason: "x", history })).toBe(
+      "결제하지 않은 채 시간이 지나 주문을 취소하는 중입니다",
+    );
+    expect(failureMessage({ state: "CANCELLED", failureReason: "x", history })).toBe(
+      "결제하지 않은 채 시간이 지나 주문을 취소했습니다",
+    );
+  });
+
+  it("결제 대기 중 취소하면 결제 단계는 진행하지 않은 것으로", () => {
+    const steps = sagaSteps(
+      {
+        state: "CANCELLED",
+        history: [...reserved, ...h("CANCEL_REQUESTED", "POINT_REFUNDED", "STOCK_RELEASED")],
+      },
+      withPointAndPay,
+    );
+    expect(statuses(steps)).toEqual({
+      stock: "undone:재고 해제",
+      point: "undone:포인트 환불",
+      payment: "skipped:진행 안 함",
+      done: "failed",
+    });
+    expect(steps.at(-1)?.label).toBe("주문 취소");
+  });
+
+  it("결제 버튼은 결제 대기이고 낼 돈이 있고 취소를 요청하지 않은 진행 중 주문에만", () => {
+    const order = { status: "PENDING", paidAmount: 24_700, cancelRequestedAt: null };
+    expect(awaitingPayment({ state: "AWAITING_PAYMENT" }, order)).toBe(true);
+    expect(awaitingPayment({ state: "PAYING" }, order)).toBe(false);
+    expect(awaitingPayment({ state: "AWAITING_PAYMENT" }, { ...order, paidAmount: 0 })).toBe(false);
+    expect(
+      awaitingPayment(
+        { state: "AWAITING_PAYMENT" },
+        { ...order, cancelRequestedAt: "2026-12-21T00:00:00Z" },
+      ),
+    ).toBe(false);
+    expect(awaitingPayment({ state: "AWAITING_PAYMENT" }, { ...order, status: "CANCELLED" })).toBe(
+      false,
+    );
   });
 });

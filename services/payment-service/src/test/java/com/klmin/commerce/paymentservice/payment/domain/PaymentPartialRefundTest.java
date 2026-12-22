@@ -17,7 +17,7 @@ class PaymentPartialRefundTest {
     private static final UUID USER = UUID.fromString("01900000-0000-7000-8001-000000000001");
 
     private static Payment approved(long amount) {
-        return Payment.approved(UUID.randomUUID(), UUID.randomUUID(), USER, Money.of(amount), "tx", NOW);
+        return Payment.approved(UUID.randomUUID(), UUID.randomUUID(), USER, Money.of(amount), null, "tx", NOW);
     }
 
     @Test
@@ -54,8 +54,8 @@ class PaymentPartialRefundTest {
 
     @Test
     void notApprovedOrCancelledPayment_isRejected() {
-        Payment declined = Payment.declined(UUID.randomUUID(), UUID.randomUUID(), USER, Money.of(10_000), "no", NOW);
-        Payment unknown = Payment.unknown(UUID.randomUUID(), UUID.randomUUID(), USER, Money.of(10_000), NOW);
+        Payment declined = Payment.declined(UUID.randomUUID(), UUID.randomUUID(), USER, Money.of(10_000), null, "no", NOW);
+        Payment unknown = Payment.unknown(UUID.randomUUID(), UUID.randomUUID(), USER, Money.of(10_000), null, NOW);
         Payment cancelled = approved(10_000);
         cancelled.requestCancel(NOW);
 

@@ -138,7 +138,7 @@ services:
 
   # 상품 검색 저장소 (후속 4-2b, ADR 0010). search-service 만 쓴다(다른 서비스는 접근하지 않음). 단일 노드, 로컬은 보안 끔
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -207,7 +207,7 @@ services:
   # 메트릭도 여기서 긁는다: 호스트에서 뜬 서비스 /actuator/prometheus, kafka-exporter, 관측성 스택 → prometheus 로 remote_write
   # 호스트 포트는 다른 관측성 스택과 겹치지 않게 표준(4318·12345)에서 비켜 둔다
   alloy:
-    image: grafana/alloy:v1.22.0
+    image: grafana/alloy:v1.22.1
     command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
     volumes:
       - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
@@ -251,7 +251,7 @@ services:
 
   # 로그 저장소 (ADR 0013). alloy 가 OTLP 로 넣고 Grafana 에서 trace ↔ 로그를 오간다. 호스트 포트는 표준 3100 에서 비킴
   loki:
-    image: grafana/loki:3.7.10
+    image: grafana/loki:3.7.11
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
       - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
@@ -262,7 +262,7 @@ services:
   # 메트릭 저장·경보 (ADR 0013). 직접 긁지 않고 alloy 가 보내는(remote_write) 메트릭을 받아 경보 규칙(prometheus/rules)을 평가한다
   # 호스트 포트는 다른 Prometheus 와 겹치지 않게 9091
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     # 경보 문턱값을 채워 띄운다. 프로필 demo(기본, 로컬·CI)·prod(운영), 값 하나는 ALERT_<이름> 으로 (ADR 0013 "경보 문턱값")
     entrypoint: ["/bin/sh", "/etc/prometheus/entrypoint.sh"]
     environment:
@@ -314,7 +314,7 @@ services:
 
   # 컨슈머 그룹 lag·토픽 오프셋 (서비스가 죽어 있어도 브로커 기준으로 보인다)
   kafka-exporter:
-    image: danielqsj/kafka-exporter:v1.11.0
+    image: danielqsj/kafka-exporter:v1.12.0
     command: ["--kafka.server=kafka:29092"]
     depends_on:
       kafka:
@@ -322,7 +322,7 @@ services:
 
   # trace(Explore → Tempo)·로그(Explore → Loki, trace 와 서로 링크), 메트릭·경보(대시보드 "commerce-saga", Alerting). 로컬 개발용 익명 관리자
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin

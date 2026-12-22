@@ -17,6 +17,8 @@ import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderResul
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelResult;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentCommand;
+import com.klmin.commerce.orderservice.order.application.port.in.SubmitPaymentUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.SagaReplyCommand;
 import com.klmin.commerce.orderservice.order.domain.CancellationConflictException;
 import com.klmin.commerce.orderservice.order.domain.OrderCancellation;
@@ -58,7 +60,7 @@ import java.util.UUID;
  */
 @Service
 class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderSagaUseCase, CancelOrderUseCase,
-        RequestPartialCancelUseCase {
+        RequestPartialCancelUseCase, SubmitPaymentUseCase {
 
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
@@ -213,6 +215,25 @@ class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderS
         }
         executor.execute(action, saga, now);
         return new CancelOrderResult(order, true);
+    }
+
+    /**
+     * 결제 인증 기록 + 결제 단계 + Pay outbox = 한 트랜잭션 (ADR 0043). Saga 행을 잠가 결제 대기 타임아웃·사용자 취소와
+     * 줄을 세운다: 먼저 잠근 쪽이 이기고, 진 쪽은 바뀐 상태를 보고 409(늦은 결제 인증) 또는 무시(이미 결제 단계)가 된다
+     */
+    @Override
+    @Transactional
+    public boolean submitPayment(SubmitPaymentCommand command) {
+        OrderSaga saga = lockOwnSaga(command.orderId(), command.userId());
+        Instant now = clock.instant();
+        SagaAction action = saga.submitPayment(command.paymentKey(), Money.of(command.amount()), now);
+        if (action instanceof SagaAction.Ignore) {
+            return false;
+        }
+        sagaPort.update(saga);
+        executor.execute(action, saga, now);
+        log.info("결제 인증 받음, 결제 승인 요청 (orderId={})", command.orderId());
+        return true;
     }
 
     /**

@@ -79,6 +79,11 @@ class PaymentService implements PayUseCase, CancelPaymentUseCase, GetPaymentUseC
             recorder.replyInvalid(messageId, command.orderId(), "invalid command: userId missing");
             return;
         }
+        String key = command.paymentKey();
+        if (key != null && (key.isBlank() || key.length() > Payment.PAYMENT_KEY_MAX_LENGTH)) {
+            recorder.replyInvalid(messageId, command.orderId(), "invalid command: paymentKey length");
+            return;
+        }
         // PG 를 부르기 전에 이 주문의 호출을 예약한다(커밋). 봉인된 주문이면 PG 는 한 번도 불리지 않았고 앞으로도
         // 불리지 않는다(앞선 처리가 회로 열림으로 거절을 확정했다) → 같은 거절을 기록한다(이미 있으면 재시도 때 재응답)
         OptionalInt claim = attemptPort.claim(command.orderId());
@@ -88,7 +93,8 @@ class PaymentService implements PayUseCase, CancelPaymentUseCase, GetPaymentUseC
         }
         GatewayResult result;
         try {
-            result = gateway.approve(command.orderId(), command.userId(), Money.of(command.amount()));
+            result = gateway.approve(command.orderId(), command.userId(), Money.of(command.amount()),
+                    command.paymentKey());
         } catch (PaymentGatewayTimeoutException e) {
             recorder.recordUnknown(messageId, command);
             return;

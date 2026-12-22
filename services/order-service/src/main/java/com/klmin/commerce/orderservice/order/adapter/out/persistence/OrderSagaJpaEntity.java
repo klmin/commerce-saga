@@ -74,6 +74,14 @@ class OrderSagaJpaEntity {
     @Column(name = "current_cancels_rest", nullable = false)
     private boolean currentCancelsRest;
 
+    /** 받은 결제 인증의 키 (ADR 0043). 결제 단계의 Pay 재전송과 같은 결제 인증의 재요청 확인에 쓴다 */
+    @Column(name = "payment_key", length = 200)
+    private String paymentKey;
+
+    /** 결제 인증 대기를 벗어난 시각 (ADR 0043). 그 뒤 단계의 멈춘 Saga 지표 나이를 이때부터 잰다 */
+    @Column(name = "awaiting_payment_ended_at")
+    private Instant awaitingPaymentEndedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -156,6 +164,15 @@ class OrderSagaJpaEntity {
 
     boolean isCurrentCancelsRest() {
         return currentCancelsRest;
+    }
+
+    void changePayment(String paymentKey, Instant awaitingPaymentEndedAt) {
+        this.paymentKey = paymentKey;
+        this.awaitingPaymentEndedAt = awaitingPaymentEndedAt;
+    }
+
+    String getPaymentKey() {
+        return paymentKey;
     }
 
     UUID getOrderId() {

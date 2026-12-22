@@ -203,6 +203,26 @@ class PaymentServiceTest {
     }
 
     @Test
+    void invalidPaymentKey_repliesFailedWithoutCallingGateway() {
+        UUID orderId = UUID.randomUUID();
+
+        service.pay(UUID.randomUUID(), new PayCommand(orderId, USER_1, 5_000L, " "));
+
+        assertThat(gateway.calls).isZero();
+        assertThat(payments.store).isEmpty();
+        assertThat(replies.log).containsExactly("failed:" + orderId + ":invalid command: paymentKey length");
+    }
+
+    @Test
+    void paymentKey_isPassedToGateway_andStored() {
+        UUID orderId = UUID.randomUUID();
+
+        service.pay(UUID.randomUUID(), new PayCommand(orderId, USER_1, 5_000L, "pk-1"));
+
+        assertThat(payments.findByOrderId(orderId).orElseThrow().paymentKey()).isEqualTo("pk-1");
+    }
+
+    @Test
     void getPayment_onlyOwner() {
         UUID orderId = UUID.randomUUID();
         service.pay(UUID.randomUUID(), new PayCommand(orderId, USER_1, 5_000L));
@@ -222,9 +242,12 @@ class PaymentServiceTest {
         boolean circuitOpen;
         final Map<UUID, GatewayResult> pgLedger = new HashMap<>();
         final List<UUID> refunds = new ArrayList<>();
+        // PG 에 넘긴 결제 인증 키(조회)·거래 id(환불)
+        final List<String> inquiredKeys = new ArrayList<>();
+        final List<String> refundedTransactions = new ArrayList<>();
 
         @Override
-        public GatewayResult approve(UUID orderId, UUID userId, Money amount) {
+        public GatewayResult approve(UUID orderId, UUID userId, Money amount, String paymentKey) {
             if (circuitOpen) {
                 throw new com.klmin.commerce.paymentservice.payment.application.PaymentGatewayUnavailableException(orderId);
             }
@@ -239,20 +262,22 @@ class PaymentServiceTest {
         }
 
         @Override
-        public Optional<GatewayResult> inquire(UUID orderId) {
+        public Optional<GatewayResult> inquire(UUID orderId, String paymentKey) {
+            inquiredKeys.add(paymentKey);
             return Optional.ofNullable(pgLedger.get(orderId));
         }
 
         @Override
-        public void refund(UUID orderId) {
+        public void refund(UUID orderId, String transactionId) {
             refunds.add(orderId);
+            refundedTransactions.add(transactionId);
         }
 
         // 부분 환불 (refundId 멱등): 환불 id → 금액
         final Map<UUID, Money> partialRefunds = new HashMap<>();
 
         @Override
-        public void refundPartially(UUID orderId, UUID refundId, Money amount) {
+        public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
             partialRefunds.putIfAbsent(refundId, amount);
         }
 
@@ -306,7 +331,7 @@ class PaymentServiceTest {
     }
 
     private static Payment copy(Payment p) {
-        return Payment.restore(p.id(), p.orderId(), p.userId(), p.amount(), p.status(), p.transactionId(), p.reason(),
+        return Payment.restore(p.id(), p.orderId(), p.userId(), p.amount(), p.paymentKey(), p.status(), p.transactionId(), p.reason(),
                 p.cancelRequested(), p.createdAt(), p.updatedAt());
     }
 

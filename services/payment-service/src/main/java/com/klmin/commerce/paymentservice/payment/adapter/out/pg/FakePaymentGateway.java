@@ -85,7 +85,7 @@ class FakePaymentGateway implements PaymentGatewayPort, PaymentGatewayFaultPort,
     }
 
     @Override
-    public GatewayResult approve(UUID orderId, UUID userId, Money amount) {
+    public GatewayResult approve(UUID orderId, UUID userId, Money amount, String paymentKey) {
         GatewayResult previous = find(orderId);
         if (previous != null) {
             return previous;
@@ -118,17 +118,17 @@ class FakePaymentGateway implements PaymentGatewayPort, PaymentGatewayFaultPort,
     }
 
     @Override
-    public Optional<GatewayResult> inquire(UUID orderId) {
+    public Optional<GatewayResult> inquire(UUID orderId, String paymentKey) {
         return Optional.ofNullable(find(orderId));
     }
 
     @Override
-    public void refund(UUID orderId) {
+    public void refund(UUID orderId, String transactionId) {
         ledger.sql(REFUND).param(orderId).update();
     }
 
     @Override
-    public void refundPartially(UUID orderId, UUID refundId, Money amount) {
+    public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
         ledger.sql(REFUND_PARTIALLY).params(refundId, amount.value(), orderId).update();
     }
 

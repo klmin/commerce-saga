@@ -14,6 +14,7 @@ import {
 } from "@/api/orders";
 import { productNames } from "@/api/products";
 import { OrderStatusBadge } from "@/components/order-status-badge";
+import { CheckoutPanel } from "@/components/checkout-panel";
 import { LoadError, Page } from "@commerce/ui/page";
 import { SagaStepList, SagaTimeline } from "@/components/saga-progress";
 import { OrderDetailSkeleton } from "@commerce/ui/skeletons";
@@ -28,6 +29,7 @@ import {
   remainingLines,
 } from "@/lib/orders/cancellation";
 import {
+  awaitingPayment,
   canCancel,
   cancelReasonText,
   failureMessage,
@@ -71,9 +73,12 @@ function usePolling(active: boolean) {
  */
 function CancelOrder({
   order,
+  waitingForPayment,
   onRequested,
 }: {
   order: Order;
+  /** 결제 대기 중이면 기다릴 응답이 없어 바로 되돌린다 (ADR 0043) */
+  waitingForPayment: boolean;
   onRequested: (updated: Order) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -103,8 +108,9 @@ function CancelOrder({
   const partlyReturned = order.lines.some((l) => l.cancelled);
   // 쿠폰은 마지막 줄까지 취소할 때 돌려받는다 (ADR 0028)
   const couponNote = (order.couponDiscount ?? 0) > 0 ? " 쓴 쿠폰도 돌려받습니다." : "";
-  const question =
-    order.status !== "COMPLETED"
+  const question = waitingForPayment
+    ? "결제 전인 주문을 취소할까요? 잡아 둔 재고·포인트를 바로 되돌립니다."
+    : order.status !== "COMPLETED"
       ? "진행 중인 주문을 취소할까요? 지금 처리 중인 단계가 끝나면 되돌립니다."
       : partlyReturned
         ? `남은 상품의 결제 금액과 포인트를 환불하고 주문을 취소할까요?${couponNote}`
@@ -359,10 +365,16 @@ function OrderDetail({ orderId }: { orderId: string }) {
     return <OrderDetailSkeleton />;
   }
   const steps = sagaSteps(saga.data, order.data);
+  const needsPayment = awaitingPayment(saga.data, order.data);
 
   // 취소가 접수되면 끝났던 주문도 다시 진행되므로 갱신을 다시 시작한다
   function onCancelRequested(updated: Order) {
     queryClient.setQueryData(["order", orderId], updated);
+    refresh();
+  }
+
+  // 결제를 냈거나 거절됐으면 바로 다시 읽고, 결제를 기다리다 갱신이 멈췄으면(2분) 다시 시작한다
+  function refresh() {
     void queryClient.invalidateQueries({ queryKey: ["order", orderId] });
     void queryClient.invalidateQueries({ queryKey: ["orders"] });
     setDone(false);
@@ -440,6 +452,14 @@ function OrderDetail({ orderId }: { orderId: string }) {
               </>
             )}
           </dl>
+          {needsPayment && (
+            <CheckoutPanel
+              orderId={order.data.orderId}
+              orderName={orderTitle(order.data, names.data)}
+              amount={order.data.paidAmount}
+              onSettled={refresh}
+            />
+          )}
           {order.data.cancelReason && (
             <p role="alert" className="text-sm text-destructive">
               취소 사유: {cancelReasonText(order.data.cancelReason, saga.data)}
@@ -458,7 +478,11 @@ function OrderDetail({ orderId }: { orderId: string }) {
           )}
           <Cancellations cancellations={order.data.cancellations ?? []} names={names.data} />
           <ReturnItems order={order.data} names={names.data} onRequested={onCancelRequested} />
-          <CancelOrder order={order.data} onRequested={onCancelRequested} />
+          <CancelOrder
+            order={order.data}
+            waitingForPayment={needsPayment}
+            onRequested={onCancelRequested}
+          />
         </CardContent>
       </Card>
 
@@ -474,7 +498,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
               </Button>
             ) : (
               <p role="status" className="text-sm text-muted-foreground">
-                진행 중... 자동으로 갱신합니다
+                {needsPayment
+                  ? "결제를 기다리는 중... 자동으로 갱신합니다"
+                  : "진행 중... 자동으로 갱신합니다"}
               </p>
             ))}
         </CardHeader>

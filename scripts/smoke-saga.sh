@@ -11,16 +11,20 @@
 #   scripts/smoke-saga.sh
 #
 # 확인하는 것
-#   1. 정상 주문(포인트 일부 사용) -> COMPLETED. 포인트 차감, 결제 승인, 재고 판매 확정(reserved 원복)
+#   1. 정상 주문(포인트 일부 사용) -> 결제 대기(AWAITING_PAYMENT) -> 결제 인증 -> COMPLETED (ADR 0043).
+#      포인트 차감, 결제 승인, 재고 판매 확정(reserved 원복)
 #   2. 품절 상품 포함 주문 -> 409 (주문 전 재고 확인, ADR 0025). 주문을 만들지 않고 함께 주문한 상품 재고도 그대로
 #   2b. 마지막 1개를 둘이 동시에 -> 하나 COMPLETED, 하나는 재고 예약 실패로 CANCELLED (확인을 지나도 Saga 가 지킨다)
-#   3. 결제 실패 주입 -> 포인트 환불 -> 재고 해제 -> CANCELLED (보상 순서 검증)
+#   3. 결제 실패 주입 -> (결제 인증) -> 포인트 환불 -> 재고 해제 -> CANCELLED (보상 순서 검증)
+# 결제 인증은 화면 대신 lib/payment.sh 의 pay_order 가 보낸다 (주문이 AWAITING_PAYMENT 가 되면)
 #   4. 다른 사용자의 주문·결제 조회 -> 404
 set -euo pipefail
 # access token (ADR 0008). 개발용 시드 사용자 USER1~USER4, 관리자 ADMIN (고정 UUID, lib/users.sh)
 source "$(dirname "$0")/lib/auth.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
+# 결제 대기 주문에 결제 인증 보내기 (pay_order, ADR 0043)
+source "$(dirname "$0")/lib/payment.sh"
 
 ORDER_URL=${ORDER_URL:-http://localhost:8081}
 INVENTORY_URL=${INVENTORY_URL:-http://localhost:8082}
@@ -90,6 +94,7 @@ start=$(now_ms)
 order=$(place_order "$USER1" "{\"lines\":[{\"productId\":\"$PRODUCT_KEYBOARD\",\"quantity\":2,\"unitPrice\":39000}],\"pointAmount\":500}")
 order_id=$(echo "$order" | field orderId)
 expect_eq "생성 직후 status" PENDING "$(echo "$order" | field status)"
+pay_order "$ORDER_URL" "$order_id" -H "$(auth "$USER1")"
 wait_until "order COMPLETED" status_is 1 "$order_id" COMPLETED
 elapsed=$(( $(now_ms) - start ))
 echo "  ok  orderId=$order_id COMPLETED (${elapsed}ms)"
@@ -144,6 +149,10 @@ for attempt in 1 2 3; do
   sleep 2
 done
 [ "$raced" = true ] || { echo "FAIL: 세 번 모두 두 주문이 동시에 접수되지 않음" >&2; exit 1; }
+# 이긴 쪽만 결제 대기까지 간다. 진 쪽은 재고 예약 실패로 끝나 pay_order 가 그냥 돌아온다. 둘을 함께 기다린다
+pay_order "$ORDER_URL" "$race_a" -H "$(auth "$USER3")" & pa=$!
+pay_order "$ORDER_URL" "$race_b" -H "$(auth "$USER4")" & pb=$!
+wait "$pa"; wait "$pb"
 terminal() { local s; s=$(get_order "$1" "$2" | field status); [ "$s" = COMPLETED ] || [ "$s" = CANCELLED ]; }
 wait_until "race order A terminal" terminal "$USER3" "$race_a"
 wait_until "race order B terminal" terminal "$USER4" "$race_b"
@@ -164,6 +173,8 @@ reserved3_before=$(stock "$PRODUCT_HUB" | field reserved)
 points3_before=$(points "$USER2")
 order=$(place_order "$USER2" "{\"lines\":[{\"productId\":\"$PRODUCT_HUB\",\"quantity\":1,\"unitPrice\":18000}],\"pointAmount\":300}")
 fail_id=$(echo "$order" | field orderId)
+# PG 거절은 결제 인증 뒤 Pay 에서 일어난다
+pay_order "$ORDER_URL" "$fail_id" -H "$(auth "$USER2")"
 wait_until "order CANCELLED" status_is 2 "$fail_id" CANCELLED
 set_pg APPROVE
 expect_eq "cancelReason" "declined by PG (fault injection)" "$(get_order "$USER2" "$fail_id" | field cancelReason)"
@@ -171,9 +182,14 @@ expect_eq "포인트 잔액(환불)" "$points3_before" "$(points "$USER2")"
 expect_eq "상품 3 available(해제)" "$avail3_before" "$(stock "$PRODUCT_HUB" | field available)"
 expect_eq "상품 3 reserved(해제)" "$reserved3_before" "$(stock "$PRODUCT_HUB" | field reserved)"
 history=$(saga "$USER2" "$fail_id")
-# 보상 순서: PAYMENT_FAILED -> REFUNDING_POINT, POINT_REFUNDED -> RELEASING_STOCK, STOCK_RELEASED -> CANCELLED
-order_of_steps=$(echo "$history" | sed 's/.*"history"://' | grep -oE '"state":"(PAYING|REFUNDING_POINT|RELEASING_STOCK|CANCELLED)"' | tr -d '"' | sed 's/state://' | tr '\n' ' ')
-expect_eq "Saga 보상 순서" "PAYING REFUNDING_POINT RELEASING_STOCK CANCELLED " "$order_of_steps"
+# 기록 순서: 결제 인증(PAYMENT_SUBMITTED) -> 결제 실패 -> 포인트 환불 -> 재고 해제
+order_of_events=$(echo "$history" | sed 's/.*"history"://' \
+  | grep -oE '"event":"(PAYMENT_SUBMITTED|PAYMENT_FAILED|POINT_REFUNDED|STOCK_RELEASED)"' | sed -E 's/"event":"([A-Z_]+)"/\1/' | tr '\n' ' ')
+expect_eq "Saga 기록 순서" "PAYMENT_SUBMITTED PAYMENT_FAILED POINT_REFUNDED STOCK_RELEASED " "$order_of_events"
+# 기록의 state 는 그 사건 뒤 들어간 단계: POINT_USED -> AWAITING_PAYMENT, PAYMENT_SUBMITTED -> PAYING,
+# PAYMENT_FAILED -> REFUNDING_POINT, POINT_REFUNDED -> RELEASING_STOCK, STOCK_RELEASED -> CANCELLED
+order_of_steps=$(echo "$history" | sed 's/.*"history"://' | grep -oE '"state":"(AWAITING_PAYMENT|PAYING|REFUNDING_POINT|RELEASING_STOCK|CANCELLED)"' | tr -d '"' | sed 's/state://' | tr '\n' ' ')
+expect_eq "Saga 보상 순서" "AWAITING_PAYMENT PAYING REFUNDING_POINT RELEASING_STOCK CANCELLED " "$order_of_steps"
 
 echo "== 4. 다른 사용자의 주문·Saga·결제 조회 -> 404"
 expect_eq "user 2 -> user 1 주문" 404 "$(curl -s -o /dev/null -w '%{http_code}' "$ORDER_URL/orders/$order_id" -H "$(auth "$USER2")")"

@@ -42,3 +42,8 @@ output "screens_bucket" {
   description = "화면 정적 파일 버킷 (GitHub 저장소 변수 SCREENS_BUCKET)"
   value       = local.cdn ? aws_s3_bucket.screens[0].bucket : null
 }
+
+output "toss_secret_key_param" {
+  description = "payment_gateway = toss 면 토스 테스트 비밀 키(test_gsk_…)를 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md). fake 면 null"
+  value       = var.payment_gateway == "toss" ? local.toss_secret_key_param : null
+}

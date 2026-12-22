@@ -12,24 +12,30 @@ import java.util.UUID;
 public interface PaymentGatewayPort {
 
     /**
-     * 승인 요청.
+     * 승인 요청. paymentKey 는 사용자의 결제 인증 키(ADR 0043). 쓰는지는 PG 마다 다르다(가짜 PG 는 쓰지 않음)
      *
      * @throws com.klmin.commerce.paymentservice.payment.application.PaymentGatewayTimeoutException
      *         제한 시간 안에 응답이 없음. PG 는 계속 처리해 나중에 승인할 수 있다 → {@link #inquire} 로 확정
      */
-    GatewayResult approve(UUID orderId, UUID userId, Money amount);
+    GatewayResult approve(UUID orderId, UUID userId, Money amount, String paymentKey);
 
-    /** 거래 조회. PG 가 아직 처리 중이거나 받은 적 없으면 empty */
-    Optional<GatewayResult> inquire(UUID orderId);
+    /**
+     * 거래 조회. PG 가 아직 처리 중이거나 받은 적 없으면 empty.
+     * PG 는 orderId 나 paymentKey(승인 때 받은 결제 인증 키, 없으면 null) 중 자기가 쓰는 것으로 찾는다
+     */
+    Optional<GatewayResult> inquire(UUID orderId, String paymentKey);
 
-    /** 승인된 거래 환불(취소). 같은 주문으로 여러 번 불러도 한 번만 환불된다. 승인 거래가 없으면 아무것도 하지 않는다 */
-    void refund(UUID orderId);
+    /**
+     * 승인된 거래 환불(취소). 같은 주문으로 여러 번 불러도 한 번만 환불된다. 승인 거래가 없으면 아무것도 하지 않는다.
+     * transactionId 는 승인 때 PG 가 준 거래 id
+     */
+    void refund(UUID orderId, String transactionId);
 
     /**
      * 승인된 거래의 부분 환불 (ADR 0024). refundId 가 멱등 키라 같은 환불을 여러 번 불러도 한 번만 환불된다
      * (실제 PG 의 부분 취소 요청 번호 중복 방지와 같은 계약)
      */
-    void refundPartially(UUID orderId, UUID refundId, Money amount);
+    void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount);
 
     record GatewayResult(boolean approved, String transactionId, String reason) {
 

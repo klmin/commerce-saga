@@ -1,0 +1,61 @@
+name: release-retry
+
+# main CI 의 일시 실패로 멈춘 release 를, 그 CI 를 다시 돌려 통과하면 저절로 다시 돌린다 (docs/ci-cd.md "배포").
+# release 는 main push 때만 돌아서, 마지막 커밋의 CI 를 Re-run 해 통과시켜도 다음 머지나 손으로 다시 돌리기 전까지 배포가 멈춰 있었다.
+#
+# 다시 돌리는 조건 (모두):
+# - main push 로 돈 CI 워크플로(아래 목록 = release.yml 의 WORKFLOWS)를 다시 돌려(run_attempt > 1) 성공했다
+# - 가장 최근 release 실행이 실패로 끝났고, 지금 대기·실행 중인 release 가 없다
+# - main 최신 커밋이 아직 배포되지 않았다(release/eks 의 releasedCommit 이 아님)
+# 다시 돌린 release 의 게이트(scripts/release-ci-gate.sh)가 그때의 CI 결과로 다시 판정한다. 다른 CI 가 아직 실패면 또 멈춘다.
+# workflow_dispatch 는 GITHUB_TOKEN 으로도 다른 워크플로를 띄울 수 있다(push 는 못 띄운다)
+on:
+  workflow_run:
+    workflows: [backend, frontend, e2e, browser-e2e, compose, infra, k8s, codeql]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write   # release.yml 수동 실행
+
+concurrency:
+  group: release-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.run_attempt > 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 멈춘 release 다시 돌리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RERUN: ${{ github.event.workflow_run.name }}@${{ github.event.workflow_run.head_sha }} (시도 ${{ github.event.workflow_run.run_attempt }})
+        run: |
+          set -euo pipefail
+          echo "다시 돌려 통과한 CI: $RERUN"
+          head=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          released=$(gh api "repos/$REPO/contents/deploy/argocd/apps/release-tags.yaml?ref=release/eks" --jq .content \
+            | base64 -d | sed -n 's/^releasedCommit: *//p' || true)
+          if [ "$head" = "$released" ]; then
+            echo "main ${head:0:7} 은 이미 배포됨"; exit 0
+          fi
+          active=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?per_page=20" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$active" != 0 ]; then
+            echo "대기·실행 중인 release 가 있다 (그 게이트가 CI 를 기다린다)"; exit 0
+          fi
+          last=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?per_page=1" \
+            --jq '.workflow_runs[0] | "\(.conclusion) \(.head_sha) \(.html_url)"')
+          echo "마지막 release: $last"
+          if [ "${last%% *}" != failure ]; then
+            echo "마지막 release 가 실패가 아니다 → 다시 돌리지 않음"; exit 0
+          fi
+          gh workflow run release.yml --repo "$REPO" --ref main
+          echo "::notice::release 다시 돌림 (main ${head:0:7})"

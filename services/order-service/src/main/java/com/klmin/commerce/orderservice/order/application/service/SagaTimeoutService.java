@@ -52,7 +52,9 @@ class SagaTimeoutService implements HandleSagaTimeoutUseCase {
     @Override
     @Transactional(readOnly = true)
     public List<StuckSagaResult> findStuckSagas() {
-        return sagaPort.findStuckSagas(clock.instant().minus(properties.stepTimeout()), properties.batchSize());
+        Instant now = clock.instant();
+        return sagaPort.findStuckSagas(now.minus(properties.stepTimeout()), now.minus(properties.awaitingPayment()),
+                properties.batchSize());
     }
 
     @Override

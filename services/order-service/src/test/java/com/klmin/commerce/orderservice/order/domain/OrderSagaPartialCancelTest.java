@@ -35,6 +35,7 @@ class OrderSagaPartialCancelTest {
         OrderSaga saga = OrderSaga.start(order, T0);
         saga.handle(STOCK_RESERVED, null, T0);
         saga.handle(POINT_USED, null, T0);
+        saga.submitPayment("pk-1", saga.paidAmount(), T0);
         saga.handle(PAYMENT_APPROVED, null, T0);
         assertThat(saga.state()).isEqualTo(SagaState.COMPLETED);
         return saga;

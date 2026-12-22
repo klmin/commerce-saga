@@ -33,3 +33,14 @@ export async function login(page: Page, loginId: string, path = "/") {
   // 헤더의 로그아웃 버튼 (관리자가 아니면 본문에도 하나 더 있다)
   await expect(page.getByRole("banner").getByRole("button", { name: "로그아웃" })).toBeVisible();
 }
+
+/**
+ * 사용자 화면의 주문 상세에서 결제 대기(ADR 0043)가 되면 "테스트 결제"를 누른다 (사용자 화면 e2e helpers 와 같다).
+ * 결제가 접수되면 결제 칸이 사라진다
+ */
+export async function payWithTestPayment(user: Page) {
+  const panel = user.getByRole("region", { name: "결제하기" });
+  await expect(user.getByTestId("saga-state")).toHaveText("결제 대기", { timeout: 20_000 });
+  await panel.getByRole("button", { name: "테스트 결제" }).click();
+  await expect(panel).toHaveCount(0, { timeout: 20_000 });
+}

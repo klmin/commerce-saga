@@ -10,6 +10,7 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Primary;
@@ -41,10 +42,11 @@ class CircuitBreakingPaymentGateway implements PaymentGatewayPort {
     private final CircuitBreaker circuitBreaker;
     private final boolean enabled;
 
+    /** 실제 PG: {@code payment.gateway=toss} 면 토스, 아니면 가짜 PG (ADR 0043) */
     @Autowired
-    CircuitBreakingPaymentGateway(FakePaymentGateway delegate, PaymentCircuitBreakerProperties properties,
-                                  MeterRegistry meterRegistry) {
-        this((PaymentGatewayPort) delegate, properties, meterRegistry);
+    CircuitBreakingPaymentGateway(FakePaymentGateway fake, ObjectProvider<TossPaymentGateway> toss,
+                                  PaymentCircuitBreakerProperties properties, MeterRegistry meterRegistry) {
+        this(Optional.<PaymentGatewayPort>ofNullable(toss.getIfAvailable()).orElse(fake), properties, meterRegistry);
     }
 
     CircuitBreakingPaymentGateway(PaymentGatewayPort delegate, PaymentCircuitBreakerProperties properties,
@@ -72,31 +74,31 @@ class CircuitBreakingPaymentGateway implements PaymentGatewayPort {
     }
 
     @Override
-    public GatewayResult approve(UUID orderId, UUID userId, Money amount) {
+    public GatewayResult approve(UUID orderId, UUID userId, Money amount, String paymentKey) {
         if (!enabled) {
-            return delegate.approve(orderId, userId, amount);
+            return delegate.approve(orderId, userId, amount, paymentKey);
         }
         try {
-            return circuitBreaker.executeSupplier(() -> delegate.approve(orderId, userId, amount));
+            return circuitBreaker.executeSupplier(() -> delegate.approve(orderId, userId, amount, paymentKey));
         } catch (CallNotPermittedException e) {
             throw new PaymentGatewayUnavailableException(orderId);
         }
     }
 
     @Override
-    public Optional<GatewayResult> inquire(UUID orderId) {
-        return delegate.inquire(orderId);
+    public Optional<GatewayResult> inquire(UUID orderId, String paymentKey) {
+        return delegate.inquire(orderId, paymentKey);
     }
 
     @Override
-    public void refund(UUID orderId) {
-        delegate.refund(orderId);
+    public void refund(UUID orderId, String transactionId) {
+        delegate.refund(orderId, transactionId);
     }
 
     // 부분 환불도 회로에 넣지 않는다: 보정 스케줄러가 회로와 무관하게 끝까지 환불한다
     @Override
-    public void refundPartially(UUID orderId, UUID refundId, Money amount) {
-        delegate.refundPartially(orderId, refundId, amount);
+    public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
+        delegate.refundPartially(orderId, transactionId, refundId, amount);
     }
 
     CircuitBreaker.State state() {

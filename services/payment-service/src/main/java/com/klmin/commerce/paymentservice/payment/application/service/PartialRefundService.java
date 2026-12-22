@@ -5,7 +5,9 @@ import com.klmin.commerce.paymentservice.payment.application.port.in.ReconcilePa
 import com.klmin.commerce.paymentservice.payment.application.port.in.RefundPaymentPartiallyCommand;
 import com.klmin.commerce.paymentservice.payment.application.port.in.RefundPaymentPartiallyUseCase;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort;
+import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentRefundPort;
+import com.klmin.commerce.paymentservice.payment.domain.Payment;
 import com.klmin.commerce.paymentservice.payment.domain.PaymentRefund;
 import org.springframework.stereotype.Service;
 
@@ -25,13 +27,15 @@ class PartialRefundService implements RefundPaymentPartiallyUseCase, ReconcilePa
 
     private final PartialRefundRecorder recorder;
     private final PaymentRefundPort refundPort;
+    private final PaymentPort paymentPort;
     private final PaymentGatewayPort gateway;
     private final PaymentReconcileProperties properties;
 
-    PartialRefundService(PartialRefundRecorder recorder, PaymentRefundPort refundPort, PaymentGatewayPort gateway,
-                         PaymentReconcileProperties properties) {
+    PartialRefundService(PartialRefundRecorder recorder, PaymentRefundPort refundPort, PaymentPort paymentPort,
+                         PaymentGatewayPort gateway, PaymentReconcileProperties properties) {
         this.recorder = recorder;
         this.refundPort = refundPort;
+        this.paymentPort = paymentPort;
         this.gateway = gateway;
         this.properties = properties;
     }
@@ -53,7 +57,11 @@ class PartialRefundService implements RefundPaymentPartiallyUseCase, ReconcilePa
             return;
         }
         PaymentRefund refund = found.get();
-        gateway.refundPartially(refund.orderId(), refund.id(), refund.amount());
+        // 부분 환불은 승인된 결제에만 기록된다(Payment.checkPartialRefund). 거래 id 는 그 결제의 것
+        String transactionId = paymentPort.findByOrderId(refund.orderId())
+                .map(Payment::transactionId)
+                .orElseThrow(() -> new IllegalStateException("payment not found for refund: " + refund.id()));
+        gateway.refundPartially(refund.orderId(), transactionId, refund.id(), refund.amount());
         recorder.markRefunded(refund.id());
     }
 }

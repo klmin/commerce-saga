@@ -59,7 +59,7 @@ class PaymentReconcileService implements ReconcilePaymentsUseCase {
         }
         Payment payment = found.get();
         if (payment.status() == PaymentStatus.UNKNOWN) {
-            Optional<GatewayResult> result = gateway.inquire(orderId);
+            Optional<GatewayResult> result = gateway.inquire(orderId, payment.paymentKey());
             if (result.isPresent()) {
                 recorder.resolve(orderId, result.get());
             } else if (clock.instant().isAfter(payment.createdAt().plus(properties.notFoundAfter()))) {
@@ -72,7 +72,7 @@ class PaymentReconcileService implements ReconcilePaymentsUseCase {
             payment = paymentPort.findByOrderId(orderId).orElseThrow();
         }
         if (payment.needsRefund()) {
-            gateway.refund(orderId);
+            gateway.refund(orderId, payment.transactionId());
             recorder.markRefunded(orderId);
         }
     }

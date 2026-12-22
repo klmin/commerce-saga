@@ -42,7 +42,7 @@ flowchart TB
     subgraph async [메시지로만 움직이는 서비스]
         inventory[inventory-service\n재고 예약 · 반환]
         point[point-service\n포인트 차감 · 환불]
-        payment[payment-service\n가짜 PG · 보정 · 환불]
+        payment[payment-service\n가짜 PG·토스 · 보정 · 환불]
         notification[notification-service\n알림]
         coupon[coupon-service\n쿠폰 사용 · 복원]
     end
@@ -68,7 +68,7 @@ flowchart TB
 | order-service | 8081 | 주문 애그리거트, 주문 Saga 오케스트레이터(상태를 DB 에 저장), 장바구니, 주문 취소 | `order_db` | HTTP, `*.reply` | `inventory/point/payment.command`, `order.events` |
 | inventory-service | 8082 | 재고 예약·해제·반환, 판매 확정, 관리자 입고·차감 | `inventory_db` | `inventory.command`, `order.events` | `inventory.reply`, `inventory.events`(살 수 있음 ↔ 품절 전환, ADR 0025) |
 | point-service | 8083 | 포인트 계정·차감·환불 | `point_db` | `point.command`, `auth.events` | `point.reply` |
-| payment-service | 8084 | 가짜 PG 결제·취소, 서킷 브레이커, 결과 모름 보정, 장애 주입 | `payment_db` | `payment.command` | `payment.reply` |
+| payment-service | 8084 | PG 결제·취소(가짜 PG 기본, `payment.gateway=toss` 면 토스페이먼츠 테스트 결제, 화면 결제창 설정 `GET /payments/checkout`, ADR 0043), 서킷 브레이커, 결과 모름 보정, 장애 주입 | `payment_db` | `payment.command` | `payment.reply` |
 | notification-service | 8085 | 주문 결과 알림, 재입고 알림 신청·알림 (ADR 0026) | `notification_db` | `order.events`, `inventory.events` | - |
 | product-service | 8087 | 상품·가격·카테고리·대표 이미지, 관리 이력, 공개 조회 API | `product_db`, RustFS(이미지) | HTTP | (테이블 CDC 만) |
 | search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events` | - |
@@ -131,15 +131,17 @@ sequenceDiagram
     K--)I: 판매 확정
 ```
 
-상태 전이 ([ADR 0003](adr/0003-orchestration-for-main-saga.md), [ADR 0007](adr/0007-saga-timeout.md), [ADR 0020](adr/0020-order-cancellation.md), [ADR 0024](adr/0024-partial-cancellation-and-return.md), [ADR 0028](adr/0028-coupon-saga-step.md)):
+상태 전이 ([ADR 0003](adr/0003-orchestration-for-main-saga.md), [ADR 0007](adr/0007-saga-timeout.md), [ADR 0020](adr/0020-order-cancellation.md), [ADR 0024](adr/0024-partial-cancellation-and-return.md), [ADR 0028](adr/0028-coupon-saga-step.md), [ADR 0043](adr/0043-toss-payments-test-integration.md)):
 
 ```
-정방향:       RESERVING_STOCK -> USING_COUPON -> USING_POINT -> PAYING -> COMPLETED
+정방향:       RESERVING_STOCK -> USING_COUPON -> USING_POINT -> AWAITING_PAYMENT -(결제 인증)-> PAYING -> COMPLETED
 보상:         (실패) -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
+결제 대기:    AWAITING_PAYMENT -(시간 지남·사용자 취소)-> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
 결제 포기:    PAYING -(응답 없음)-> CANCELLING_PAYMENT -> REFUNDING_POINT -> RESTORING_COUPON -> RELEASING_STOCK -> CANCELLED
 부분 취소:    COMPLETED -> PARTIAL_REFUNDING_PAYMENT -> PARTIAL_REFUNDING_POINT -> PARTIAL_RESTORING_COUPON
               -> PARTIAL_RETURNING_STOCK -> COMPLETED (남은 줄 있음) / CANCELLED (모든 줄 취소)
-(쿠폰이 없거나 쓰지 않았으면 쿠폰 단계, 포인트 0 이면 포인트 단계, 결제 0 이면 결제 단계를 건너뛴다.
+(쿠폰이 없거나 쓰지 않았으면 쿠폰 단계, 포인트 0 이면 포인트 단계, 결제 0 이면 결제 대기·결제 단계를 건너뛴다.
+ 결제 대기는 사용자가 결제창에서 인증하면 POST /orders/{id}/payment 로 끝난다. 결제를 승인하지 않았으니 결제 취소 없이 보상한다.
  쿠폰 복원은 보상과 마지막 줄까지 취소하는 취소 건에서만. 부분 취소는 줄의 할인 몫만큼 덜 환불하고 쿠폰은 그대로)
 (ADR 0020 의 완료 후 취소 COMPLETED -> CANCELLING_PAYMENT -> REFUNDING_POINT -> RETURNING_STOCK -> CANCELLED 는
  배포 전에 시작된 Saga 만 끝낸다. 새 완료 후 전체 취소는 "남은 줄 전부"의 부분 취소다)

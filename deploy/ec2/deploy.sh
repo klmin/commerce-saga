@@ -4,6 +4,7 @@
 # release 커밋 = release/eks 브랜치의 커밋. 그 main 커밋의 파일 + 이미지별 태그(deploy/argocd/apps/release-tags.yaml)
 #
 # 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
+#    토스 비밀 키는 SecureString 파라미터에서 따로 (payment_gateway = toss 일 때, ADR 0043)
 # 2. GHCR 에서 앱 이미지를 받는다 (public 패키지라 로그인 없음). 인프라 이미지는 버전 고정이라 받지 않는다
 # 3. 설정이 바뀐 앱 서비스만 바꾼다 (ADR 0042)
 #    - 안쪽 서비스: 롤링. 같은 서비스 컨테이너를 하나 더 띄워 healthy 가 되면 옛 것을 내린다.
@@ -38,6 +39,25 @@ cat "$STATE/release.env"
 # 사이트 설정의 값 하나 (없으면 빈 값)
 site() { sed -n "s/^$1=//p" "$STATE/site.env" | tail -1; }
 
+# 토스 비밀 키 (ADR 0043). 사이트 설정에는 SecureString 파라미터 이름만 있다. 복호화한 값은 root 만 읽는 파일에 두고
+# compose 가 payment-service 환경 변수로만 넘긴다. 가짜 PG 면 빈 파일
+(
+  umask 077
+  : > "$STATE/secret.env"
+  if [ "$(site PAYMENT_GATEWAY)" = toss ]; then
+    param=$(site TOSS_SECRET_KEY_PARAM)
+    [ -n "$param" ] || { echo "site.env 에 TOSS_SECRET_KEY_PARAM 이 없다" >&2; exit 1; }
+    key=$(aws ssm get-parameter --region "$AWS_REGION" --name "$param" \
+      --with-decryption --query Parameter.Value --output text) \
+      || { echo "토스 비밀 키 파라미터 $param 을 읽지 못했다: put-parameter 로 넣었는지 본다 (deploy/ec2/README.md)" >&2; exit 1; }
+    # 테스트 키만 (ADR 0043: 실결제 없음). 값은 출력하지 않는다
+    [[ "$key" =~ ^test_gsk_[A-Za-z0-9_]+$ ]] \
+      || { echo "$param 이 토스 결제위젯 테스트 비밀 키(test_gsk_…)가 아니다" >&2; exit 1; }
+    echo "TOSS_SECRET_KEY=$key" > "$STATE/secret.env"
+  fi
+)
+log "결제 PG: $(site PAYMENT_GATEWAY | grep . || echo fake)"
+
 COMPOSE_FILES=(-f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml)
 # 관측 버킷이 있으면 Loki·Tempo 를 S3 에 (ADR 0040). 없으면 서버 디스크
 if [ -n "$(site OBS_BUCKET)" ]; then
@@ -46,7 +66,7 @@ if [ -n "$(site OBS_BUCKET)" ]; then
 else
   log "Loki·Tempo 저장: 서버 디스크 (사이트 설정에 OBS_BUCKET 없음)"
 fi
-DC=(docker compose "${COMPOSE_FILES[@]}" --env-file "$STATE/site.env" --env-file "$STATE/release.env")
+DC=(docker compose "${COMPOSE_FILES[@]}" --env-file "$STATE/site.env" --env-file "$STATE/release.env" --env-file "$STATE/secret.env")
 
 # 백엔드 → Gateway 순 (Gateway 가 새 API 를 부르기 전에 서비스가 먼저 바뀌게). 화면은 S3 (deploy-ec2.yml 이 올린다)
 APP_SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway"

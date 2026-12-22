@@ -43,7 +43,7 @@ services:
   # auth-jwt = auth-service 토큰 서명 키(ADR 0008), gateway-client-key = Gateway 클라이언트 인증 키(private_key_jwt, ADR 0033).
   # 공유 시크릿은 없다: auth-service 는 Gateway 공개키를 /bff/jwks 에서 읽는다
   keys-init:
-    image: alpine:3.24.4
+    image: alpine:3.25.1
     volumes:
       - auth-jwt:/keys/auth-jwt
       - gateway-client-key:/keys/gateway-client
@@ -92,7 +92,7 @@ services:
   # 검색용 상품 테이블 CDC 커넥터 등록 (ADR 0010). outbox 는 서비스의 스케줄러 relay 라 product-cdc 만.
   # product-service 의 Flyway 가 products 테이블을 만든 뒤에 등록한다(publication 이 테이블 기준). 다시 띄워도 된다(PUT, 멱등)
   connectors-init:
-    image: curlimages/curl:8.23.0
+    image: curlimages/curl:8.24.0
     depends_on:
       connect: { condition: service_healthy }
       product-service: { condition: service_healthy }

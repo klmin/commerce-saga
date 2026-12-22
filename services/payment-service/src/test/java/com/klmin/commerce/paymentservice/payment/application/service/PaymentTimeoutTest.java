@@ -208,6 +208,21 @@ class PaymentTimeoutTest {
     }
 
     @Test
+    void reconcile_inquiresWithStoredPaymentKey_andRefundsWithTransactionId() {
+        gateway.timeout = true;
+        service.pay(UUID.randomUUID(), new PayCommand(orderId, USER_1, 5_000L, "pk-unknown"));
+        assertThat(payment().paymentKey()).isEqualTo("pk-unknown");
+        cancel();
+        pgFinishesLater(GatewayResult.approved("tx-late"));
+
+        reconcileAll();
+
+        assertThat(gateway.inquiredKeys).containsExactly("pk-unknown");
+        assertThat(gateway.refundedTransactions).containsExactly("tx-late");
+        assertThat(payment().status()).isEqualTo(PaymentStatus.REFUNDED);
+    }
+
+    @Test
     void redeliveredCancel_isSkipped() {
         UUID messageId = UUID.randomUUID();
         CancelPaymentCommand command = new CancelPaymentCommand(orderId, USER_1, 5_000L);
