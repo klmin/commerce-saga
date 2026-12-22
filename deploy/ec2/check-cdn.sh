@@ -67,7 +67,8 @@ else
   authorize=$(header location)
   check "인가 주소 (위조 헤더 무시)" '^https?://[^/]+/oauth2/authorize\?' "$(clean "$authorize")"
   if [ -n "$authorize" ]; then
-    check "인가 → 로그인 화면 상태" '^302$' "$(get "${forged[@]}" -H "Accept: text/html" "$authorize")"
+    # 실제 EC2 는 303 으로 보낸다(2026-12-22). 302·303 은 같은 "다른 곳으로" 라 둘 다 받고, 위조 여부는 아래 위치로 본다
+    check "인가 → 로그인 화면 상태" '^30[23]$' "$(get "${forged[@]}" -H "Accept: text/html" "$authorize")"
     check "로그인 화면 주소 (위조 헤더 무시)" '^(https?://[^/]+)?/signin' "$(clean "$(header location)")"
   fi
 fi
