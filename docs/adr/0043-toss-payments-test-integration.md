@@ -125,6 +125,7 @@
   - 브라우저 e2e·스모크는 가짜 PG 그대로(테스트 결제 버튼). 결제위젯은 SDK 를 흉내 낸 단위 테스트로 본다
 - 43-4a 에서 정한 것
   - 키는 **결제위젯 연동 키의 테스트 키만** 받는다: 클라이언트 `test_gck_…`, 비밀 `test_gsk_…`. 라이브 키(실결제)와 API 개별 연동 키(`test_ck_`, 결제위젯에 못 씀)는 Terraform 변수 검사·차트 렌더링·`deploy.sh` 가 거절한다. 실수로 실결제가 켜지지 않게 배포 단계에서 막는다(앱은 키 종류를 모른다)
+  - (2026-12-22 덧붙임) 결제위젯 연동 키는 전자결제 신청(사업자번호) 뒤에만 나오고, 신청 전에는 문서의 공용 키(`_docs_`)뿐이라 내 개발자센터 API 로그에 남지 않는다. 가입만으로 받는 "개발 연동 체험 상점"의 **API 개별 연동 키**(`test_ck_…`·`test_sk_…`)도 받는다. 화면은 클라이언트 키 접두사로 결제위젯(`gck`)·결제창(`ck`, `payment().requestPayment({method: "CARD"})`)을 고르고, `deploy.sh` 는 비밀 키가 같은 세트인지 본다. 라이브 키는 그대로 거절
   - EC2: `payment_gateway`·`toss_client_key` 는 Terraform 변수 → 사이트 설정. 비밀 키는 사람이 `put-parameter` 로 넣는 SecureString(`/<name>/ec2/toss-secret-key`, 4절의 SSM)이고 Terraform 은 이름과 읽기 권한만 갖는다(값이 state 에 남지 않게). `deploy.sh` 가 배포 때 복호화해 root 만 읽는 `secret.env` 로 payment-service 에만 넘긴다
   - EKS: 차트 `payment.gateway`·`payment.toss.clientKey`, 비밀 키는 손으로 만드는 Secret `toss-payments`(Alertmanager 웹훅과 같은 방식, Argo CD 가 관리하지 않음). Secret 이 없으면 payment-service Pod 가 뜨지 않는다
   - 토스 ↔ 가짜 PG 는 진행 중인 주문이 없을 때 바꾼다. PG 는 하나만 고르므로 토스로 승인된 주문의 취소·환불이 바꾼 뒤에는 가짜 PG 로 간다(운영 문서에 적음)

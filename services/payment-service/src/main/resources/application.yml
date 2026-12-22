@@ -62,7 +62,8 @@ payment:
   toss:
     base-url: ${TOSS_API_BASE_URL:https://api.tosspayments.com}
     secret-key: ${TOSS_SECRET_KEY:}
-    # 화면 결제위젯의 클라이언트 키(공개 값, test_gck_…). GET /payments/checkout 으로 화면에 내려 준다
+    # 화면의 클라이언트 키(공개 값). GET /payments/checkout 으로 화면에 내려 준다. 화면은 접두사로 고른다:
+    # test_ck_… 결제창(API 개별 연동 키), test_gck_… 결제위젯. 비밀 키는 같은 세트(test_sk_…·test_gsk_…)
     client-key: ${TOSS_CLIENT_KEY:}
     connect-timeout: 3s
     read-timeout: ${TOSS_READ_TIMEOUT:10s}

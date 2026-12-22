@@ -4,7 +4,7 @@ import { getCheckoutConfig } from "@/api/checkout";
 import { PaymentPanel } from "@/components/payment-panel";
 import { TossPaymentPanel } from "@/components/toss-payment-panel";
 
-/** 결제 대기 주문의 결제 칸 (ADR 0043): 서버가 쓰는 PG 에 따라 테스트 결제 버튼 또는 토스 결제위젯 */
+/** 결제 대기 주문의 결제 칸 (ADR 0043): 서버가 쓰는 PG 에 따라 테스트 결제 버튼 또는 토스(키 종류로 결제위젯·결제창) */
 export function CheckoutPanel({
   orderId,
   orderName,
