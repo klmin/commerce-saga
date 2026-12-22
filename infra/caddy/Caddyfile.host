@@ -2,13 +2,14 @@
 # 브라우저가 보낸 X-Forwarded-Prefix 는 버린다(위조하면 SAS 의 리다이렉트 주소·쿠키 Path 가 바뀐다, 설계 문서 7-3).
 # X-Forwarded-For·Proto 는 믿는 앞단(CADDY_TRUSTED_PROXIES)이 붙인 것만 쓰고, X-Forwarded-Host 는 버린다(Host 로 다시 만든다)
 #
-# 환경변수 (없으면 로컬 기본값). EC2 처럼 앞에 ALB 가 있을 때 deploy/ec2/docker-compose.ec2.yml 이 넣는다
-#   CADDY_WEB_SITE         사용자 화면 주소. 기본 http://localhost, EC2 는 :80 (관리자·인증 호스트가 아닌 모든 요청.
-#                          ALB 헬스체크는 Host 가 IP 라 여기로 온다)
-#   CADDY_ADMIN_SITE       관리자 화면 주소. 기본 http://admin.localhost, EC2 는 http://admin.<도메인> (TLS 는 앞단이 끝낸다)
-#   CADDY_AUTH_SITE        인증 주소. 기본 http://auth.localhost, EC2 는 http://auth.<도메인>
-#   CADDY_TRUSTED_PROXIES  X-Forwarded-For·Proto 를 믿을 앞단 대역. 기본 127.0.0.1/32(사실상 아무도 안 믿음), EC2 는 VPC 대역
-#   CADDY_LB_TRY_DURATION  upstream 연결이 실패하면 다시 시도할 시간. 기본 0s(안 함), EC2 는 5s (롤링 배포, deploy.sh)
+# EC2 는 Caddy 없이 CloudFront → ALB 가 같은 일을 한다(ADR 0042): 경로 목록은 deploy/ec2/terraform/cdn.tf 의 scg_paths·sas_paths 와 같게 둔다
+#
+# 환경변수 (없으면 로컬 기본값). 앞단(TLS 를 끝내는 프록시)이 있을 때 넣는다
+#   CADDY_WEB_SITE         사용자 화면 주소. 기본 http://localhost (앞단 뒤라면 :80 으로 관리자·인증 호스트가 아닌 모든 요청)
+#   CADDY_ADMIN_SITE       관리자 화면 주소. 기본 http://admin.localhost
+#   CADDY_AUTH_SITE        인증 주소. 기본 http://auth.localhost
+#   CADDY_TRUSTED_PROXIES  X-Forwarded-For·Proto 를 믿을 앞단 대역. 기본 127.0.0.1/32(사실상 아무도 안 믿음)
+#   CADDY_LB_TRY_DURATION  upstream 연결이 실패하면 다시 시도할 시간. 기본 0s(안 함)
 {
 	auto_https off
 	servers {
@@ -37,7 +38,7 @@
 {$CADDY_WEB_SITE:http://localhost} {
 	import forwarded
 	import scg
-	# ALB 헬스체크 (deploy/ec2/terraform/alb.tf). Caddy 가 직접 답한다: 화면을 S3 로 옮겨도(ADR 0039) 서버를 본다
+	# 앞단 헬스체크용. Caddy 가 직접 답한다
 	handle /healthz {
 		respond "ok" 200
 	}

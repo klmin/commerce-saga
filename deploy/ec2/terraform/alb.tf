@@ -1,9 +1,28 @@
-# ALB (public 서브넷 2개) → 대상 그룹 → EC2:80 (Caddy). Caddy 가 Host(호스트 방식)·경로(경로 방식)로 화면·Gateway·SAS 에 나눈다
-# 인증서가 있으면 TLS 는 ALB 에서 끝내고, Caddy 에는 http + X-Forwarded-Proto: https 로 넘긴다
-# alb_cloudfront_only 이면 우리 CloudFront 가 붙인 비밀 헤더가 있는 요청만 전달하고 나머지는 403 (ADR 0039)
+# ALB (public 서브넷 2개) → Host + 경로로 EC2 의 Gateway(:8000)·auth-service(:8086)에 바로 (ADR 0042, Caddy 없음)
+# CloudFront 가 443 으로만 붙는다(보안 그룹). TLS 는 ALB 에서 끝내고 앱에는 http + X-Forwarded-Proto: https 로 넘긴다.
+# 우리 CloudFront 가 붙인 비밀 헤더가 있는 요청만 규칙이 전달하고 나머지는 403 (ADR 0039). 잠금은 필수다(아래 precondition)
 
 locals {
   alb_locked = var.alb_cloudfront_only && local.cdn
+
+  # 대상 그룹: 이름 → EC2 포트
+  backends = {
+    gateway      = 8000
+    auth-service = 8086
+  }
+
+  # 규칙 = Caddyfile.host 의 @scg·@sas. 화면 도메인(app.·admin.)의 SCG 경로 → gateway, 인증 도메인의 SAS 경로 → auth-service.
+  # 규칙 하나의 조건 값은 5개까지라(Host·경로·헤더 값을 모두 센다) 남는 자리만큼 경로를 묶어 규칙을 나눈다
+  routes = [
+    { backend = "gateway", hosts = [lower(var.domain), lower(var.admin_domain)], paths = local.scg_paths },
+    { backend = "auth-service", hosts = [lower(var.auth_domain)], paths = local.sas_paths },
+  ]
+  alb_rules = flatten([
+    for r in local.routes : [
+      for i, paths in chunklist(r.paths, 5 - length(r.hosts) - (local.alb_locked ? 1 : 0)) :
+      { key = "${r.backend}-${i}", backend = r.backend, hosts = r.hosts, paths = paths }
+    ]
+  ])
 }
 
 resource "aws_lb" "this" {
@@ -16,117 +35,108 @@ resource "aws_lb" "this" {
   drop_invalid_header_fields = true
 }
 
-resource "aws_lb_target_group" "app" {
-  name     = "${var.name}-app"
-  port     = 80
+resource "aws_lb_target_group" "backend" {
+  for_each = local.backends
+
+  name     = "${var.name}-${each.key}"
+  port     = each.value
   protocol = "HTTP"
   vpc_id   = aws_vpc.this.id
 
-  # 빠지는 대상의 처리 중 요청을 기다리는 시간 (인스턴스 하나라 교체할 때만 의미 있다)
+  # 배포는 이 둘을 멈추고 다시 만든다(deploy.sh). 빠지는 동안 처리 중 요청은 앱의 graceful shutdown 이 끝낸다
   deregistration_delay = 30
 
-  # Caddy 가 직접 200 을 낸다(Caddyfile 의 /healthz). 화면을 S3 로 옮겨도 서버를 본다. 첫 배포 전에는 unhealthy(502)가 정상
+  # 앱의 actuator 를 대상 포트로 직접 본다(ALB → EC2 안쪽만. 밖에서는 규칙에 없는 경로라 닿지 않는다).
+  # 다시 만든 뒤 빨리 받도록 5초 간격·2번. 첫 배포 전에는 unhealthy(502)가 정상
   health_check {
-    path                = "/healthz"
-    matcher             = "200-399"
-    interval            = 15
-    timeout             = 5
+    path                = "/actuator/health"
+    matcher             = "200"
+    interval            = 5
+    timeout             = 4
     healthy_threshold   = 2
-    unhealthy_threshold = 3
+    unhealthy_threshold = 2
   }
-}
 
-resource "aws_lb_target_group_attachment" "app" {
-  target_group_arn = aws_lb_target_group.app.arn
-  target_id        = aws_instance.app.id
-  port             = 80
-}
-
-# 인증서가 없으면 80 에서 바로 전달
-resource "aws_lb_listener" "http_forward" {
-  count = var.certificate_arn == "" ? 1 : 0
-
-  load_balancer_arn = aws_lb.this.arn
-  port              = 80
-  protocol          = "HTTP"
-
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.app.arn
-  }
-}
-
-# 인증서가 있으면 80 → 443 으로 돌리고 443 에서 전달
-resource "aws_lb_listener" "http_redirect" {
-  count = var.certificate_arn == "" ? 0 : 1
-
-  load_balancer_arn = aws_lb.this.arn
-  port              = 80
-  protocol          = "HTTP"
-
-  default_action {
-    type = "redirect"
-    redirect {
-      protocol    = "HTTPS"
-      port        = "443"
-      status_code = "HTTP_301"
+  # EC2 는 도메인 셋 + CloudFront + 화면 S3 + ALB 잠금일 때만 성립한다(Caddy·화면 컨테이너가 없다, ADR 0042 5절).
+  # check 블록은 경고만 내고 apply 를 계속하므로 plan 을 멈추는 precondition 으로 둔다
+  lifecycle {
+    precondition {
+      condition     = local.cdn
+      error_message = "EC2 는 domain·admin_domain·auth_domain, certificate_arn, cloudfront_certificate_arn(us-east-1)이 모두 있어야 한다 (ADR 0042)."
+    }
+    precondition {
+      condition     = var.screens_on_s3
+      error_message = "EC2 는 화면을 S3 에서 낸다: screens_on_s3 = true (ADR 0042)."
+    }
+    precondition {
+      condition     = var.alb_cloudfront_only
+      error_message = "alb_cloudfront_only = true 여야 한다. 앞단 헤더 정리를 CloudFront 가 하므로 ALB 를 직접 부를 수 있으면 위조 헤더가 앱에 닿는다 (ADR 0042 3절)."
     }
   }
 }
 
-resource "aws_lb_listener" "https" {
-  count = var.certificate_arn == "" ? 0 : 1
+resource "aws_lb_target_group_attachment" "backend" {
+  for_each = local.backends
 
+  target_group_arn = aws_lb_target_group.backend[each.key].arn
+  target_id        = aws_instance.app.id
+  port             = each.value
+}
+
+# 기본은 막는다: 잠갔으면 403(CloudFront 를 거치지 않음), 아니면 404(목록에 없는 경로, 예: /actuator)
+resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.this.arn
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.certificate_arn
 
-  # 잠그면 기본은 403, 비밀 헤더가 맞는 요청만 아래 규칙이 전달한다
-  dynamic "default_action" {
-    for_each = local.alb_locked ? [] : [1]
-    content {
-      type             = "forward"
-      target_group_arn = aws_lb_target_group.app.arn
-    }
-  }
-
-  dynamic "default_action" {
-    for_each = local.alb_locked ? [1] : []
-    content {
-      type = "fixed-response"
-      fixed_response {
-        content_type = "text/plain"
-        message_body = "Forbidden"
-        status_code  = "403"
-      }
+  default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = local.alb_locked ? "Forbidden" : "Not Found"
+      status_code  = local.alb_locked ? "403" : "404"
     }
   }
 }
 
-resource "aws_lb_listener_rule" "from_cloudfront" {
-  count = local.alb_locked ? 1 : 0
+resource "aws_lb_listener_rule" "backend" {
+  for_each = { for i, r in local.alb_rules : r.key => merge(r, { priority = 10 + i }) }
 
-  listener_arn = aws_lb_listener.https[0].arn
-  priority     = 1
+  listener_arn = aws_lb_listener.https.arn
+  priority     = each.value.priority
 
   condition {
-    http_header {
-      http_header_name = local.origin_verify_header
-      values           = [random_password.origin_verify[0].result]
+    host_header {
+      values = each.value.hosts
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = each.value.paths
+    }
+  }
+
+  dynamic "condition" {
+    for_each = local.alb_locked ? [1] : []
+    content {
+      http_header {
+        http_header_name = local.origin_verify_header
+        values           = [random_password.origin_verify[0].result]
+      }
     }
   }
 
   action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.app.arn
+    target_group_arn = aws_lb_target_group.backend[each.value.backend].arn
   }
 }
 
-check "alb_cloudfront_only_needs_cdn" {
-  assert {
-    condition     = !var.alb_cloudfront_only || local.cdn
-    error_message = "alb_cloudfront_only 는 CloudFront 를 만들 때(도메인 셋 + certificate_arn + cloudfront_certificate_arn)만 켤 수 있다."
-  }
+# 인증서가 필수가 되어 443 리스너는 하나다 (42-1 까지는 count). 80 리스너는 들어오는 대역이 CloudFront(443)뿐이라 지운다
+moved {
+  from = aws_lb_listener.https[0]
+  to   = aws_lb_listener.https
 }
