@@ -116,6 +116,7 @@ class FakePaymentGatewayTest {
 
     @Test
     void rejectRefund_throwsUntilTurnedOff() {
+        FakePaymentGateway gateway = new FakePaymentGateway(dataSource, Mode.APPROVE, 0);
         UUID orderId = UUID.randomUUID();
         gateway.change(new Settings(Mode.APPROVE, 0, true));
 
