@@ -1,4 +1,5 @@
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import { Input } from "@commerce/ui/input";
 import { Label } from "@commerce/ui/label";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -101,6 +102,8 @@ export function OrderForm({
   const pointAmount = toNumber(point);
   const toPay = Math.max(0, total - discount - pointAmount);
 
+  const showOrderError = (message: string) => showError(message, "주문하지 못했습니다");
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) {
@@ -123,17 +126,17 @@ export function OrderForm({
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.problem?.insufficientStock?.length) {
         // 주문 전 재고 확인에서 모자람 (ADR 0025). 주문은 만들어지지 않았고 키도 남지 않아 수량을 고쳐 다시 보내면 된다
-        setError(stockShortageMessage(e.problem.insufficientStock, shown));
+        showOrderError(stockShortageMessage(e.problem.insufficientStock, shown));
       } else if (e instanceof ApiError && e.status === 409 && e.problem?.couponRejection) {
         // 주문 전 쿠폰 확인에서 쓸 수 없음 (ADR 0030). 주문·키가 남지 않았다. 고른 쿠폰을 빼고 내 쿠폰을 다시 읽어
         // 쓸 수 있는 것만 다시 보여 준다
         setCouponId("");
         void queryClient.invalidateQueries({ queryKey: ["coupons", "mine"] });
-        setError(couponRejectionMessage(e.problem.couponRejection));
+        showOrderError(couponRejectionMessage(e.problem.couponRejection));
       } else if (e instanceof ApiError && e.status === 409) {
         // 화면 가격과 지금 가격이 다르다. 주문은 만들어지지 않았고 키도 남지 않아 같은 키로 다시 보내면 된다
         setCurrentPrices((prev) => ({ ...prev, ...pricesOf(e) }));
-        setError(
+        showOrderError(
           "그사이 상품 가격이 바뀌었습니다. 바뀐 가격을 확인한 뒤 다시 주문하기를 눌러 주세요.",
         );
       } else if (
@@ -142,19 +145,19 @@ export function OrderForm({
         e.message.includes("주문할 수 없는 상품")
       ) {
         // 판매 중지·없는 상품. 주문은 만들어지지 않았다
-        setError(e.message);
+        showOrderError(e.message);
       } else if (e instanceof ApiError && e.status === 422) {
         // 이 키로 이미 다른 내용의 주문이 있다 (앞 요청이 실제로는 접수됐을 수 있다). 새 키로 다시 받는다
         setIdempotencyKey(uuid());
-        setError(
+        showOrderError(
           "앞서 보낸 주문과 내용이 달라 접수하지 않았습니다. 내 주문 목록을 확인한 뒤 다시 주문해 주세요.",
         );
       } else if (e instanceof ApiError) {
-        setError(e.message);
+        showOrderError(e.message);
       } else {
         // 응답을 못 받았다(시간 초과 등). 같은 키로 다시 보내야 주문이 두 번 생기지 않는다
         console.error("place order failed", e);
-        setError(
+        showOrderError(
           "주문 결과를 받지 못했습니다. 다시 누르면 같은 주문으로 처리되어 두 번 주문되지 않습니다.",
         );
       }

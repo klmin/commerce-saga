@@ -1,6 +1,7 @@
 import { ApiError } from "@commerce/bff/api";
 import { uuid } from "@commerce/bff/uuid";
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import { useState } from "react";
 
 import { submitPayment } from "@/api/orders";
@@ -24,17 +25,15 @@ export function PaymentPanel({
   const [pending, setPending] = useState(false);
   // 접수되면 Saga 가 결제로 넘어가 이 칸이 사라질 때까지 다시 누를 수 없다
   const [submitted, setSubmitted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function pay() {
     setPending(true);
-    setError(null);
     try {
       await submitPayment(orderId, { paymentKey: `test-${uuid()}`, amount });
       setSubmitted(true);
       onSettled(true);
     } catch (e) {
-      setError(paymentErrorMessage(e));
+      showError(paymentErrorMessage(e), "결제하지 못했습니다");
       if (e instanceof ApiError && e.status === 409) {
         onSettled(false);
       }
@@ -64,11 +63,6 @@ export function PaymentPanel({
       >
         {pending ? "결제 중..." : submitted ? "결제 요청함" : "테스트 결제"}
       </Button>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { closeError, ErrorAlertHost } from "@commerce/ui/error-alert";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CheckoutPanel } from "./checkout-panel";
@@ -46,6 +47,7 @@ function renderPanel() {
         amount={24_700}
         onSettled={() => {}}
       />
+      <ErrorAlertHost />
     </QueryClientProvider>,
   );
 }
@@ -57,6 +59,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(closeError);
   vi.unstubAllGlobals();
 });
 
@@ -168,7 +171,7 @@ describe("결제 칸 고르기 (ADR 0043)", () => {
     });
   });
 
-  it("결제창을 닫으면 취소 안내, 다시 누를 수 있다", async () => {
+  it("결제창을 스스로 닫으면 알리지 않고 다시 누를 수 있다", async () => {
     fetchMock.mockResolvedValue(json({ gateway: "toss", clientKey: "test_ck_dummy" }));
     toss.payment.requestPayment.mockRejectedValueOnce(
       Object.assign(new Error("closed"), { code: "USER_CANCEL" }),
@@ -176,8 +179,9 @@ describe("결제 칸 고르기 (ADR 0043)", () => {
     renderPanel();
 
     fireEvent.click(await screen.findByRole("button", { name: "카드·간편결제로 결제하기" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("결제를 취소했습니다");
-    expect(screen.getByRole("button", { name: "카드·간편결제로 결제하기" })).toBeEnabled();
+    await waitFor(() => expect(toss.payment.requestPayment).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("button", { name: "카드·간편결제로 결제하기" })).toBeEnabled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("결제창을 연 채 화면을 떠나면 결제창을 닫는다", async () => {
@@ -216,7 +220,7 @@ describe("결제 칸 고르기 (ADR 0043)", () => {
     renderPanel();
 
     fireEvent.click(await screen.findByRole("button", { name: "카드·간편결제로 결제하기" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("결제창을 열지 못했습니다");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("결제창을 열지 못했습니다");
   });
 
   it("설정을 읽지 못하면 안내", async () => {

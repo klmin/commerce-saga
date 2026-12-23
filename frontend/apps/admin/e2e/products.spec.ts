@@ -106,9 +106,9 @@ test("관리자가 새 상품에 입고하고 차감하면 재고와 조정 이�
   // 가용보다 많이 빼면 409, 재고·이력은 그대로
   await adjust.getByLabel("조정 수량").fill("-11");
   await adjust.getByRole("button", { name: "재고 조정" }).click();
-  await expect(adjust.getByRole("alert")).toContainText(
-    "가용 재고(10개)보다 많이 차감할 수 없습니다.",
-  );
+  const failure = page.getByRole("alertdialog", { name: "저장하지 못했습니다" });
+  await expect(failure).toContainText("가용 재고(10개)보다 많이 차감할 수 없습니다.");
+  await failure.getByRole("button", { name: "확인" }).click();
   await expect(adjust.getByLabel("조정 수량")).toHaveValue("-11");
   await expect(current).toContainText("주문 가능 10개");
 

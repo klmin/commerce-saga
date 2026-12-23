@@ -2,6 +2,7 @@ import { ApiError } from "@commerce/bff/api";
 import { shortId } from "@commerce/bff/short-id";
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
+import { showError } from "@commerce/ui/error-alert";
 import { LoadError, Page } from "@commerce/ui/page";
 import { FormSkeleton } from "@commerce/ui/skeletons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -78,9 +79,11 @@ function ProductManagement({ productId }: { productId: ProductId }) {
       await uploadProductImage(productId, input.value);
     } catch (e) {
       if (e instanceof ApiError && e.status === 503) {
-        return {
-          error: "이미지 저장소가 응답하지 않습니다. 상품은 그대로이니 잠시 뒤 다시 올려 주세요.",
-        };
+        showError(
+          "이미지 저장소가 응답하지 않습니다. 상품은 그대로이니 잠시 뒤 다시 올려 주세요.",
+          "저장하지 못했습니다",
+        );
+        return {};
       }
       throw e;
     }

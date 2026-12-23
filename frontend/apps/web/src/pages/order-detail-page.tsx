@@ -1,4 +1,5 @@
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
@@ -77,6 +78,13 @@ function usePolling(active: boolean) {
   } as const;
 }
 
+function showCancelError(e: unknown) {
+  showError(
+    e instanceof ApiError ? e.message : "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.",
+    "취소하지 못했습니다",
+  );
+}
+
 /**
  * 주문 취소 (ADR 0020). 진행 중이든 완료됐든 취소할 수 있고, 한 번 더 눌러 확인한다.
  * 결과는 바로 나지 않는다(진행 중이면 지금 단계 응답을 기다리고, 완료됐으면 환불·재고 반환을 거친다): 화면이 다시 갱신하며 보여 준다
@@ -93,22 +101,16 @@ function CancelOrder({
 }) {
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   if (!canCancel(order)) {
     return null;
   }
 
   async function submit() {
     setPending(true);
-    setError(null);
     try {
       onRequested(await cancelOrder(order.orderId));
     } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? e.message
-          : "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.",
-      );
+      showCancelError(e);
     } finally {
       setPending(false);
     }
@@ -159,11 +161,6 @@ function CancelOrder({
           주문 취소
         </Button>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
     </div>
   );
 }
@@ -184,7 +181,6 @@ function ReturnItems({
   const [selected, setSelected] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const lines = remainingLines(order);
   // 상품이 하나뿐이면 "주문 취소"와 같으므로 고르는 칸을 보이지 않는다
   if (!canReturnItems(order, new Date()) || lines.length < 2) {
@@ -199,18 +195,13 @@ function ReturnItems({
 
   async function submit() {
     setPending(true);
-    setError(null);
     try {
       const result = await requestCancellation(order.orderId, selected);
       setSelected([]);
       setConfirming(false);
       onRequested(result.order);
     } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? e.message
-          : "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.",
-      );
+      showCancelError(e);
     } finally {
       setPending(false);
     }
@@ -271,11 +262,6 @@ function ReturnItems({
         >
           선택 상품 취소·반품
         </Button>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
       )}
     </fieldset>
   );

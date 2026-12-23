@@ -1,8 +1,9 @@
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import { Input } from "@commerce/ui/input";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link } from "react-router";
 
 import { type Cart, getCart, putCartItem, removeCartItem } from "@/api/cart";
 import { myPointBalance } from "@/api/points";
@@ -11,16 +12,13 @@ import { ProductImage } from "@/components/product-image";
 import { OrderForm } from "@/components/order-form";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
-import { CART_ERRORS, cartErrorCode } from "@/lib/cart-errors";
+import { showCartError } from "@/lib/cart-errors";
 import { MAX_QUANTITY } from "@/lib/orders/order-input";
 import { type Product, type ProductId, productName, won } from "@/lib/products";
 
 function CartContent({ cart }: { cart: Cart }) {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const error = CART_ERRORS[params.get("error") ?? ""];
 
   // 주문할 수 있는 줄만 주문 폼으로. 가격은 지금 가격(모르면 담을 때 가격). 주문 때 서버가 다시 확인한다
   const orderable: Product[] = cart.items
@@ -46,14 +44,13 @@ function CartContent({ cart }: { cart: Cart }) {
     enabled: ids.length > 0,
   });
 
-  /** 바꾼 장바구니를 그대로 보여 주고 오류 표시는 지운다. 실패하면 이유를 ?error= 로 */
+  /** 바꾼 장바구니를 그대로 보여 준다 */
   async function change(work: () => Promise<Cart>) {
     setBusy(true);
     try {
       queryClient.setQueryData(["cart"], await work());
-      navigate("/cart", { replace: true });
     } catch (e) {
-      navigate(`/cart?error=${cartErrorCode(e)}`, { replace: true });
+      showCartError(e);
     } finally {
       setBusy(false);
     }
@@ -63,7 +60,10 @@ function CartContent({ cart }: { cart: Cart }) {
     event.preventDefault();
     const quantity = Number(new FormData(event.currentTarget).get("quantity"));
     if (!Number.isInteger(quantity) || quantity < 0 || quantity > MAX_QUANTITY) {
-      navigate("/cart?error=quantity", { replace: true });
+      showError(
+        `수량은 0~${MAX_QUANTITY} 사이 정수로 입력해 주세요. 0 이면 뺍니다.`,
+        "수량을 확인해 주세요",
+      );
       return;
     }
     // 0 이면 뺀다
@@ -75,11 +75,6 @@ function CartContent({ cart }: { cart: Cart }) {
   if (cart.items.length === 0) {
     return (
       <div className="flex flex-col items-start gap-3">
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
         <p className="text-sm text-muted-foreground">장바구니가 비어 있습니다.</p>
         <Button size="sm" asChild>
           <Link to="/">상품 보러 가기</Link>
@@ -90,11 +85,6 @@ function CartContent({ cart }: { cart: Cart }) {
 
   return (
     <div className="flex flex-col gap-6">
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
       {!cart.pricesAvailable && (
         <p role="status" className="text-sm text-muted-foreground">
           지금 가격을 확인할 수 없어 담을 때 가격으로 보여 드립니다. 주문할 때 다시 확인합니다.
