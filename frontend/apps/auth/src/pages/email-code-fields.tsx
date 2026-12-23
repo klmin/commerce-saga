@@ -30,33 +30,43 @@ export function EmailCodeFields({ csrf, defaultEmail }: { csrf: CsrfToken; defau
   const label = result ? "다시 보내기" : "코드 받기";
   return (
     <>
+      <Field
+        id="email"
+        name="email"
+        label="이메일"
+        ref={email}
+        type="email"
+        maxLength={254}
+        autoComplete="email"
+        defaultValue={defaultEmail}
+        onChange={() => {
+          // 기다리는 시간은 이메일마다다. 잘못 넣은 주소를 고치면 바로 받을 수 있게
+          setResult(null);
+          startWait(0);
+        }}
+      />
       <div className="flex flex-col gap-2">
-        <Label htmlFor="email">이메일</Label>
+        <Label htmlFor="emailCode">인증 코드</Label>
         <div className="flex gap-2">
           <Input
-            id="email"
-            name="email"
-            ref={email}
-            type="email"
+            id="emailCode"
+            name="emailCode"
             required
-            maxLength={254}
-            autoComplete="email"
-            defaultValue={defaultEmail}
-            onChange={() => {
-              // 기다리는 시간은 이메일마다다. 잘못 넣은 주소를 고치면 바로 받을 수 있게
-              setResult(null);
-              startWait(0);
-            }}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            placeholder="숫자 6자리"
+            title="메일로 받은 숫자 6자리"
           />
           <Button
             type="button"
             variant="outline"
             className="shrink-0"
-            aria-label={wait > 0 ? `${label} (${wait}초)` : undefined}
             disabled={sending || wait > 0}
             onClick={() => void send()}
           >
-            {sending ? "보내는 중" : wait > 0 ? `${wait}초 후` : label}
+            {sending ? "보내는 중" : wait > 0 ? `${label} (${wait}초)` : label}
           </Button>
         </div>
         {result && (
@@ -70,16 +80,6 @@ export function EmailCodeFields({ csrf, defaultEmail }: { csrf: CsrfToken; defau
           </p>
         )}
       </div>
-      <Field
-        id="emailCode"
-        name="emailCode"
-        label="인증 코드"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="[0-9]{6}"
-        maxLength={6}
-        title="메일로 받은 숫자 6자리"
-      />
     </>
   );
 }
