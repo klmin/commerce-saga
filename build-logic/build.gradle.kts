@@ -12,4 +12,5 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-gradle-plugin:4.2.1")
     implementation("io.spring.gradle:dependency-management-plugin:1.1.7")
     implementation("com.diffplug.spotless:spotless-plugin-gradle:8.12.0")
+    implementation("net.ltgt.gradle:gradle-errorprone-plugin:5.2.0")
 }

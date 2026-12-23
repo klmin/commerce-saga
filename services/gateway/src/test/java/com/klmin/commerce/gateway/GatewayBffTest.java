@@ -1,5 +1,7 @@
 package com.klmin.commerce.gateway;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -11,21 +13,6 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.util.UriComponentsBuilder;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
-
 import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -46,8 +33,20 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
 
 /**
  * Gateway 를 BFF 로 띄워 로그인부터 API 릴레이·갱신·로그아웃까지 확인한다 (후속 5-2, ADR 0017).
@@ -66,8 +65,8 @@ class GatewayBffTest {
     }
 
     @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:8.4-alpine"))
-            .withExposedPorts(6379);
+    static final GenericContainer<?> REDIS =
+            new GenericContainer<>(DockerImageName.parse("redis:8.4-alpine")).withExposedPorts(6379);
 
     private static final RSAKey KEY = rsaKey();
     private static final AtomicReference<String> ISSUER_HOLDER = new AtomicReference<>();
@@ -76,17 +75,23 @@ class GatewayBffTest {
     private static final AtomicReference<String> AUDIENCE = new AtomicReference<>("gateway-web");
     private static final AtomicReference<Long> ACCESS_TTL = new AtomicReference<>(600L);
     private static final AtomicReference<List<String>> ROLES = new AtomicReference<>(List.of("USER"));
-    private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_REFUSED = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_REFUSED =
+            new java.util.concurrent.atomic.AtomicBoolean();
     /** 인증 서버가 잠시 답하지 못함 (auth-service 가 Redis 를 다시 잡는 중이면 503 Problem Details, ADR 0036) */
-    private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_UNAVAILABLE = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_UNAVAILABLE =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     private static final List<String> TOKEN_REQUESTS = new CopyOnWriteArrayList<>();
     private static final AtomicReference<String> CURRENT_REFRESH = new AtomicReference<>();
-    private static final java.util.concurrent.atomic.AtomicInteger REFRESH_SEQ = new java.util.concurrent.atomic.AtomicInteger();
-    private static final java.util.concurrent.atomic.AtomicInteger STALE_REFRESH_USED = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger REFRESH_SEQ =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger STALE_REFRESH_USED =
+            new java.util.concurrent.atomic.AtomicInteger();
     private static final AtomicReference<Long> REFRESH_DELAY_MS = new AtomicReference<>(0L);
     private static final AtomicReference<String> LAST_API = new AtomicReference<>();
     /** 가짜 SAS 가 ID token 에 넣는 SSO 세션 식별자 (Back-Channel Logout, ADR 0034) */
     private static final AtomicReference<String> SID = new AtomicReference<>("sid-1");
+
     private static final HttpServer SAS = fakeAuthorizationServerAndServices();
     private static final String ISSUER = "http://localhost:" + SAS.getAddress().getPort();
 
@@ -103,7 +108,8 @@ class GatewayBffTest {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        for (String service : List.of("AUTH", "ORDER", "INVENTORY", "POINT", "PAYMENT", "NOTIFICATION", "PRODUCT", "SEARCH")) {
+        for (String service :
+                List.of("AUTH", "ORDER", "INVENTORY", "POINT", "PAYMENT", "NOTIFICATION", "PRODUCT", "SEARCH")) {
             registry.add(service + "_SERVICE_URL", () -> ISSUER);
         }
         registry.add("AUTH_ISSUER", () -> ISSUER);
@@ -123,7 +129,10 @@ class GatewayBffTest {
     @BeforeEach
     void newBrowser() {
         cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-        browser = HttpClient.newBuilder().cookieHandler(cookies).followRedirects(HttpClient.Redirect.NEVER).build();
+        browser = HttpClient.newBuilder()
+                .cookieHandler(cookies)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
         ACCESS_TTL.set(600L);
         AUDIENCE.set("gateway-web");
         ROLES.set(List.of("USER"));
@@ -148,13 +157,15 @@ class GatewayBffTest {
     @Test
     void 로그인_시작은_호스트로_클라이언트를_고르고_PKCE_를_붙인다() throws Exception {
         Map<String, String> web = query(location(get("/oauth2/authorization/auto", "localhost:5173")));
-        assertThat(web).containsEntry("client_id", "gateway-web")
+        assertThat(web)
+                .containsEntry("client_id", "gateway-web")
                 .containsEntry("redirect_uri", "http://localhost:5173/login/oauth2/code/gateway-web")
                 .containsEntry("code_challenge_method", "S256")
                 .containsKeys("state", "nonce", "code_challenge");
 
         Map<String, String> admin = query(location(get("/oauth2/authorization/auto", "localhost:5174")));
-        assertThat(admin).containsEntry("client_id", "gateway-admin")
+        assertThat(admin)
+                .containsEntry("client_id", "gateway-admin")
                 .containsEntry("redirect_uri", "http://localhost:5174/login/oauth2/code/gateway-admin");
     }
 
@@ -164,7 +175,8 @@ class GatewayBffTest {
         assertThat(home).isEqualTo("/orders/1?tab=saga");
         assertThat(cookie("GW_SESSION")).isNotNull();
         assertThat(cookie("GW_SESSION").isHttpOnly()).isTrue();
-        assertThat(TOKEN_REQUESTS).anyMatch(r -> r.contains("grant_type=authorization_code") && r.contains("code_verifier="));
+        assertThat(TOKEN_REQUESTS)
+                .anyMatch(r -> r.contains("grant_type=authorization_code") && r.contains("code_verifier="));
 
         HttpResponse<String> api = get("/api/orders/abc", "localhost:5173");
         assertThat(api.statusCode()).isEqualTo(200);
@@ -180,8 +192,10 @@ class GatewayBffTest {
         HttpResponse<String> me = get("/api/me", "localhost:5173");
         assertThat(me.statusCode()).isEqualTo(200);
         // 로그인 기기·내 계정 화면 주소 = SAS 공개 주소 + /sessions/login·/account/login
-        assertThat(me.body()).isEqualTo("{\"userId\":\"" + USER_ID + "\",\"loginId\":\"klmin\",\"nickname\":\"느긋한 고래 4821\",\"roles\":[\"ADMIN\",\"USER\"],\"devicesUrl\":\""
-                + ISSUER + "/sessions/login\",\"accountUrl\":\"" + ISSUER + "/account/login\"}");
+        assertThat(me.body())
+                .isEqualTo("{\"userId\":\"" + USER_ID
+                        + "\",\"loginId\":\"klmin\",\"nickname\":\"느긋한 고래 4821\",\"roles\":[\"ADMIN\",\"USER\"],\"devicesUrl\":\""
+                        + ISSUER + "/sessions/login\",\"accountUrl\":\"" + ISSUER + "/account/login\"}");
         // 서비스로 넘기지 않는다
         assertThat(LAST_API.get()).isNull();
     }
@@ -195,8 +209,12 @@ class GatewayBffTest {
         List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> calls = new java.util.ArrayList<>();
         for (int i = 0; i < 12; i++) {
             HttpRequest.Builder request = request("/api/orders/c" + i, "localhost:5173");
-            calls.add(browser.sendAsync(i % 2 == 0 ? request.GET().build()
-                            : request.header("X-XSRF-TOKEN", xsrf).POST(HttpRequest.BodyPublishers.ofString("{}")).build(),
+            calls.add(browser.sendAsync(
+                    i % 2 == 0
+                            ? request.GET().build()
+                            : request.header("X-XSRF-TOKEN", xsrf)
+                                    .POST(HttpRequest.BodyPublishers.ofString("{}"))
+                                    .build(),
                     HttpResponse.BodyHandlers.ofString()));
         }
         for (var call : calls) {
@@ -212,17 +230,29 @@ class GatewayBffTest {
         // 화면 이동으로 브라우저가 진행 중인 API 를 끊는다(재고 여러 개)
         List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> aborted = new java.util.ArrayList<>();
         for (int i = 0; i < 6; i++) {
-            aborted.add(browser.sendAsync(request("/api/orders/slow-" + i, "localhost:5173")
-                    .timeout(java.time.Duration.ofMillis(300)).GET().build(), HttpResponse.BodyHandlers.ofString()));
+            aborted.add(browser.sendAsync(
+                    request("/api/orders/slow-" + i, "localhost:5173")
+                            .timeout(java.time.Duration.ofMillis(300))
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString()));
         }
         for (var call : aborted) {
             assertThat(call).failsWithin(java.time.Duration.ofSeconds(5));
         }
         long started = System.nanoTime();
-        HttpResponse<String> me = browser.send(request("/api/me", "localhost:5173")
-                .timeout(java.time.Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
-        HttpResponse<String> api = browser.send(request("/api/orders/next", "localhost:5173")
-                .timeout(java.time.Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> me = browser.send(
+                request("/api/me", "localhost:5173")
+                        .timeout(java.time.Duration.ofSeconds(5))
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> api = browser.send(
+                request("/api/orders/next", "localhost:5173")
+                        .timeout(java.time.Duration.ofSeconds(5))
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
         assertThat(me.statusCode()).isEqualTo(200);
         assertThat(api.statusCode()).isEqualTo(200);
         assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(3));
@@ -253,12 +283,13 @@ class GatewayBffTest {
 
     @Test
     void access_token_이_곧_끝나면_refresh_로_갱신해_붙인다() throws Exception {
-        ACCESS_TTL.set(30L);  // 기본 허용 오차(60초) 안이라 다음 요청 때 갱신된다
+        ACCESS_TTL.set(30L); // 기본 허용 오차(60초) 안이라 다음 요청 때 갱신된다
         login("/", "localhost:5173");
         ACCESS_TTL.set(600L);
 
         get("/api/orders/abc", "localhost:5173");
-        assertThat(TOKEN_REQUESTS).anyMatch(r -> r.contains("grant_type=refresh_token") && r.contains("refresh_token=r-1"));
+        assertThat(TOKEN_REQUESTS)
+                .anyMatch(r -> r.contains("grant_type=refresh_token") && r.contains("refresh_token=r-1"));
         assertThat(LAST_API.get()).contains("auth=Bearer ey");
     }
 
@@ -270,10 +301,12 @@ class GatewayBffTest {
         login("/", "localhost:5174");
         ACCESS_TTL.set(600L);
 
-        assertThat(get("/api/admin/payment-faults", "localhost:5174").statusCode()).isEqualTo(200);
+        assertThat(get("/api/admin/payment-faults", "localhost:5174").statusCode())
+                .isEqualTo(200);
         assertThat(TOKEN_REQUESTS).anyMatch(r -> r.contains("grant_type=refresh_token"));
         // 갱신으로 세션의 로그인 사용자가 다시 만들어진 뒤에도 ROLE_ADMIN 이 남아 있다
-        assertThat(get("/api/admin/payment-faults", "localhost:5174").statusCode()).isEqualTo(200);
+        assertThat(get("/api/admin/payment-faults", "localhost:5174").statusCode())
+                .isEqualTo(200);
     }
 
     @Test
@@ -323,14 +356,18 @@ class GatewayBffTest {
         // 화면이 한 번에 부르는 API 여럿. refresh token 이 갱신마다 바뀌므로(ADR 0031) 묶지 않으면 늦은 쪽이 옛 토큰으로 거절된다
         List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> calls = new java.util.ArrayList<>();
         for (int i = 0; i < 10; i++) {
-            calls.add(browser.sendAsync(request("/api/orders/r" + i, "localhost:5173").GET().build(),
+            calls.add(browser.sendAsync(
+                    request("/api/orders/r" + i, "localhost:5173").GET().build(),
                     HttpResponse.BodyHandlers.ofString()));
         }
         for (var call : calls) {
             HttpResponse<String> response = call.get();
             assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         }
-        assertThat(TOKEN_REQUESTS.stream().filter(r -> r.contains("grant_type=refresh_token")).count()).isEqualTo(1);
+        assertThat(TOKEN_REQUESTS.stream()
+                        .filter(r -> r.contains("grant_type=refresh_token"))
+                        .count())
+                .isEqualTo(1);
         // 갱신해도 세션 id 는 그대로다(다른 요청이 옛 id 로 새 토큰을 찾는다)
         assertThat(cookie("GW_SESSION").getValue()).isEqualTo(sessionId);
         assertThat(STALE_REFRESH_USED).hasValue(0);
@@ -348,7 +385,8 @@ class GatewayBffTest {
 
         List<java.util.concurrent.CompletableFuture<HttpResponse<String>>> calls = new java.util.ArrayList<>();
         for (int i = 0; i < 6; i++) {
-            calls.add(browser.sendAsync(request("/api/orders/s" + i, "localhost:5173").GET().build(),
+            calls.add(browser.sendAsync(
+                    request("/api/orders/s" + i, "localhost:5173").GET().build(),
                     HttpResponse.BodyHandlers.ofString()));
         }
         for (var call : calls) {
@@ -364,15 +402,18 @@ class GatewayBffTest {
         get("/api/orders/abc", "localhost:5173");
         String xsrf = cookie("XSRF-TOKEN").getValue();
 
-        HttpResponse<String> logout = browser.send(request("/logout", "localhost:5173")
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString("_csrf=" + xsrf + "&return_to=%2Forders"))
-                .build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> logout = browser.send(
+                request("/logout", "localhost:5173")
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString("_csrf=" + xsrf + "&return_to=%2Forders"))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
         assertThat(logout.statusCode()).isEqualTo(302);
         String target = location(logout);
         assertThat(target).startsWith(ISSUER + "/connect/logout?");
         Map<String, String> params = query(target);
-        assertThat(params).containsKey("id_token_hint")
+        assertThat(params)
+                .containsKey("id_token_hint")
                 .containsEntry("post_logout_redirect_uri", "http://localhost:5173/");
 
         assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(401);
@@ -380,9 +421,17 @@ class GatewayBffTest {
 
     @Test
     void Bearer_로_온_요청은_세션_없이도_그대로_검증해_넘긴다() throws Exception {
-        String token = jwt(Map.of("sub", "01900000-0000-7000-8001-000000000042", "roles", List.of("USER")), 300, "gateway-web", null);
-        HttpResponse<String> response = browser.send(request("/api/orders/abc", "localhost:5173")
-                .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
+        String token = jwt(
+                Map.of("sub", "01900000-0000-7000-8001-000000000042", "roles", List.of("USER")),
+                300,
+                "gateway-web",
+                null);
+        HttpResponse<String> response = browser.send(
+                request("/api/orders/abc", "localhost:5173")
+                        .header("Authorization", "Bearer " + token)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(LAST_API.get()).contains("auth=Bearer " + token);
     }
@@ -390,16 +439,26 @@ class GatewayBffTest {
     @Test
     void 토큰_요청은_시크릿_대신_Gateway_키로_서명한_client_assertion_으로_인증한다() throws Exception {
         login("/", "localhost:5173");
-        String request = TOKEN_REQUESTS.stream().filter(r -> r.contains("grant_type=authorization_code")).findFirst().orElseThrow();
+        String request = TOKEN_REQUESTS.stream()
+                .filter(r -> r.contains("grant_type=authorization_code"))
+                .findFirst()
+                .orElseThrow();
         // 공유 시크릿(Basic)은 보내지 않는다 (ADR 0033)
-        assertThat(request).endsWith(" auth=null").contains("client_id=gateway-web")
-                .contains("client_assertion_type=" + java.net.URLEncoder.encode(
-                        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", StandardCharsets.UTF_8));
-        String assertion = URLDecoder.decode(request.replaceAll(".*client_assertion=([^& ]+).*", "$1"), StandardCharsets.UTF_8);
+        assertThat(request)
+                .endsWith(" auth=null")
+                .contains("client_id=gateway-web")
+                .contains("client_assertion_type="
+                        + java.net.URLEncoder.encode(
+                                "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", StandardCharsets.UTF_8));
+        String assertion =
+                URLDecoder.decode(request.replaceAll(".*client_assertion=([^& ]+).*", "$1"), StandardCharsets.UTF_8);
 
         // auth-service 처럼 Gateway 의 /bff/jwks 에서 공개키를 받아 검증한다
-        HttpResponse<String> jwks = browser.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/bff/jwks"))
-                .GET().build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> jwks = browser.send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/bff/jwks"))
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
         assertThat(jwks.statusCode()).isEqualTo(200);
         JWKSet keys = JWKSet.parse(jwks.body());
         assertThat(keys.getKeys()).allSatisfy(k -> assertThat(k.isPrivate()).isFalse());
@@ -424,10 +483,12 @@ class GatewayBffTest {
         login("/", "localhost:5173");
         HttpClient stays = browser;
 
-        HttpResponse<String> response = backChannel("gateway-web", logoutToken("gateway-web", "sid-gone", USER_ID, KEY));
+        HttpResponse<String> response =
+                backChannel("gateway-web", logoutToken("gateway-web", "sid-gone", USER_ID, KEY));
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         // auth-service 가 다시 보낸 알림(ADR 0035): 지울 세션이 없어도 200 이라 다시 보내기를 멈춘다
-        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-gone", USER_ID, KEY)).statusCode())
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-gone", USER_ID, KEY))
+                        .statusCode())
                 .isEqualTo(200);
 
         browser = gone;
@@ -447,7 +508,8 @@ class GatewayBffTest {
         login("/", "localhost:5174");
         HttpClient second = browser;
 
-        assertThat(backChannel("gateway-admin", logoutToken("gateway-admin", null, USER_ID, KEY)).statusCode())
+        assertThat(backChannel("gateway-admin", logoutToken("gateway-admin", null, USER_ID, KEY))
+                        .statusCode())
                 .isEqualTo(200);
 
         browser = first;
@@ -461,13 +523,15 @@ class GatewayBffTest {
         SID.set("sid-kept");
         login("/", "localhost:5173");
 
-        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-kept", USER_ID, rsaKey())).statusCode())
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-kept", USER_ID, rsaKey()))
+                        .statusCode())
                 .isEqualTo(400);
         // ID token(이벤트 없음)을 logout token 으로 내밀어도 받지 않는다
         String idToken = jwt(Map.of("sub", USER_ID, "sid", "sid-kept"), 300, "gateway-web", null);
         assertThat(backChannel("gateway-web", idToken).statusCode()).isEqualTo(400);
         // 다른 클라이언트에게 보낸 토큰
-        assertThat(backChannel("gateway-web", logoutToken("gateway-admin", "sid-kept", USER_ID, KEY)).statusCode())
+        assertThat(backChannel("gateway-web", logoutToken("gateway-admin", "sid-kept", USER_ID, KEY))
+                        .statusCode())
                 .isEqualTo(400);
 
         assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(200);
@@ -481,13 +545,17 @@ class GatewayBffTest {
         assertThat(bearer(phone).statusCode()).isEqualTo(200);
 
         // auth-service 는 클라이언트마다 보낸다: 두 번 와도 같다
-        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-phone", sub, KEY)).statusCode()).isEqualTo(200);
-        assertThat(backChannel("gateway-admin", logoutToken("gateway-admin", "sid-phone", sub, KEY)).statusCode()).isEqualTo(200);
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", "sid-phone", sub, KEY))
+                        .statusCode())
+                .isEqualTo(200);
+        assertThat(backChannel("gateway-admin", logoutToken("gateway-admin", "sid-phone", sub, KEY))
+                        .statusCode())
+                .isEqualTo(200);
 
         HttpResponse<String> refused = bearer(phone);
         assertThat(refused.statusCode()).isEqualTo(401);
-        assertThat(refused.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(
-                value -> assertThat(value).contains("invalid_token"));
+        assertThat(refused.headers().firstValue("WWW-Authenticate"))
+                .hasValueSatisfying(value -> assertThat(value).contains("invalid_token"));
         LAST_API.set(null);
         assertThat(bearer(phone).statusCode()).isEqualTo(401);
         assertThat(LAST_API.get()).as("거절한 요청은 서비스로 가지 않는다").isNull();
@@ -495,59 +563,103 @@ class GatewayBffTest {
         assertThat(bearer(laptop).statusCode()).isEqualTo(200);
         // 폐기 표시는 access token 수명(15분)에 만료 허용 오차(60초)를 더해 남긴다: 그 전에 사라지면 exp 뒤 60초 동안 다시 통과한다
         assertThat(redis.getExpire(BearerRevocations.PREFIX + "sid:sid-phone").block())
-                .isGreaterThan(Duration.ofMinutes(15)).isLessThanOrEqualTo(Duration.ofMinutes(16));
+                .isGreaterThan(Duration.ofMinutes(15))
+                .isLessThanOrEqualTo(Duration.ofMinutes(16));
     }
 
     @Test
     void sid_없이_sub_만_온_로그아웃은_그때까지_나간_그_사용자의_Bearer_토큰을_모두_거절하고_뒤에_받은_토큰은_통과() throws Exception {
         String sub = "01900000-0000-7000-8001-000000000052";
         Date earlier = Date.from(Instant.now().minusSeconds(30));
-        String before = jwt(Map.of("sub", sub, "roles", List.of("USER"), "sid", "sid-x", "iat", earlier), 300, "scripts", null);
+        String before =
+                jwt(Map.of("sub", sub, "roles", List.of("USER"), "sid", "sid-x", "iat", earlier), 300, "scripts", null);
         String noSid = jwt(Map.of("sub", sub, "roles", List.of("USER"), "iat", earlier), 300, "scripts", null);
-        String otherUser = jwt(Map.of("sub", "01900000-0000-7000-8001-000000000053", "roles", List.of("USER"),
-                "iat", earlier), 300, "scripts", null);
+        String otherUser = jwt(
+                Map.of("sub", "01900000-0000-7000-8001-000000000053", "roles", List.of("USER"), "iat", earlier),
+                300,
+                "scripts",
+                null);
 
-        assertThat(backChannel("gateway-web", logoutToken("gateway-web", null, sub, KEY)).statusCode()).isEqualTo(200);
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", null, sub, KEY))
+                        .statusCode())
+                .isEqualTo(200);
 
         assertThat(bearer(before).statusCode()).isEqualTo(401);
         assertThat(bearer(noSid).statusCode()).isEqualTo(401);
         assertThat(bearer(otherUser).statusCode()).isEqualTo(200);
         // 로그아웃 뒤에 다시 로그인해 받은 토큰 (iat 가 로그아웃보다 뒤)
-        String after = jwt(Map.of("sub", sub, "roles", List.of("USER"), "iat", Date.from(Instant.now().plusSeconds(2))),
-                300, "scripts", null);
+        String after = jwt(
+                Map.of(
+                        "sub",
+                        sub,
+                        "roles",
+                        List.of("USER"),
+                        "iat",
+                        Date.from(Instant.now().plusSeconds(2))),
+                300,
+                "scripts",
+                null);
         assertThat(bearer(after).statusCode()).isEqualTo(200);
     }
 
     @Test
     void 늦게_닿은_예전_sub_로그아웃은_더_뒤의_로그아웃_시각을_되돌리지_않는다() throws Exception {
         String sub = "01900000-0000-7000-8001-000000000054";
-        assertThat(backChannel("gateway-web", logoutToken("gateway-web", null, sub, KEY, Instant.now())).statusCode())
+        assertThat(backChannel("gateway-web", logoutToken("gateway-web", null, sub, KEY, Instant.now()))
+                        .statusCode())
                 .isEqualTo(200);
-        assertThat(backChannel("gateway-web",
-                logoutToken("gateway-web", null, sub, KEY, Instant.now().minusSeconds(60))).statusCode()).isEqualTo(200);
+        assertThat(backChannel(
+                                "gateway-web",
+                                logoutToken(
+                                        "gateway-web",
+                                        null,
+                                        sub,
+                                        KEY,
+                                        Instant.now().minusSeconds(60)))
+                        .statusCode())
+                .isEqualTo(200);
 
-        String between = jwt(Map.of("sub", sub, "roles", List.of("USER"),
-                "iat", Date.from(Instant.now().minusSeconds(30))), 300, "scripts", null);
+        String between = jwt(
+                Map.of(
+                        "sub",
+                        sub,
+                        "roles",
+                        List.of("USER"),
+                        "iat",
+                        Date.from(Instant.now().minusSeconds(30))),
+                300,
+                "scripts",
+                null);
         assertThat(bearer(between).statusCode()).isEqualTo(401);
         assertThat(redis.getExpire(BearerRevocations.PREFIX + "sub:" + sub).block())
-                .isGreaterThan(Duration.ofMinutes(15)).isLessThanOrEqualTo(Duration.ofMinutes(16));
+                .isGreaterThan(Duration.ofMinutes(15))
+                .isLessThanOrEqualTo(Duration.ofMinutes(16));
     }
 
     // ---- 브라우저 흉내 ----
 
     private HttpResponse<String> bearer(String token) throws Exception {
         // 시나리오 스크립트·외부 앱처럼 쿠키 없이 토큰만
-        return HttpClient.newHttpClient().send(request("/api/orders/abc", "localhost:5173")
-                .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
+        return HttpClient.newHttpClient()
+                .send(
+                        request("/api/orders/abc", "localhost:5173")
+                                .header("Authorization", "Bearer " + token)
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> backChannel(String client, String logoutToken) throws Exception {
         // auth-service 가 내부 주소로 보낸다: 쿠키도 CSRF 토큰도 없다
-        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/logout/connect/back-channel/" + client))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString("logout_token=" + URLEncoderHolder.encode(logoutToken)))
-                .build(), HttpResponse.BodyHandlers.ofString());
+        return HttpClient.newHttpClient()
+                .send(
+                        HttpRequest.newBuilder(URI.create(
+                                        "http://localhost:" + port + "/logout/connect/back-channel/" + client))
+                                .header("Content-Type", "application/x-www-form-urlencoded")
+                                .POST(HttpRequest.BodyPublishers.ofString(
+                                        "logout_token=" + URLEncoderHolder.encode(logoutToken)))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
     }
 
     /** auth-service 가 보내는 logout token (OIDC Back-Channel Logout, ADR 0034) */
@@ -557,28 +669,40 @@ class GatewayBffTest {
 
     private static String logoutToken(String audience, String sid, String subject, RSAKey key, Instant issuedAt)
             throws Exception {
-        JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder().issuer(ISSUER).audience(audience)
-                .issueTime(Date.from(issuedAt)).expirationTime(Date.from(Instant.now().plusSeconds(120)))
-                .jwtID(UUID.randomUUID().toString()).subject(subject)
+        JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
+                .issuer(ISSUER)
+                .audience(audience)
+                .issueTime(Date.from(issuedAt))
+                .expirationTime(Date.from(Instant.now().plusSeconds(120)))
+                .jwtID(UUID.randomUUID().toString())
+                .subject(subject)
                 .claim("events", Map.of("http://schemas.openid.net/event/backchannel-logout", Map.of()));
         if (sid != null) {
             claims.claim("sid", sid);
         }
-        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY.getKeyID())
-                .type(new JOSEObjectType("logout+jwt")).build(), claims.build());
+        SignedJWT jwt = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.RS256)
+                        .keyID(KEY.getKeyID())
+                        .type(new JOSEObjectType("logout+jwt"))
+                        .build(),
+                claims.build());
         jwt.sign(new RSASSASigner(key));
         return jwt.serialize();
     }
 
     /** 로그인 시작 → (SAS 는 건너뛰고) 인가 코드 콜백 → 돌아갈 곳 */
     private String login(String returnTo, String host) throws Exception {
-        String start = returnTo == null ? "/oauth2/authorization/auto"
-                : UriComponentsBuilder.fromPath("/oauth2/authorization/auto").queryParam("return_to", returnTo)
-                .encode().build().toUriString();
+        String start = returnTo == null
+                ? "/oauth2/authorization/auto"
+                : UriComponentsBuilder.fromPath("/oauth2/authorization/auto")
+                        .queryParam("return_to", returnTo)
+                        .encode()
+                        .build()
+                        .toUriString();
         Map<String, String> authorize = query(location(get(start, host)));
         NONCE.set(authorize.get("nonce"));
-        String callback = URI.create(authorize.get("redirect_uri")).getRawPath()
-                + "?code=c-" + UUID.randomUUID() + "&state=" + URLEncoderHolder.encode(authorize.get("state"));
+        String callback = URI.create(authorize.get("redirect_uri")).getRawPath() + "?code=c-" + UUID.randomUUID()
+                + "&state=" + URLEncoderHolder.encode(authorize.get("state"));
         HttpResponse<String> done = get(callback, host);
         assertThat(done.statusCode()).as("callback " + done.body()).isEqualTo(302);
         return location(done);
@@ -593,27 +717,32 @@ class GatewayBffTest {
         if (xsrf != null) {
             builder.header("X-XSRF-TOKEN", xsrf);
         }
-        return browser.send(builder.POST(HttpRequest.BodyPublishers.ofString("{}")).build(),
-                HttpResponse.BodyHandlers.ofString());
+        return browser.send(
+                builder.POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest.Builder request(String path, String host) {
-        return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Host", host);
+        return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Host", host);
     }
 
     private HttpCookie cookie(String name) {
-        return cookies.getCookieStore().getCookies().stream().filter(c -> c.getName().equals(name)).findFirst()
+        return cookies.getCookieStore().getCookies().stream()
+                .filter(c -> c.getName().equals(name))
+                .findFirst()
                 .orElse(null);
     }
 
     private static String location(HttpResponse<?> response) {
-        return response.headers().firstValue("Location").orElseThrow(
-                () -> new AssertionError("Location 없음: " + response.statusCode()));
+        return response.headers()
+                .firstValue("Location")
+                .orElseThrow(() -> new AssertionError("Location 없음: " + response.statusCode()));
     }
 
     private static Map<String, String> query(String url) {
         return UriComponentsBuilder.fromUriString(url).build().getQueryParams().toSingleValueMap().entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, e -> URLDecoder.decode(e.getValue(), StandardCharsets.UTF_8)));
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey, e -> URLDecoder.decode(e.getValue(), StandardCharsets.UTF_8)));
     }
 
     private static final class URLEncoderHolder {
@@ -627,16 +756,23 @@ class GatewayBffTest {
     private static String jwt(Map<String, Object> claims, long ttlSeconds, String audience, String nonce) {
         try {
             Instant now = Instant.now();
-            JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder().issuer(ISSUER_HOLDER.get())
-                    .audience(audience).issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(ttlSeconds)))
+            JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
+                    .issuer(ISSUER_HOLDER.get())
+                    .audience(audience)
+                    .issueTime(Date.from(now))
+                    .expirationTime(Date.from(now.plusSeconds(ttlSeconds)))
                     // SAS 처럼 토큰마다 jti 가 달라 같은 초에 만든 토큰도 값이 다르다
                     .jwtID(UUID.randomUUID().toString());
             claims.forEach(builder::claim);
             if (nonce != null) {
                 builder.claim("nonce", nonce);
             }
-            SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY.getKeyID())
-                    .type(JOSEObjectType.JWT).build(), builder.build());
+            SignedJWT jwt = new SignedJWT(
+                    new JWSHeader.Builder(JWSAlgorithm.RS256)
+                            .keyID(KEY.getKeyID())
+                            .type(JOSEObjectType.JWT)
+                            .build(),
+                    builder.build());
             jwt.sign(new RSASSASigner(KEY));
             return jwt.serialize();
         } catch (Exception e) {
@@ -654,7 +790,8 @@ class GatewayBffTest {
                     respond(exchange, new JWKSet(KEY.toPublicJWK()).toString());
                 } else if (path.equals("/oauth2/token")) {
                     String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                    TOKEN_REQUESTS.add(form + " auth=" + exchange.getRequestHeaders().getFirst("Authorization"));
+                    TOKEN_REQUESTS.add(
+                            form + " auth=" + exchange.getRequestHeaders().getFirst("Authorization"));
                     boolean refresh = form.contains("grant_type=refresh_token");
                     if (refresh && REFRESH_UNAVAILABLE.get()) {
                         respond(exchange, 503, """
@@ -670,8 +807,8 @@ class GatewayBffTest {
                     String nextRefresh;
                     synchronized (CURRENT_REFRESH) {
                         if (refresh) {
-                            String presented = URLDecoder.decode(form.replaceAll(".*refresh_token=([^&]*).*", "$1"),
-                                    StandardCharsets.UTF_8);
+                            String presented = URLDecoder.decode(
+                                    form.replaceAll(".*refresh_token=([^&]*).*", "$1"), StandardCharsets.UTF_8);
                             if (!presented.equals(CURRENT_REFRESH.get())) {
                                 STALE_REFRESH_USED.incrementAndGet();
                                 respond(exchange, 400, "{\"error\":\"invalid_grant\"}");
@@ -689,10 +826,25 @@ class GatewayBffTest {
                             Thread.currentThread().interrupt();
                         }
                     }
-                    String access = jwt(Map.of("sub", USER_ID, "roles", ROLES.get()), ACCESS_TTL.get(), AUDIENCE.get(), null);
-                    String id = jwt(Map.of("sub", USER_ID, "roles", ROLES.get(), "auth_time", Instant.now().getEpochSecond(),
-                                    "sid", SID.get(), "preferred_username", "klmin", "nickname", "느긋한 고래 4821"),
-                            600, AUDIENCE.get(), refresh ? null : NONCE.get());
+                    String access =
+                            jwt(Map.of("sub", USER_ID, "roles", ROLES.get()), ACCESS_TTL.get(), AUDIENCE.get(), null);
+                    String id = jwt(
+                            Map.of(
+                                    "sub",
+                                    USER_ID,
+                                    "roles",
+                                    ROLES.get(),
+                                    "auth_time",
+                                    Instant.now().getEpochSecond(),
+                                    "sid",
+                                    SID.get(),
+                                    "preferred_username",
+                                    "klmin",
+                                    "nickname",
+                                    "느긋한 고래 4821"),
+                            600,
+                            AUDIENCE.get(),
+                            refresh ? null : NONCE.get());
                     respond(exchange, """
                             {"access_token":"%s","token_type":"Bearer","expires_in":%d,"scope":"openid",
                              "refresh_token":"%s","id_token":"%s"}
@@ -705,6 +857,9 @@ class GatewayBffTest {
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }
+                        // 끊긴 뒤 다음 테스트가 도는 중에 끝나므로 LAST_API 에 남기지 않는다
+                        respond(exchange, "{}");
+                        return;
                     }
                     LAST_API.set("path=" + path
                             + " auth=" + exchange.getRequestHeaders().getFirst("Authorization")

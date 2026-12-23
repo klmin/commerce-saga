@@ -140,7 +140,7 @@ function CartContent({ cart }: { cart: Cart }) {
   async function openOrderSheet() {
     setOpening(true);
     if (await saved()) {
-      navigate(cartOrderUrl(selectedIds));
+      void navigate(cartOrderUrl(selectedIds));
     } else {
       setOpening(false);
     }

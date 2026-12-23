@@ -92,7 +92,7 @@ export function ProductsPage() {
       return { error: input.error };
     }
     const product = await registerProduct(input.value);
-    navigate(`/products/${product.id}`);
+    void navigate(`/products/${product.id}`);
     return {};
   }
 
