@@ -85,7 +85,7 @@ test("결제하기 전에 주문을 취소하면 잡아 둔 포인트·재고를
   await expect(page.getByTestId("saga-state")).toHaveText("결제 대기", { timeout: 20_000 });
   await expect(panel).toBeVisible();
 
-  await page.getByRole("button", { name: "주문 취소" }).click();
+  await page.getByRole("button", { name: "결제하지 않고 취소" }).click();
   await expect(page.getByText("결제 전인 주문을 취소할까요?")).toBeVisible();
   await page.getByRole("button", { name: "취소하기" }).click();
   await expect(panel).toHaveCount(0);

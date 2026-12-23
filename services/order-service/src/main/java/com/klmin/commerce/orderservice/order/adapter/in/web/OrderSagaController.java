@@ -34,11 +34,13 @@ class OrderSagaController {
                 saga.state().isCompensating(), saga.pointUsed(), saga.failureReason(),
                 saga.history().stream()
                         .map(h -> new SagaResponse.Step(h.event(), h.state().name(), h.reason(), h.occurredAt()))
-                        .toList());
+                        .toList(),
+                saga.paymentDueAt(getOrderSagaUseCase.awaitingPayment()).orElse(null));
     }
 
+    /** @param paymentDueAt 이때까지 결제하지 않으면 자동으로 취소된다 (결제 대기가 아니면 null, ADR 0043) */
     record SagaResponse(UUID orderId, String state, boolean finished, boolean compensating, boolean pointUsed,
-                        String failureReason, List<Step> history) {
+                        String failureReason, List<Step> history, Instant paymentDueAt) {
 
         record Step(String event, String state, String reason, Instant occurredAt) {
         }

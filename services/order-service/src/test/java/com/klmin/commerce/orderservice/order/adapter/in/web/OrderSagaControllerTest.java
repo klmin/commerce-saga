@@ -16,6 +16,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -56,7 +57,24 @@ class OrderSagaControllerTest {
                 .andExpect(jsonPath("$.history.length()").value(4))
                 .andExpect(jsonPath("$.history[1].state").value("AWAITING_PAYMENT"))
                 .andExpect(jsonPath("$.history[2].event").value(OrderSaga.PAYMENT_SUBMITTED))
-                .andExpect(jsonPath("$.history[3].event").value("PAYMENT_FAILED"));
+                .andExpect(jsonPath("$.history[3].event").value("PAYMENT_FAILED"))
+                .andExpect(jsonPath("$.paymentDueAt").isEmpty());
+    }
+
+    /** 결제 대기 중이면 결제 기한을 함께 준다 (ADR 0043) */
+    @Test
+    void getSaga_awaitingPayment_returnsDueTime() throws Exception {
+        Instant t0 = Instant.parse("2026-11-22T00:00:00Z");
+        Order order = Order.place(UUID.randomUUID(), UserId.of(uid(1)), List.of(OrderLine.of(pid(1), 1, 1_000L)), Points.ZERO, t0);
+        OrderSaga saga = OrderSaga.start(order, t0);
+        saga.handle(SagaEventType.STOCK_RESERVED, null, t0.plusSeconds(1));
+        given(getOrderSagaUseCase.getSaga(new GetOrderQuery(order.id(), uid(1)))).willReturn(saga);
+        given(getOrderSagaUseCase.awaitingPayment()).willReturn(Duration.ofMinutes(10));
+
+        mvc.perform(get("/orders/{id}/saga", order.id()).with(jwt().jwt(j -> j.subject(uid(1).toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("AWAITING_PAYMENT"))
+                .andExpect(jsonPath("$.paymentDueAt").value("2026-11-22T00:10:01Z"));
     }
 
     @Test

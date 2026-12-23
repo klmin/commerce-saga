@@ -23,7 +23,7 @@ import { SagaStepList, SagaTimeline } from "@/components/saga-progress";
 import { ToneBadge } from "@/components/tone-badge";
 import { OrderDetailSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
-import { formatTime, orderTitle } from "@/lib/orders/format";
+import { formatHourMinute, formatTime, orderTitle } from "@/lib/orders/format";
 import {
   canReturnItems,
   hasCancellationInProgress,
@@ -91,12 +91,12 @@ function showCancelError(e: unknown) {
  */
 function CancelOrder({
   order,
-  waitingForPayment,
+  unpaid = false,
   onRequested,
 }: {
   order: Order;
-  /** 결제 대기 중이면 기다릴 응답이 없어 바로 되돌린다 (ADR 0043) */
-  waitingForPayment: boolean;
+  /** 결제 대기 중: 기다릴 응답이 없어 바로 되돌린다 (ADR 0043). 결제 칸 바로 아래에 작은 글씨로 둔다 */
+  unpaid?: boolean;
   onRequested: (updated: Order) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -120,7 +120,7 @@ function CancelOrder({
   const partlyReturned = order.lines.some((l) => l.cancelled);
   // 쿠폰은 마지막 줄까지 취소할 때 돌려받는다 (ADR 0028)
   const couponNote = (order.couponDiscount ?? 0) > 0 ? " 쓴 쿠폰도 돌려받습니다." : "";
-  const question = waitingForPayment
+  const question = unpaid
     ? "결제 전인 주문을 취소할까요? 잡아 둔 재고·포인트를 바로 되돌립니다."
     : order.status !== "COMPLETED"
       ? "진행 중인 주문을 취소할까요? 지금 처리 중인 단계가 끝나면 되돌립니다."
@@ -128,7 +128,7 @@ function CancelOrder({
         ? `남은 상품의 결제 금액과 포인트를 환불하고 주문을 취소할까요?${couponNote}`
         : `결제 금액과 포인트를 환불하고 주문을 취소할까요?${couponNote}`;
   return (
-    <div className="flex flex-col gap-2 border-t pt-3">
+    <div className={`flex flex-col gap-2 ${unpaid ? "" : "border-t pt-3"}`}>
       {confirming ? (
         <>
           <p className="text-sm">{question}</p>
@@ -153,12 +153,12 @@ function CancelOrder({
         </>
       ) : (
         <Button
-          variant="outline"
+          variant={unpaid ? "link" : "outline"}
           size="sm"
-          className="self-start"
+          className={`self-start ${unpaid ? "h-auto px-0 text-xs text-muted-foreground underline" : ""}`}
           onClick={() => setConfirming(true)}
         >
-          주문 취소
+          {unpaid ? "결제하지 않고 취소" : "주문 취소"}
         </Button>
       )}
     </div>
@@ -503,12 +503,22 @@ function OrderDetail({ orderId }: { orderId: string }) {
             )}
           </dl>
           {needsPayment && (
-            <CheckoutPanel
-              orderId={order.data.orderId}
-              orderName={orderTitle(order.data, names.data)}
-              amount={order.data.paidAmount}
-              onSettled={onPaymentSettled}
-            />
+            <>
+              <CheckoutPanel
+                orderId={order.data.orderId}
+                orderName={orderTitle(order.data, names.data)}
+                amount={order.data.paidAmount}
+                onSettled={onPaymentSettled}
+              />
+              <div className="flex flex-col gap-1">
+                <p className="text-xs text-muted-foreground">
+                  {saga.data.paymentDueAt
+                    ? `${formatHourMinute(saga.data.paymentDueAt)}까지 결제해 주세요. 지나면 주문이 자동으로 취소됩니다.`
+                    : "결제하지 않고 시간이 지나면 주문이 자동으로 취소됩니다."}
+                </p>
+                <CancelOrder order={order.data} unpaid onRequested={onCancelRequested} />
+              </div>
+            </>
           )}
           {order.data.cancelReason && (
             <p role="alert" className="text-sm text-destructive">
@@ -529,11 +539,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
           {refund && <WholeRefund refund={refund} />}
           <Cancellations cancellations={order.data.cancellations ?? []} names={names.data} />
           <ReturnItems order={order.data} names={names.data} onRequested={onCancelRequested} />
-          <CancelOrder
-            order={order.data}
-            waitingForPayment={needsPayment}
-            onRequested={onCancelRequested}
-          />
+          {!needsPayment && <CancelOrder order={order.data} onRequested={onCancelRequested} />}
         </CardContent>
       </Card>
 

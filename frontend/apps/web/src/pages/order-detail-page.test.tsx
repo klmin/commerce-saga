@@ -29,6 +29,7 @@ function serve(input: RequestInfo | URL) {
         pointUsed: false,
         failureReason: null,
         history: [],
+        paymentDueAt: sagaState === "AWAITING_PAYMENT" ? "2026-12-23T00:10:45Z" : null,
       }),
     );
   }
@@ -103,7 +104,7 @@ describe("결제·취소 결과가 날 때까지 안내", () => {
     sagaState = "AWAITING_PAYMENT";
     renderPage();
     await tick(1_000);
-    fireEvent.click(screen.getByRole("button", { name: "주문 취소" }));
+    fireEvent.click(screen.getByRole("button", { name: "결제하지 않고 취소" }));
     fireEvent.click(screen.getByRole("button", { name: "취소하기" }));
     sagaState = "RELEASING_STOCK";
     await tick(2_000);
@@ -114,6 +115,20 @@ describe("결제·취소 결과가 날 때까지 안내", () => {
     await tick(2_000);
     expect(screen.getByTestId("saga-state")).toHaveTextContent("취소");
     expect(screen.queryByText("취소를 처리하고 있습니다")).not.toBeInTheDocument();
+  });
+
+  it("결제 전: 결제 기한을 보이고, 결제가 끝나면 문구가 주문 취소로 바뀐다 (ADR 0043)", async () => {
+    sagaState = "AWAITING_PAYMENT";
+    renderPage();
+    await tick(1_000);
+    expect(screen.getByText(/09:10까지 결제해 주세요/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "주문 취소" })).not.toBeInTheDocument();
+
+    sagaState = "COMPLETED";
+    order = { ...order, status: "COMPLETED" };
+    await tick(2_000);
+    expect(screen.getByRole("button", { name: "주문 취소" })).toBeInTheDocument();
+    expect(screen.queryByText(/까지 결제해 주세요/)).not.toBeInTheDocument();
   });
 
   it("취소: 환불이 끝나야 결과가 보인다 (ADR 0045)", async () => {

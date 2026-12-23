@@ -71,6 +71,15 @@ class OrderSagaPaymentTest {
     }
 
     @Test
+    void paymentDueAt_onlyWhileAwaitingPayment() {
+        OrderSaga saga = awaiting();
+        assertThat(saga.paymentDueAt(Duration.ofMinutes(10))).contains(T0.plusSeconds(601));
+
+        saga.submitPayment("pk-1", saga.paidAmount(), T0.plusSeconds(2));
+        assertThat(saga.paymentDueAt(Duration.ofMinutes(10))).isEmpty();
+    }
+
+    @Test
     void zeroCash_skipsAwaitingPayment_andCompletes() {
         OrderSaga saga = start(10_000L);
         saga.handle(STOCK_RESERVED, null, T0);
