@@ -44,7 +44,9 @@ test("카드에서 상세로 가서 수량을 정해 장바구니에 담거나 �
   await expect(page).toHaveURL(
     new RegExp(`/orders/new[?]productId=${SEED_PRODUCT.mouse}&quantity=3$`),
   );
-  await expect(page.getByLabel("무선 마우스")).toHaveValue("3");
+  await expect(page.getByLabel("무선 마우스 수량")).toHaveValue("3");
+  // 고른 상품만 보인다
+  await expect(page.getByRole("list", { name: "주문 상품" }).getByRole("listitem")).toHaveCount(1);
 });
 
 test("품절 상품 상세는 품절로 보이고, 없는 상품은 찾을 수 없다", async ({ page }) => {

@@ -8,6 +8,8 @@ import { useNavigate } from "react-router";
 
 import { myCoupons } from "@/api/coupons";
 import { placeOrder } from "@/api/orders";
+import { ProductImage } from "@/components/product-image";
+import { QuantityStepper } from "@/components/quantity-stepper";
 import { applicableCoupons, couponRejectionMessage, couponTerms } from "@/lib/coupons";
 import { ApiError } from "@commerce/bff/api";
 import { MAX_QUANTITY, orderTotal, toOrderInput } from "@/lib/orders/order-input";
@@ -16,16 +18,14 @@ import { stockShortageMessage } from "@/lib/stock";
 import { uuid } from "@commerce/bff/uuid";
 
 type Props = {
-  /** 판매 중인 상품. 가격은 화면을 연 시점 값 */
+  /** 주문할 상품 (고른 것만, 판매 중). 가격은 화면을 연 시점 값 */
   products: Product[];
   /** 상품 id → 지금 주문 가능한 재고 (모르면 없음) */
   stocks: Record<ProductId, number | undefined>;
   /** 내 포인트 잔액 (계정이 아직 없으면 null) */
   pointBalance: number | null | undefined;
-  /** 상품 목록에서 고르고 온 상품 */
-  initialProductId?: ProductId;
-  /** 처음 수량 (장바구니 주문) */
-  initialQuantities?: Record<ProductId, number>;
+  /** 고르고 온 수량 */
+  initialQuantities: Record<ProductId, number>;
   /** 장바구니 주문이면 주문한 상품이 장바구니에서 빠진다 */
   fromCart?: boolean;
 };
@@ -51,7 +51,6 @@ export function OrderForm({
   products,
   stocks,
   pointBalance,
-  initialProductId,
   initialQuantities,
   fromCart = false,
 }: Props) {
@@ -62,22 +61,11 @@ export function OrderForm({
   const [currentPrices, setCurrentPrices] = useState<Record<ProductId, number>>({});
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
-  const [entered, setQuantities] = useState<Record<ProductId, string>>(() =>
-    Object.fromEntries(
-      products.map((p) => [
-        p.id,
-        initialQuantities?.[p.id] !== undefined
-          ? String(initialQuantities[p.id])
-          : p.id === initialProductId
-            ? "1"
-            : "",
-      ]),
-    ),
-  );
-  // 품절 상품은 수량을 비우고 입력을 막는다 (ADR 0025). 재고는 폼을 연 뒤에 도착할 수 있으므로(장바구니) 처음 값이 아니라
-  // 그릴 때마다 지금 재고로 걸러 합계·주문 요청에서 뺀다. 재고를 모르면(확인 불가) 막지 않는다: 서버가 다시 확인한다
-  const quantities: Record<ProductId, string> = Object.fromEntries(
-    products.map((p) => [p.id, stocks[p.id] === 0 ? "" : (entered[p.id] ?? "")]),
+  const [entered, setQuantities] = useState(initialQuantities);
+  // 품절 상품은 0 으로 두고 입력을 막는다 (ADR 0025). 그릴 때마다 지금 재고로 걸러 합계·주문 요청에서 뺀다.
+  // 재고를 모르면(확인 불가) 막지 않는다: 서버가 다시 확인한다
+  const quantities: Record<ProductId, number> = Object.fromEntries(
+    products.map((p) => [p.id, stocks[p.id] === 0 ? 0 : (entered[p.id] ?? 1)]),
   );
   const [point, setPoint] = useState("");
   // 받은 쿠폰 (ADR 0028). 못 읽으면 쿠폰 없이 주문할 수 있다
@@ -91,10 +79,7 @@ export function OrderForm({
     previousPrice:
       currentPrices[p.id] !== undefined && currentPrices[p.id] !== p.price ? p.price : undefined,
   }));
-  const total = orderTotal(
-    Object.fromEntries(shown.map((p) => [p.id, toNumber(quantities[p.id] ?? "")])),
-    shown,
-  );
+  const total = orderTotal(quantities, shown);
   // 수량을 바꿔 조건(최소 주문 금액 등)에 맞지 않게 되면 고른 쿠폰은 빠진다
   const applicable = applicableCoupons(coupons.data ?? [], total, new Date());
   const coupon = applicable.find((c) => c.id === couponId);
@@ -121,8 +106,9 @@ export function OrderForm({
         fromCart ? { ...parsed.input, fromCart } : parsed.input,
         idempotencyKey,
       );
-      await queryClient.invalidateQueries();
+      // 먼저 옮긴다: 장바구니를 다시 읽으면 주문한 상품이 빠져 이 폼이 "주문할 상품이 없습니다"로 바뀐다
       navigate(`/orders/${order.orderId}`);
+      void queryClient.invalidateQueries();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.problem?.insufficientStock?.length) {
         // 주문 전 재고 확인에서 모자람 (ADR 0025). 주문은 만들어지지 않았고 키도 남지 않아 수량을 고쳐 다시 보내면 된다
@@ -169,14 +155,15 @@ export function OrderForm({
   const errorId = `${id}-error`;
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-6" aria-describedby={errorId} noValidate>
-      <ul className="flex flex-col divide-y rounded-md border">
+      <ul className="flex flex-col divide-y rounded-md border" aria-label="주문 상품">
         {shown.map((p) => {
           const stock = stocks[p.id];
           const soldOut = stock === 0;
           return (
-            <li key={p.id} className="flex items-center gap-4 p-3">
-              <div className="flex flex-1 flex-col">
-                <Label htmlFor={`${id}-qty-${p.id}`}>{p.name}</Label>
+            <li key={p.id} className="flex flex-wrap items-center gap-4 p-3">
+              <ProductImage product={p} decorative className="w-16 shrink-0" />
+              <div className="flex min-w-32 flex-1 flex-col">
+                <span className="text-sm font-medium">{p.name}</span>
                 <span className="text-sm text-muted-foreground">
                   {p.previousPrice !== undefined && (
                     <>
@@ -189,16 +176,12 @@ export function OrderForm({
                   {soldOut && " (품절)"}
                 </span>
               </div>
-              <Input
-                id={`${id}-qty-${p.id}`}
-                inputMode="numeric"
-                pattern="\d*"
-                placeholder="0"
-                className="w-20 text-right"
-                maxLength={String(MAX_QUANTITY).length}
-                value={quantities[p.id] ?? ""}
-                disabled={soldOut}
-                onChange={(e) => setQuantities((q) => ({ ...q, [p.id]: e.target.value }))}
+              <QuantityStepper
+                name={p.name}
+                value={quantities[p.id]}
+                max={Math.min(stock || MAX_QUANTITY, MAX_QUANTITY)}
+                disabled={soldOut || pending}
+                onChange={(quantity) => setQuantities((q) => ({ ...q, [p.id]: quantity }))}
               />
             </li>
           );
