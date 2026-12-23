@@ -41,6 +41,8 @@ class OutboxWriterIntegrationTest {
     private JdbcClient jdbc;
     private TransactionTemplate tx;
     private final JsonMapper json = new JsonMapper();
+    // Gauge 는 상태 객체를 약한 참조로만 들고 있어, 단언 전에 GC 가 돌면 값이 NaN 이 된다. 필드로 붙잡아 둔다
+    private OutboxMetrics metrics;
 
     @BeforeEach
     void setUp() {
@@ -189,7 +191,8 @@ class OutboxWriterIntegrationTest {
     @Test
     void 메트릭은_미발행_행과_slot_이_붙잡은_WAL_을_보여준다() {
         var registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
-        new OutboxMetrics(jdbc, java.time.Clock.systemUTC(), java.time.Duration.ZERO).bindTo(registry);
+        metrics = new OutboxMetrics(jdbc, java.time.Clock.systemUTC(), java.time.Duration.ZERO);
+        metrics.bindTo(registry);
         var scheduler = new OutboxWriter(jdbc, json);
 
         tx.executeWithoutResult(status -> {
