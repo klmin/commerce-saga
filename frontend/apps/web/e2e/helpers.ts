@@ -30,12 +30,16 @@ export async function login(page: Page, path = "/", loginId = "user1", password 
   await expect(page.getByText(`${loginId}님`, { exact: true })).toBeVisible();
 }
 
+const MAILPIT_URL = process.env.E2E_MAILPIT_URL ?? "http://localhost:8025";
+
 /**
  * 새 사용자로 가입하고 로그인된 채 홈으로 돌아온다. 가입 축하 포인트 계정이 생길 때까지 기다린다 (시나리오 13).
- * 다른 시나리오의 기록·잔액과 섞이지 않게 새 사용자로 돈다
+ * 다른 시나리오의 기록·잔액과 섞이지 않게 새 사용자로 돈다. 인증 코드는 개발용 메일함(Mailpit)에서 읽는다 (ADR 0044).
+ * 한 번 돌 때 가입이 20번을 넘어, auth-service 를 AUTH_EMAIL_MAX_SENDS_PER_CLIENT 를 올려 띄운다(browser-e2e.yml)
  */
 export async function signUpFresh(page: Page): Promise<string> {
   const loginId = `e2e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+  const email = `${loginId}@example.com`;
   await page.goto("/");
   await expect(page).toHaveURL(/\/signin/);
   await page.getByRole("link", { name: "회원가입" }).click();
@@ -43,6 +47,10 @@ export async function signUpFresh(page: Page): Promise<string> {
   await expect(page.getByRole("heading", { name: "회원가입" })).toBeVisible();
   await page.getByLabel("아이디").fill(loginId);
   await page.getByLabel("비밀번호").fill("e2e-password");
+  await page.getByLabel("이메일").fill(email);
+  await page.getByRole("button", { name: "코드 받기" }).click();
+  await expect(page.getByRole("status")).toContainText("코드를 보냈습니다");
+  await page.getByLabel("인증 코드").fill(await mailCode(page, email));
   await page.getByRole("button", { name: "가입하고 로그인" }).click();
   await expect(page.getByText(`${loginId}님`, { exact: true })).toBeVisible();
   await expect(async () => {
@@ -50,6 +58,14 @@ export async function signUpFresh(page: Page): Promise<string> {
     await expect(page.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 20_000 });
   return loginId;
+}
+
+async function mailCode(page: Page, email: string): Promise<string> {
+  const res = await page.request.get(`${MAILPIT_URL}/api/v1/search`, {
+    params: { query: `to:${email}`, limit: 1 },
+  });
+  const { messages } = (await res.json()) as { messages: { Subject: string }[] };
+  return messages[0].Subject.replace(/\D/g, "");
 }
 
 /**

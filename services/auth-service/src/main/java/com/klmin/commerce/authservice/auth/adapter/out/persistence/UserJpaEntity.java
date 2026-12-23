@@ -1,9 +1,11 @@
 package com.klmin.commerce.authservice.auth.adapter.out.persistence;
 
+import com.klmin.commerce.authservice.auth.domain.EmailAddress;
 import com.klmin.commerce.authservice.auth.domain.Role;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.UserStatus;
+import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -35,6 +37,12 @@ class UserJpaEntity {
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
+    @Column(length = 254)
+    private String email;
+
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private UserStatus status;
@@ -60,6 +68,10 @@ class UserJpaEntity {
         entity.id = user.id().value();
         entity.loginId = user.loginId();
         entity.passwordHash = user.passwordHash();
+        if (user.email() != null) {
+            entity.email = user.email().address().value();
+            entity.emailVerifiedAt = user.email().verifiedAt();
+        }
         entity.status = user.status();
         entity.roles = new HashSet<>(user.roles());
         entity.createdAt = user.createdAt();
@@ -68,6 +80,7 @@ class UserJpaEntity {
     }
 
     User toDomain() {
-        return new User(UserId.of(id), loginId, passwordHash, EnumSet.copyOf(roles), status, createdAt, updatedAt);
+        VerifiedEmail verified = email == null ? null : new VerifiedEmail(new EmailAddress(email), emailVerifiedAt);
+        return new User(UserId.of(id), loginId, passwordHash, verified, EnumSet.copyOf(roles), status, createdAt, updatedAt);
     }
 }

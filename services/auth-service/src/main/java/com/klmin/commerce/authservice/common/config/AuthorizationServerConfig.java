@@ -165,6 +165,8 @@ public class AuthorizationServerConfig {
                         // 인증 화면에 바로 온 브라우저: 로그인했으면 역할 화면, 아니면 로그인 화면 (SignInController)
                         .requestMatchers(HttpMethod.GET, "/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/signup").permitAll()
+                        // 가입 화면의 인증 코드 메일 (ADR 0044). CSRF 토큰은 필요하다
+                        .requestMatchers(HttpMethod.POST, "/account/email-codes").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())

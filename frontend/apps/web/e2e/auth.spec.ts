@@ -60,20 +60,8 @@ test("로그아웃하면 SSO 세션까지 끝나 다시 로그인 화면이 나�
 test("가입하면 바로 로그인되고 가입 축하 포인트 1,000P 가 생긴다 (auth.events → point-service)", async ({
   page,
 }) => {
-  const loginId = `e2e_${Date.now().toString(36)}`;
-  await page.goto("/");
-  await page.getByRole("link", { name: "회원가입" }).click();
-  // 로그인·가입 화면 모두 "아이디" 칸이 있어, 가입 화면으로 바뀌기 전에 입력하면 로그인 화면 칸에 들어간다
-  await expect(page.getByRole("heading", { name: "회원가입" })).toBeVisible();
-  await page.getByLabel("아이디").fill(loginId);
-  await page.getByLabel("비밀번호").fill("e2e-password");
-  await page.getByRole("button", { name: "가입하고 로그인" }).click();
-
-  // 포인트 계정은 이벤트로 몇 초 안에 생긴다. 그 사이에는 "만드는 중" 안내
-  await expect(async () => {
-    await page.reload();
-    await expect(page.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 20_000 });
+  // 가입 화면(이메일 코드 인증) → 바로 로그인 → 이벤트로 몇 초 안에 포인트 계정
+  await signUpFresh(page);
 });
 
 test("로그인 기기: 다른 브라우저를 로그아웃하면 그 브라우저의 SSO 세션과 Gateway 세션이 바로 끝난다 (후속 5-6, ADR 0034)", async ({

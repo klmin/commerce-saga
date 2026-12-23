@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
 /** auth-service 가 SSO 세션에 둔 CSRF 토큰 (GET csrf 의 본문, 설계 문서 4절) */
-export type CsrfToken = { parameterName: string; token: string; headerName: string };
+export type CsrfToken = {
+  parameterName: string;
+  token: string;
+  headerName: string;
+  /** 가입할 때 이메일 인증을 하는 환경인지 (ADR 0044) */
+  emailVerification: boolean;
+};
 
 /** auth-service 가 세션 저장소(Redis)를 잠시 쓸 수 없다고 답한 503 의 type (ADR 0036) */
 export const SESSION_STORE_UNAVAILABLE = "urn:commerce-saga:problem:session-store-unavailable";
@@ -56,13 +62,27 @@ export async function fetchCsrf(fetcher: typeof fetch = fetch): Promise<CsrfToke
   ) {
     throw new Error("csrf 응답 형식");
   }
-  const { parameterName, token, headerName } = body as Partial<CsrfToken>;
+  const { parameterName, token, headerName, emailVerification } = body as Partial<CsrfToken>;
   // 헤더 이름은 fetch 로 보내는 요청(기기 로그아웃)에 쓴다. 폼은 parameterName
   return {
     parameterName: parameterName!,
     token: token!,
     headerName: typeof headerName === "string" ? headerName : "X-CSRF-TOKEN",
+    emailVerification: emailVerification === true,
   };
+}
+
+let pending: Promise<CsrfToken> | null = null;
+
+/**
+ * 동시에 부르면 요청 하나를 같이 쓴다. 세션이 없는 브라우저가 둘을 함께 보내면 세션도 둘이 생겨, 받은 토큰과 남은 쿠키가
+ * 어긋날 수 있다(개발 모드의 StrictMode 는 effect 를 두 번 돌린다)
+ */
+function fetchCsrfOnce(): Promise<CsrfToken> {
+  pending ??= fetchCsrf().finally(() => {
+    pending = null;
+  });
+  return pending;
 }
 
 export type CsrfState =
@@ -85,7 +105,7 @@ export function useCsrf(): CsrfState {
 
   useEffect(() => {
     let active = true;
-    fetchCsrf().then(
+    fetchCsrfOnce().then(
       (csrf) => active && setState({ status: "ready", csrf }),
       (error: unknown) =>
         active &&

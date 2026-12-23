@@ -1,6 +1,7 @@
 package com.klmin.commerce.authservice.auth.application.service;
 
 import com.github.f4b6a3.uuid.UuidCreator;
+import com.klmin.commerce.authservice.auth.application.DuplicateEmailException;
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
 import com.klmin.commerce.authservice.auth.application.InvalidCredentialsException;
 import com.klmin.commerce.authservice.auth.application.LoginLockedException;
@@ -14,6 +15,7 @@ import com.klmin.commerce.authservice.auth.application.port.out.LoginAttemptPort
 import com.klmin.commerce.authservice.auth.application.port.out.PasswordHasher;
 import com.klmin.commerce.authservice.auth.application.port.out.UserEventPort;
 import com.klmin.commerce.authservice.auth.application.port.out.UserPort;
+import com.klmin.commerce.authservice.auth.domain.EmailCodePurpose;
 import com.klmin.commerce.authservice.auth.domain.PasswordPolicy;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
@@ -37,15 +39,17 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
     private final PasswordHasher passwordHasher;
     private final LoginAttemptPort loginAttempts;
     private final UserEventPort userEvents;
+    private final EmailVerificationService emailVerification;
     private final AuthPolicy policy;
     private final Clock clock;
 
     public AuthService(UserPort users, PasswordHasher passwordHasher, LoginAttemptPort loginAttempts,
-                       UserEventPort userEvents, AuthPolicy policy, Clock clock) {
+                       UserEventPort userEvents, EmailVerificationService emailVerification, AuthPolicy policy, Clock clock) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.loginAttempts = loginAttempts;
         this.userEvents = userEvents;
+        this.emailVerification = emailVerification;
         this.policy = policy;
         this.clock = clock;
     }
@@ -59,6 +63,14 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
                 passwordHasher.hash(command.password()), clock.instant());
         if (users.findByLoginId(user.loginId()).isPresent()) {
             throw new DuplicateLoginIdException();
+        }
+        // 코드는 한 번만 쓸 수 있으므로 다른 입력을 모두 확인한 뒤에 쓴다(아이디가 겹치면 같은 코드로 다시 가입할 수 있게)
+        if (emailVerification.enabled()) {
+            user = user.withEmail(emailVerification.verify(EmailCodePurpose.SIGNUP, command.email(), command.emailCode()));
+            // 코드를 맞힌 뒤 = 그 메일함 주인에게만 이미 가입된 이메일이라고 알린다 (ADR 0044 3절)
+            if (users.findByEmail(user.email().address()).isPresent()) {
+                throw new DuplicateEmailException();
+            }
         }
         UUID userId = users.save(user).id().value();
         // 사용자 저장 + UserRegistered outbox = 한 트랜잭션. 가입이 롤백되면 이벤트도 없다 (point 가 계정을 만든다)

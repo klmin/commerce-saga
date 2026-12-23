@@ -1,7 +1,9 @@
 package com.klmin.commerce.authservice.auth.adapter.in.web;
 
 import com.klmin.commerce.authservice.auth.adapter.in.oauth.PasswordAuthenticationProvider;
+import com.klmin.commerce.authservice.auth.application.DuplicateEmailException;
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
+import com.klmin.commerce.authservice.auth.application.InvalidEmailCodeException;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpUseCase;
 import com.klmin.commerce.authservice.auth.application.port.in.TokenClaimsUseCase;
@@ -56,12 +58,19 @@ class SignUpFormController {
 
     @PostMapping("/signup")
     void signUp(@RequestParam(defaultValue = "") String loginId, @RequestParam(defaultValue = "") String password,
+                @RequestParam(defaultValue = "") String email, @RequestParam(defaultValue = "") String emailCode,
                 HttpServletRequest request, HttpServletResponse response) throws IOException {
         UUID userId;
         try {
-            userId = signUp.signUp(new SignUpCommand(loginId, password));
+            userId = signUp.signUp(new SignUpCommand(loginId, password, email, emailCode));
         } catch (DuplicateLoginIdException e) {
             response.sendRedirect("register?error=duplicate");
+            return;
+        } catch (DuplicateEmailException e) {
+            response.sendRedirect("register?error=email");
+            return;
+        } catch (InvalidEmailCodeException e) {
+            response.sendRedirect("register?error=code");
             return;
         } catch (DomainValidationException e) {
             response.sendRedirect("register?error=invalid");

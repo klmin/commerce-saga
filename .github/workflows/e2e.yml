@@ -131,6 +131,10 @@ jobs:
       - name: 가입 → 포인트 계정 (시나리오 13)
         run: bash scripts/smoke-signup-points.sh
 
+      # 메일로 받은 6자리 코드로만 가입: 재요청 제한, 틀린 코드·다른 이메일 거절, 한 번만 사용. 메일은 Mailpit (ADR 0044)
+      - name: 가입 이메일 인증 (시나리오 31)
+        run: bash scripts/smoke-email-verification.sh
+
       - name: 알림 서비스 기동 후 밀린 이벤트 처리 확인 (시나리오 8)
         run: |
           nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/notification-service/build/libs/notification-service-*.jar > logs/notification-service.log 2>&1 &

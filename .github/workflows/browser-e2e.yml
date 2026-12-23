@@ -50,6 +50,9 @@ jobs:
         run: docker compose -f infra/docker-compose.yml up -d --wait --wait-timeout 180
 
       - name: 서비스·화면 기동
+        env:
+          # 시나리오마다 새로 가입하는데 모두 같은 IP 라, 한 시간 20번 제한(ADR 0044)을 올린다
+          AUTH_EMAIL_MAX_SENDS_PER_CLIENT: "200"
         run: |
           mkdir -p logs
           for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service notification-service gateway; do

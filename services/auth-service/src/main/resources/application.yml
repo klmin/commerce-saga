@@ -51,6 +51,17 @@ spring:
     producer:
       acks: all
 
+  # 인증 코드 메일 (ADR 0044). 로컬·CI 는 Mailpit(infra/docker-compose.yml, 화면 http://localhost:8025)이라 밖으로 나가지 않는다.
+  # 기본은 응답을 끝없이 기다리므로 짧게 둔다(가입 화면이 기다린다)
+  mail:
+    host: ${MAIL_SMTP_HOST:localhost}
+    port: ${MAIL_SMTP_PORT:1025}
+    default-encoding: UTF-8
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
 # outbox relay (libs/outbox). 기본은 스케줄러 relay.
 # Debezium 으로 발행할 때는 OUTBOX_RELAY_ENABLED=false 로 띄우고 커넥터를 등록한다 (scripts/register-connectors.sh)
 outbox:
@@ -111,6 +122,18 @@ auth:
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock: ${AUTH_LOGIN_LOCK:15m}
     account-max-failures: ${AUTH_LOGIN_ACCOUNT_MAX_FAILURES:30}
+  # 가입할 때 이메일 6자리 코드 인증 (ADR 0044 3절). 메일을 보낼 수 없는 환경은 끈다(그러면 이메일 없이 가입한다)
+  email-verification:
+    enabled: ${AUTH_EMAIL_VERIFICATION_ENABLED:true}
+    code-ttl: 10m
+    max-tries: 5
+    resend-interval: ${AUTH_EMAIL_RESEND_INTERVAL:60s}
+    send-window: 1h
+    max-sends-per-email: 5
+    max-sends-per-client: ${AUTH_EMAIL_MAX_SENDS_PER_CLIENT:20}
+  mail:
+    from: ${MAIL_FROM:no-reply@klmin.dev}
+    reply-to: ${MAIL_REPLY_TO:help@klmin.dev}
   # X-Forwarded-For 를 믿을 앞단(연결 주소) 대역. 오른쪽부터 이 대역을 건너뛴 첫 주소가 클라이언트 IP 다(ClientIpResolver).
   # 로컬 개발은 Vite 프록시(같은 PC). compose 는 Caddy 대역, k8s 는 Envoy(edge) Pod 대역을 넣는다
   trusted-proxies: ${AUTH_TRUSTED_PROXIES:127.0.0.1,::1}
@@ -127,6 +150,10 @@ auth:
     secure: ${AUTH_COOKIE_SECURE:true}
 
 management:
+  # SMTP 가 잠시 안 되어도 로그인·토큰은 된다. 헬스에 넣으면 서비스가 통째로 빠진다
+  health:
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:

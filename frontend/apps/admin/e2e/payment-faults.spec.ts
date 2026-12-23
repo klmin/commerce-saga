@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { login, payWithTestPayment, SEED_PRODUCT, WEB_URL } from "./helpers";
+import { login, payWithTestPayment, SEED_PRODUCT, signUp, WEB_URL } from "./helpers";
 
 // 결제 장애 주입은 모든 주문에 걸리므로 끝에 반드시 정상 승인으로 되돌린다
 
@@ -25,16 +25,7 @@ test("관리자가 결제 거절을 주입하면 사용자 주문이 결제 단�
     // 다른 브라우저(쿠키가 따로)에서 새 사용자로 가입해 사용자 화면에서 주문
     const context = await browser.newContext({ baseURL: WEB_URL });
     const user = await context.newPage();
-    await user.goto("/");
-    await expect(user).toHaveURL(/\/signin/);
-    await user.getByRole("link", { name: "회원가입" }).click();
-    // 로그인·가입 화면 모두 "아이디" 칸이 있어, 가입 화면으로 바뀌기 전에 입력하면 로그인 화면 칸에 들어간다
-    await expect(user.getByRole("heading", { name: "회원가입" })).toBeVisible();
-    await user
-      .getByLabel("아이디")
-      .fill(`e2e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`);
-    await user.getByLabel("비밀번호").fill("e2e-password");
-    await user.getByRole("button", { name: "가입하고 로그인" }).click();
+    await signUp(user);
     await expect(async () => {
       await user.reload();
       await expect(user.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });

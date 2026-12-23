@@ -44,3 +44,34 @@ export async function payWithTestPayment(user: Page) {
   await panel.getByRole("button", { name: "테스트 결제" }).click();
   await expect(panel).toHaveCount(0, { timeout: 20_000 });
 }
+
+const MAILPIT_URL = process.env.E2E_MAILPIT_URL ?? "http://localhost:8025";
+
+/**
+ * 사용자 화면에서 새 사용자로 가입한다. 인증 코드는 개발용 메일함(Mailpit)에서 읽는다 (ADR 0044).
+ * 가입하면 바로 로그인돼 열려던 화면으로 돌아온다
+ */
+export async function signUp(user: Page) {
+  const loginId = `e2e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+  const email = `${loginId}@example.com`;
+  await user.goto("/");
+  await expect(user).toHaveURL(/\/signin/);
+  await user.getByRole("link", { name: "회원가입" }).click();
+  // 로그인·가입 화면 모두 "아이디" 칸이 있어, 가입 화면으로 바뀌기 전에 입력하면 로그인 화면 칸에 들어간다
+  await expect(user.getByRole("heading", { name: "회원가입" })).toBeVisible();
+  await user.getByLabel("아이디").fill(loginId);
+  await user.getByLabel("비밀번호").fill("e2e-password");
+  await user.getByLabel("이메일").fill(email);
+  await user.getByRole("button", { name: "코드 받기" }).click();
+  await expect(user.getByRole("status")).toContainText("코드를 보냈습니다");
+  await user.getByLabel("인증 코드").fill(await mailCode(user, email));
+  await user.getByRole("button", { name: "가입하고 로그인" }).click();
+}
+
+async function mailCode(page: Page, email: string): Promise<string> {
+  const res = await page.request.get(`${MAILPIT_URL}/api/v1/search`, {
+    params: { query: `to:${email}`, limit: 1 },
+  });
+  const { messages } = (await res.json()) as { messages: { Subject: string }[] };
+  return messages[0].Subject.replace(/\D/g, "");
+}

@@ -4,6 +4,7 @@ import com.klmin.commerce.authservice.common.error.AuthenticationFailedException
 import com.klmin.commerce.authservice.common.error.ConflictException;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
 import com.klmin.commerce.authservice.common.error.NotFoundException;
+import com.klmin.commerce.authservice.common.error.TemporarilyUnavailableException;
 import com.klmin.commerce.authservice.common.error.TooManyRequestsException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -66,6 +67,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, ex.retryAfter().toSeconds())))
                 .body(ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage()));
+    }
+
+    @ExceptionHandler(TemporarilyUnavailableException.class)
+    ProblemDetail handleTemporarilyUnavailable(TemporarilyUnavailableException ex) {
+        log.warn("외부 시스템 오류: {}", ex.getMessage(), ex);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
     }
 
     // 처리하지 못한 예외도 Problem Details 로 응답한다. 내부 메시지는 응답에 넣지 않고 로그로만 남긴다.

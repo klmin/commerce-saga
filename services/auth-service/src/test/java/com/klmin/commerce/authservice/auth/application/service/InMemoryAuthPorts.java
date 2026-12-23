@@ -1,9 +1,14 @@
 package com.klmin.commerce.authservice.auth.application.service;
 
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
+import com.klmin.commerce.authservice.auth.application.MailNotSentException;
+import com.klmin.commerce.authservice.auth.application.port.out.EmailCodePort;
 import com.klmin.commerce.authservice.auth.application.port.out.LoginAttemptPort;
+import com.klmin.commerce.authservice.auth.application.port.out.MailSenderPort;
 import com.klmin.commerce.authservice.auth.application.port.out.PasswordHasher;
+import com.klmin.commerce.authservice.auth.application.port.out.RateLimitPort;
 import com.klmin.commerce.authservice.auth.application.port.out.UserPort;
+import com.klmin.commerce.authservice.auth.domain.EmailAddress;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 
@@ -69,8 +74,93 @@ final class InMemoryAuthPorts {
         }
 
         @Override
+        public Optional<User> findByEmail(EmailAddress email) {
+            return byId.values().stream().filter(u -> u.email() != null && u.email().address().equals(email)).findFirst();
+        }
+
+        @Override
         public Optional<User> findById(UserId id) {
             return Optional.ofNullable(byId.get(id));
+        }
+    }
+
+    static final class EmailCodes implements EmailCodePort {
+        private record Entry(String hash, Instant expiresAt, int tries) {
+        }
+
+        private final Clock clock;
+        private final Map<String, Entry> entries = new HashMap<>();
+
+        EmailCodes(Clock clock) {
+            this.clock = clock;
+        }
+
+        @Override
+        public void save(String key, String codeHash, Duration ttl) {
+            entries.put(key, new Entry(codeHash, clock.instant().plus(ttl), 0));
+        }
+
+        @Override
+        public boolean consume(String key, String codeHash, int maxTries) {
+            Entry entry = entries.remove(key);
+            if (entry == null || !clock.instant().isBefore(entry.expiresAt())) {
+                return false;
+            }
+            if (entry.hash().equals(codeHash)) {
+                return true;
+            }
+            if (entry.tries() + 1 < maxTries) {
+                entries.put(key, new Entry(entry.hash(), entry.expiresAt(), entry.tries() + 1));
+            }
+            return false;
+        }
+    }
+
+    static final class RateLimits implements RateLimitPort {
+        private final Clock clock;
+        private final Map<String, Integer> used = new HashMap<>();
+        private final Map<String, Instant> windowEnds = new HashMap<>();
+
+        RateLimits(Clock clock) {
+            this.clock = clock;
+        }
+
+        @Override
+        public Optional<Duration> acquire(String key, int limit, Duration window) {
+            Instant end = windowEnds.get(key);
+            if (end != null && !clock.instant().isBefore(end)) {
+                reset(key);
+            }
+            if (used.getOrDefault(key, 0) >= limit) {
+                return Optional.of(Duration.between(clock.instant(), windowEnds.get(key)));
+            }
+            if (used.merge(key, 1, Integer::sum) == 1) {
+                windowEnds.put(key, clock.instant().plus(window));
+            }
+            return Optional.empty();
+        }
+
+        @Override
+        public void reset(String key) {
+            used.remove(key);
+            windowEnds.remove(key);
+        }
+    }
+
+    static final class Mailbox implements MailSenderPort {
+        final List<Mail> sent = new ArrayList<>();
+        boolean down;
+
+        @Override
+        public void send(Mail mail) {
+            if (down) {
+                throw new MailNotSentException(new IllegalStateException("SMTP 연결 실패"));
+            }
+            sent.add(mail);
+        }
+
+        String lastCode() {
+            return sent.getLast().subject().replaceAll("\\D", "");
         }
     }
 

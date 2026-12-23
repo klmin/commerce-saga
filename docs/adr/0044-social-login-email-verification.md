@@ -141,11 +141,16 @@ public interface MailSenderPort { void send(Mail mail); }
 
 | 단계 | 내용 |
 |---|---|
-| 44-1 | 메일 포트·Mailpit(compose)·SES 어댑터, 이메일 코드(Redis), 가입에 이메일 인증, 비밀번호 찾기, Flyway(이메일 컬럼), 시나리오(Mailpit API 로 코드 읽기) |
+| 44-1a | 메일 포트·SMTP 어댑터·Mailpit(compose), 이메일 코드·횟수 제한(Redis), 가입에 이메일 인증, Flyway(이메일 컬럼), `/account/*` 경로, 시나리오 31(Mailpit API 로 코드 읽기) |
+| 44-1b | 비밀번호 찾기 |
 | 44-2 | `user_identities`, 소셜 로그인(Google 먼저)과 가입 마무리·이메일 겹침 연결, 가짜 OIDC 서버로 시나리오, `/social/*` 경로 세 곳 |
 | 44-3 | Kakao(OIDC)·Naver(OAuth2 변환) |
 | 44-4 | 내 계정 화면: 이메일 등록, 로그인 수단 연결·해제 |
-| 44-5 | EC2: SES identity·DNS, 인스턴스 역할 발송 권한, 세 회사 앱 등록과 client secret(SSM), CloudFront `/social/*` 동작 |
+| 44-5 | EC2: SES 어댑터, SES identity·DNS, 인스턴스 역할 발송 권한, 세 회사 앱 등록과 client secret(SSM), CloudFront `/account/*`·`/social/*` 동작, 이메일 인증 켜기 |
 
+- 이메일 인증은 `auth.email-verification.enabled` 로 켜고 끈다. 로컬·CI·compose 는 켜고, 메일을 보낼 수 없는 EC2·k8s 는 44-5 까지 끈다(그동안 이메일 없이 가입). 화면은 `GET /csrf` 의 `emailVerification` 으로 칸을 보일지 정한다
+- 코드는 아이디·비밀번호 확인이 끝난 뒤에 쓴다. 아이디가 겹쳐 거절되면 같은 코드로 다시 가입할 수 있다
+- 보내기 제한: 같은 이메일 60초에 한 번·한 시간에 5번, 한 클라이언트(IP) 한 시간에 20번. 발송이 실패하면 60초를 기다리지 않는다
+- SES 어댑터는 실제로 쓰는 44-5 로 옮겼다(그 전에는 확인할 곳이 없다)
 - 순서는 후속 29(토스 결제, ADR 0043) 다음
 - AWS 권한: kyungmin 에 `klmin.dev` identity 한정 SES 설정 권한(요청함, 2026-12-21), 앱 서버 역할에 `ses:SendEmail`(`ses:FromAddress` = `no-reply@klmin.dev`)는 44-5 때

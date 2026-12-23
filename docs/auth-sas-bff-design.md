@@ -165,6 +165,7 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
 | `/signup` | auth-service | 가입 폼 POST 처리 |
 | `/csrf` | auth-service | 인증 화면이 CSRF 토큰을 받음 |
 | `/sessions`, `/sessions/**` | auth-service | 로그인 기기 API (SSO 세션 쿠키로, 5-6) |
+| `/account/**` | auth-service | 계정 API: 가입 인증 코드 메일 (ADR 0044) |
 | 그 외 (`/signin`, `/register`, `/devices`, 정적 파일) | 인증 화면(SPA) | 로그인·가입·로그인 기기 화면. SPA fallback |
 
 화면 라우터는 위 서버 경로를 쓰지 않는다(경로 예약). 이 두 표가 원본이고, Caddyfile·Helm values·Vite 프록시는 이 표를 그대로 옮긴다(바꿀 때 같이 바꾼다).
@@ -198,7 +199,7 @@ http://localhost       { import scg; handle { reverse_proxy web:80 } }
 http://admin.localhost { import scg; handle { reverse_proxy admin:80 } }
 http://auth.localhost {
     request_header -X-Forwarded-Prefix
-    @sas path /oauth2/* /.well-known/* /userinfo /connect/logout /login /signup /csrf /sessions /sessions/*
+    @sas path /oauth2/* /.well-known/* /userinfo /connect/logout /login /signup /csrf /sessions /sessions/* /account/*
     handle @sas { reverse_proxy auth-service:8086 }
     handle      { reverse_proxy auth-front:80 }
 }
@@ -298,7 +299,7 @@ http://localhost {
     request_header -X-Forwarded-Prefix          # 브라우저가 보낸 값은 버린다(7-3)
     redir /auth /auth/
     handle_path /auth/* {                       # handle_path 가 /auth 를 뗀다
-        @sas path /oauth2/* /.well-known/* /userinfo /connect/logout /login /signup /csrf /sessions /sessions/*
+        @sas path /oauth2/* /.well-known/* /userinfo /connect/logout /login /signup /csrf /sessions /sessions/* /account/*
         handle @sas { reverse_proxy auth-service:8086 { header_up X-Forwarded-Prefix /auth } }
         handle      { reverse_proxy auth-front:80 }
     }
