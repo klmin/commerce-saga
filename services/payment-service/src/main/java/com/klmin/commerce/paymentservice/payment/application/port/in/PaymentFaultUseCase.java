@@ -12,10 +12,15 @@ public interface PaymentFaultUseCase {
     /**
      * @param mode        APPROVE(승인) | DECLINE(거절) | DELAY(delayMillis 만큼 지연 후 승인)
      * @param delayMillis DELAY 일 때 지연 시간
+     * @param rejectRefund true 면 환불을 영구 거절한다 (ADR 0045). 승인에는 영향이 없다
      */
-    record Settings(Mode mode, long delayMillis) {
+    record Settings(Mode mode, long delayMillis, boolean rejectRefund) {
 
         public static final long MAX_DELAY_MILLIS = 60_000L;
+
+        public Settings(Mode mode, long delayMillis) {
+            this(mode, delayMillis, false);
+        }
 
         public Settings {
             Objects.requireNonNull(mode, "mode");

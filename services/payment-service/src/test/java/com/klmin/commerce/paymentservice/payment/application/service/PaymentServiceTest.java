@@ -2,6 +2,7 @@ package com.klmin.commerce.paymentservice.payment.application.service;
 
 import com.klmin.commerce.paymentservice.payment.application.PaymentGatewayTimeoutException;
 import com.klmin.commerce.paymentservice.payment.application.PaymentNotFoundException;
+import com.klmin.commerce.paymentservice.payment.application.RefundRejectedException;
 import com.klmin.commerce.paymentservice.payment.application.port.in.GetPaymentQuery;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PayCommand;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Mode;
@@ -9,6 +10,7 @@ import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaul
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayFaultPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentPort;
+import com.klmin.commerce.paymentservice.payment.application.port.out.PublishRefundEventPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.SendPaymentReplyPort;
 import com.klmin.commerce.paymentservice.payment.domain.Money;
 import com.klmin.commerce.paymentservice.payment.domain.Payment;
@@ -41,7 +43,7 @@ class PaymentServiceTest {
     private final InMemoryProcessedMessages processed = new InMemoryProcessedMessages();
     private final InMemoryAttempts attempts = new InMemoryAttempts();
     private final PaymentService service = new PaymentService(
-            new PaymentRecorder(payments, replies, processed, Clock.fixed(NOW, ZoneOffset.UTC)), gateway, gateway, payments,
+            new PaymentRecorder(payments, replies, new RecordingEvents(), processed, Clock.fixed(NOW, ZoneOffset.UTC)), gateway, gateway, payments,
             processed, attempts);
 
     /** PG 승인 호출 예약 (주문별 예약 수, 봉인) */
@@ -268,16 +270,29 @@ class PaymentServiceTest {
         }
 
         @Override
-        public void refund(UUID orderId, String transactionId) {
+        public void refund(UUID orderId, String transactionId, int attempt) {
+            refundAttempts.add(attempt);
+            rejectIfInjected(orderId);
             refunds.add(orderId);
             refundedTransactions.add(transactionId);
+        }
+
+        // 환불을 부른 시도 번호 (전체·부분)
+        final List<Integer> refundAttempts = new ArrayList<>();
+
+        private void rejectIfInjected(UUID orderId) {
+            if (settings.rejectRefund()) {
+                throw new RefundRejectedException(orderId, "NOT_CANCELABLE_PAYMENT");
+            }
         }
 
         // 부분 환불 (refundId 멱등): 환불 id → 금액
         final Map<UUID, Money> partialRefunds = new HashMap<>();
 
         @Override
-        public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
+        public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount, int attempt) {
+            refundAttempts.add(attempt);
+            rejectIfInjected(orderId);
             partialRefunds.putIfAbsent(refundId, amount);
         }
 
@@ -332,7 +347,28 @@ class PaymentServiceTest {
 
     private static Payment copy(Payment p) {
         return Payment.restore(p.id(), p.orderId(), p.userId(), p.amount(), p.paymentKey(), p.status(), p.transactionId(), p.reason(),
-                p.cancelRequested(), p.createdAt(), p.updatedAt());
+                p.cancelRequested(), p.refundRetries(), p.createdAt(), p.updatedAt());
+    }
+
+    /** payment.events 로 나갈 환불 이벤트. "종류:취소 건 id(전체면 null):금액" */
+    static class RecordingEvents implements PublishRefundEventPort {
+
+        final List<String> log = new ArrayList<>();
+
+        @Override
+        public void refundStarted(UUID orderId, UUID cancellationId, Money amount) {
+            log.add("started:" + cancellationId + ":" + amount.value());
+        }
+
+        @Override
+        public void refundCompleted(UUID orderId, UUID cancellationId, Money amount) {
+            log.add("completed:" + cancellationId + ":" + amount.value());
+        }
+
+        @Override
+        public void refundFailed(UUID orderId, UUID cancellationId, Money amount, String reason) {
+            log.add("failed:" + cancellationId + ":" + amount.value() + ":" + reason);
+        }
     }
 
     static class RecordingReplies implements SendPaymentReplyPort {

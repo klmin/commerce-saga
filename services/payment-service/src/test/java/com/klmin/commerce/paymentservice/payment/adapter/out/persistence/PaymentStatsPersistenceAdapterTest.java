@@ -53,7 +53,7 @@ class PaymentStatsPersistenceAdapterTest {
 
         PaymentStatsResult stats = adapter.loadPaymentStats(NOW);
 
-        assertThat(stats).isEqualTo(new PaymentStatsResult(2, Duration.ofSeconds(90), 1, Duration.ofSeconds(40)));
+        assertThat(stats).isEqualTo(new PaymentStatsResult(2, Duration.ofSeconds(90), 1, Duration.ofSeconds(40), 0));
     }
 
     @Test
@@ -61,7 +61,28 @@ class PaymentStatsPersistenceAdapterTest {
         payment("APPROVED", false, NOW.minusSeconds(300), NOW.minusSeconds(300));
 
         assertThat(adapter.loadPaymentStats(NOW))
-                .isEqualTo(new PaymentStatsResult(0, Duration.ZERO, 0, Duration.ZERO));
+                .isEqualTo(new PaymentStatsResult(0, Duration.ZERO, 0, Duration.ZERO, 0));
+    }
+
+    @Test
+    void partialRefundsAreCounted_andFailedOnesSeparately() {
+        payment("REFUND_FAILED", true, NOW.minusSeconds(300), NOW.minusSeconds(200));
+        payment("APPROVED", true, NOW.minusSeconds(300), NOW.minusSeconds(40));
+        payment("APPROVED", false, NOW.minusSeconds(300), NOW.minusSeconds(300));
+        refund("REQUESTED", NOW.minusSeconds(70));
+        refund("FAILED", NOW.minusSeconds(500));
+        refund("REFUNDED", NOW.minusSeconds(900));
+
+        assertThat(adapter.loadPaymentStats(NOW))
+                .isEqualTo(new PaymentStatsResult(0, Duration.ZERO, 2, Duration.ofSeconds(70), 2));
+    }
+
+    private void refund(String status, Instant updatedAt) {
+        jdbc.sql("""
+                        insert into payment_refunds (id, payment_id, order_id, cancellation_id, amount, status, created_at, updated_at)
+                        select ?, id, order_id, ?, 100, ?, ?, ? from payments where status = 'APPROVED' and not cancel_requested""")
+                .params(UUID.randomUUID(), UUID.randomUUID(), status, Timestamp.from(updatedAt), Timestamp.from(updatedAt))
+                .update();
     }
 
     private void payment(String status, boolean cancelRequested, Instant createdAt, Instant updatedAt) {

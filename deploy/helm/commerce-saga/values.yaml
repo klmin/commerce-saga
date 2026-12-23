@@ -95,6 +95,8 @@ kafka:
     - point.reply
     - payment.command
     - payment.reply
+    # 환불 시작·완료·실패 (ADR 0045)
+    - payment.events
     # 쿠폰 사용·복원 (ADR 0028)
     - coupon.command
     - coupon.reply

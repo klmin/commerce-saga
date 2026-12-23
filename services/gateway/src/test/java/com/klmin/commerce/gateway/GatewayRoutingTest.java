@@ -121,6 +121,11 @@ class GatewayRoutingTest {
         assertThat(admin.statusCode()).isEqualTo(200);
         assertThat(LAST_REQUEST.get()).contains("path=/admin/payment-faults");
 
+        // 실패한 환불 재시도 (ADR 0045)
+        assertThat(get("/api/admin/payments/01900000-0000-7000-8000-000000000001/refunds/retry", token(KEY, "01900000-0000-7000-8001-000000000009", List.of("USER"), 300)).statusCode()).isEqualTo(403);
+        assertThat(get("/api/admin/payments/01900000-0000-7000-8000-000000000001/refunds/retry", token(KEY, "01900000-0000-7000-8001-000000000100", List.of("ADMIN", "USER"), 300)).statusCode()).isEqualTo(200);
+        assertThat(LAST_REQUEST.get()).contains("path=/admin/payments/01900000-0000-7000-8000-000000000001/refunds/retry");
+
         assertThat(get("/api/admin/products", token(KEY, "01900000-0000-7000-8001-000000000009", List.of("USER"), 300)).statusCode()).isEqualTo(403);
         assertThat(get("/api/admin/products/01900000-0000-7000-8000-000000000001/price-history", token(KEY, "01900000-0000-7000-8001-000000000100", List.of("ADMIN", "USER"), 300))
                 .statusCode()).isEqualTo(200);

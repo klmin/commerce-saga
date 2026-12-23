@@ -43,6 +43,10 @@ class PaymentJpaEntity {
     @Column(name = "cancel_requested", nullable = false)
     private boolean cancelRequested;
 
+    // 운영자가 실패한 환불을 다시 시도한 횟수 (ADR 0045)
+    @Column(name = "refund_retries", nullable = false)
+    private int refundRetries;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -58,7 +62,7 @@ class PaymentJpaEntity {
 
     PaymentJpaEntity(UUID id, UUID orderId, UUID userId, long amount, String paymentKey, PaymentStatus status,
                      String transactionId,
-                     String reason, boolean cancelRequested, Instant createdAt, Instant updatedAt,
+                     String reason, boolean cancelRequested, int refundRetries, Instant createdAt, Instant updatedAt,
                      String traceparent) {
         this.id = id;
         this.orderId = orderId;
@@ -69,14 +73,15 @@ class PaymentJpaEntity {
         this.transactionId = transactionId;
         this.reason = reason;
         this.cancelRequested = cancelRequested;
+        this.refundRetries = refundRetries;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
         this.traceparent = traceparent;
     }
 
     /** trace 문맥은 지금 것이 있을 때만 바꾼다 */
-    void change(PaymentStatus status, String transactionId, String reason, boolean cancelRequested, Instant updatedAt,
-                String traceparent) {
+    void change(PaymentStatus status, String transactionId, String reason, boolean cancelRequested, int refundRetries,
+                Instant updatedAt, String traceparent) {
         if (traceparent != null) {
             this.traceparent = traceparent;
         }
@@ -84,6 +89,7 @@ class PaymentJpaEntity {
         this.transactionId = transactionId;
         this.reason = reason;
         this.cancelRequested = cancelRequested;
+        this.refundRetries = refundRetries;
         this.updatedAt = updatedAt;
     }
 
@@ -121,6 +127,10 @@ class PaymentJpaEntity {
 
     boolean isCancelRequested() {
         return cancelRequested;
+    }
+
+    int getRefundRetries() {
+        return refundRetries;
     }
 
     Instant getCreatedAt() {

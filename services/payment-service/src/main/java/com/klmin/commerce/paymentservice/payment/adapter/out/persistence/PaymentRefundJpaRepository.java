@@ -19,6 +19,15 @@ interface PaymentRefundJpaRepository extends JpaRepository<PaymentRefundJpaEntit
     @Query("select r from PaymentRefundJpaEntity r where r.id = :id")
     Optional<PaymentRefundJpaEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from PaymentRefundJpaEntity r
+            where r.orderId = :orderId
+              and r.status = com.klmin.commerce.paymentservice.payment.domain.PaymentRefundStatus.FAILED
+            order by r.id
+            """)
+    List<PaymentRefundJpaEntity> findFailedByOrderIdForUpdate(@Param("orderId") UUID orderId);
+
     @Query("select coalesce(sum(r.amount), 0) from PaymentRefundJpaEntity r where r.paymentId = :paymentId")
     long sumAmountByPaymentId(@Param("paymentId") UUID paymentId);
 

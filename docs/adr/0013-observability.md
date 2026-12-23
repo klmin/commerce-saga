@@ -72,7 +72,8 @@ trace는 "이 주문이 어떻게 지나갔나"를 답하지만, "지금 어딘�
 | `SagaCompensationStuck` | 보상 단계가 120초 넘게 안 끝남 | 5~10분 | 보상 커맨드가 계속 실패 (재고·포인트가 묶임) |
 | `SagaTimeoutGiveUp` | 최근 5분 포기 횟수 증가 | 같음 | 응답이 없어 주문이 취소됨 |
 | `PaymentResultUnknown` | `UNKNOWN`이 기록 후 30초 넘음 | 5분 | PG 장애·지연 (시나리오 2) |
-| `PaymentRefundPending` | 환불 대기가 60초 넘음 | 10분 | 돈은 나갔는데 주문은 취소된 상태 |
+| `PaymentRefundPending` | 환불 대기가 60초 넘음 | 10분 | 돈은 나갔는데 주문은 취소된 상태. 부분 환불도 센다 (ADR 0045) |
+| `PaymentRefundFailed` | PG 가 거절해 멈춘 환불이 1건 이상 | 같음 | 취소할 수 없는 결제, PG 키 설정 오류. 원인을 고치고 관리자 재시도 (ADR 0045) |
 | `DeadLetterMessage` | `*.DLT` 끝 오프셋이 5분 안에 증가 | 같음 | 처리 불가 메시지 (시나리오 6) |
 | `ConsumerLagHigh` | 그룹·토픽 lag > 20 이 30초 | 처리량에 맞춰 | 컨슈머 다운, 분류 안 된 영구 오류로 파티션 막힘 |
 | `OutboxBacklog` | 미발행 outbox가 30초 넘음 | 1~2분 | 스케줄러 relay가 Kafka에 못 보냄 |

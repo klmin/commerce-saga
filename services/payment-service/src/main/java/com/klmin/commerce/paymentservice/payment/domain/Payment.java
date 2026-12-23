@@ -13,7 +13,7 @@ import java.util.UUID;
  * PG 거절       -> DECLINED
  * PG 타임아웃   -> UNKNOWN --(PG 조회)--> APPROVED | DECLINED
  * 결제 전 취소   -> CANCELLED
- * 취소 요청 + 승인(바로 또는 늦게) -> (PG 환불) -> REFUNDED
+ * 취소 요청 + 승인(바로 또는 늦게) -> (PG 환불) -> REFUNDED | REFUND_FAILED --(운영자 재시도)--> 다시 환불
  * </pre>
  * 취소 요청({@link #requestCancel})은 상태와 따로 기록한다. UNKNOWN 에서 취소 요청을 받고 나중에 승인이 확인되면
  * 응답하지 않고 환불한다 (늦은 승인 자동 환불, ADR 0007).
@@ -34,10 +34,12 @@ public final class Payment {
     private String transactionId;
     private String reason;
     private boolean cancelRequested;
+    // 운영자가 실패한 환불을 다시 시도한 횟수. PG 멱등 키를 시도마다 다르게 한다 (ADR 0045)
+    private int refundRetries;
     private Instant updatedAt;
 
     private Payment(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey, PaymentStatus status,
-                    String transactionId, String reason, boolean cancelRequested, Instant createdAt,
+                    String transactionId, String reason, boolean cancelRequested, int refundRetries, Instant createdAt,
                     Instant updatedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.orderId = Objects.requireNonNull(orderId, "orderId");
@@ -54,6 +56,7 @@ public final class Payment {
         this.transactionId = transactionId;
         this.reason = truncate(reason);
         this.cancelRequested = cancelRequested;
+        this.refundRetries = refundRetries;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
     }
@@ -61,32 +64,32 @@ public final class Payment {
     public static Payment approved(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey,
                                    String transactionId, Instant now) {
         return new Payment(id, orderId, userId, amount, paymentKey, PaymentStatus.APPROVED,
-                Objects.requireNonNull(transactionId, "transactionId"), null, false, now, now);
+                Objects.requireNonNull(transactionId, "transactionId"), null, false, 0, now, now);
     }
 
     public static Payment declined(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey,
                                    String reason, Instant now) {
-        return new Payment(id, orderId, userId, amount, paymentKey, PaymentStatus.DECLINED, null, reason, false, now, now);
+        return new Payment(id, orderId, userId, amount, paymentKey, PaymentStatus.DECLINED, null, reason, false, 0, now, now);
     }
 
     /** PG 응답 타임아웃. 결과는 PG 조회로 확정한다 */
     public static Payment unknown(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey,
                                   Instant now) {
         return new Payment(id, orderId, userId, amount, paymentKey, PaymentStatus.UNKNOWN, null, "PG result unknown", false,
-                now, now);
+                0, now, now);
     }
 
     /** 결제 기록이 없는데 취소가 옴 (Pay 가 아직 안 왔거나 DLT 로 감). 늦게 온 Pay 가 결제하지 않게 남긴다 */
     public static Payment cancelledBeforePayment(UUID id, UUID orderId, UUID userId, Money amount, Instant now) {
         return new Payment(id, orderId, userId, amount, null, PaymentStatus.CANCELLED, null, "cancelled before payment",
-                true, now, now);
+                true, 0, now, now);
     }
 
     public static Payment restore(UUID id, UUID orderId, UUID userId, Money amount, String paymentKey,
                                   PaymentStatus status, String transactionId, String reason, boolean cancelRequested,
-                                  Instant createdAt, Instant updatedAt) {
-        return new Payment(id, orderId, userId, amount, paymentKey, status, transactionId, reason, cancelRequested, createdAt,
-                updatedAt);
+                                  int refundRetries, Instant createdAt, Instant updatedAt) {
+        return new Payment(id, orderId, userId, amount, paymentKey, status, transactionId, reason, cancelRequested,
+                refundRetries, createdAt, updatedAt);
     }
 
     /**
@@ -129,13 +132,41 @@ public final class Payment {
         return cancelRequested && status == PaymentStatus.APPROVED;
     }
 
-    /** PG 환불이 끝났다. @return 바뀌었으면 true */
+    /** PG 환불이 끝났다. 실패로 적은 뒤에 다른 인스턴스의 성공이 와도 돈은 돌아갔으므로 반영한다. @return 바뀌었으면 true */
     public boolean refunded(Instant now) {
-        if (!needsRefund()) {
+        if (!needsRefund() && status != PaymentStatus.REFUND_FAILED) {
             return false;
         }
         status = PaymentStatus.REFUNDED;
         reason = "refunded: order cancelled";
+        updatedAt = now;
+        return true;
+    }
+
+    /**
+     * PG 가 환불을 영구 거절했다. 다시 시도할 때까지 보정 대상이 아니다.
+     *
+     * @param attempt 거절된 시도({@link #refundRetries()}). 그 사이 운영자가 다시 시도했으면 옛 시도의 거절이라 무시한다
+     * @return 바뀌었으면 true
+     */
+    public boolean refundRejected(int attempt, String reason, Instant now) {
+        if (!needsRefund() || attempt != refundRetries) {
+            return false;
+        }
+        status = PaymentStatus.REFUND_FAILED;
+        this.reason = truncate(reason);
+        updatedAt = now;
+        return true;
+    }
+
+    /** 실패한 환불을 다시 대기로 돌린다. @return 바뀌었으면 true (실패한 환불이 아니면 false) */
+    public boolean retryRefund(Instant now) {
+        if (status != PaymentStatus.REFUND_FAILED) {
+            return false;
+        }
+        status = PaymentStatus.APPROVED;
+        reason = null;
+        refundRetries++;
         updatedAt = now;
         return true;
     }
@@ -214,6 +245,10 @@ public final class Payment {
 
     public boolean cancelRequested() {
         return cancelRequested;
+    }
+
+    public int refundRetries() {
+        return refundRetries;
     }
 
     public Instant createdAt() {

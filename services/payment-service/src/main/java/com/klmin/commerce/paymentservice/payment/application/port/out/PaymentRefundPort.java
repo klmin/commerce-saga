@@ -18,6 +18,9 @@ public interface PaymentRefundPort {
     /** 환불 행을 비관적 락으로 잠가 가져온다. 여러 인스턴스의 보정이 같은 환불을 끝냄으로 두 번 바꾸지 않게 */
     Optional<PaymentRefund> findByIdForUpdate(UUID id);
 
+    /** 이 주문의 실패한 환불을 잠가 가져온다 (운영자 재시도, ADR 0045) */
+    List<PaymentRefund> findFailedByOrderIdForUpdate(UUID orderId);
+
     /** 이 결제의 부분 환불 합 (상태 무관). 결제 행을 잠근 트랜잭션에서 불러야 한도 검사가 맞다 */
     Money sumAmountByPaymentId(UUID paymentId);
 

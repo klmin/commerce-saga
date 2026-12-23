@@ -1,6 +1,8 @@
 package com.klmin.commerce.paymentservice.payment.application.service;
 
 import com.klmin.commerce.paymentservice.payment.application.PartialRefundRejectedException;
+import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Mode;
+import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Settings;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PendingRefundResult;
 import com.klmin.commerce.paymentservice.payment.application.port.in.RefundPaymentPartiallyCommand;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentRefundPort;
@@ -37,8 +39,11 @@ class PartialRefundServiceTest {
     private final RecordingReplies replies = new RecordingReplies();
     private final StubGateway gateway = new StubGateway();
     private final InMemoryProcessedMessages processed = new InMemoryProcessedMessages();
+    private final PaymentServiceTest.RecordingEvents events = new PaymentServiceTest.RecordingEvents();
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final RefundRetryService retryService = new RefundRetryService(payments, refunds, events, clock);
     private final PartialRefundService service = new PartialRefundService(
-            new PartialRefundRecorder(payments, refunds, replies, processed, Clock.fixed(NOW, ZoneOffset.UTC)),
+            new PartialRefundRecorder(payments, refunds, replies, events, processed, clock),
             refunds, payments, gateway, new PaymentReconcileProperties(Duration.ofMinutes(2), 100));
 
     private UUID approvedOrder(long amount) {
@@ -61,6 +66,7 @@ class PartialRefundServiceTest {
         assertThat(refund.id().version()).isEqualTo(7);
         assertThat(replies.log).containsExactly("partiallyRefunded:" + orderId + ":" + cancellationId);
         assertThat(gateway.partialRefunds).isEmpty();
+        assertThat(events.log).containsExactly("started:" + cancellationId + ":4000");
     }
 
     @Test
@@ -75,6 +81,7 @@ class PartialRefundServiceTest {
         service.refundPartially(UUID.randomUUID(), command);
 
         assertThat(refunds.store).hasSize(1);
+        assertThat(events.log).hasSize(1);
         assertThat(replies.log).hasSize(2).allMatch(r -> r.equals("partiallyRefunded:" + orderId + ":" + cancellationId));
     }
 
@@ -134,6 +141,38 @@ class PartialRefundServiceTest {
         assertThat(refund.status()).isEqualTo(PaymentRefundStatus.REFUNDED);
         assertThat(gateway.partialRefunds).containsExactly(Map.entry(refund.id(), Money.of(4_000)));
         assertThat(service.findPendingRefunds()).isEmpty();
+        assertThat(events.log).containsExactly("started:" + cancellationId + ":4000",
+                "completed:" + cancellationId + ":4000");
+    }
+
+    @Test
+    void rejectedByPg_stopsRetrying_untilOperatorRetries() {
+        UUID orderId = approvedOrder(10_000);
+        UUID cancellationId = UUID.randomUUID();
+        service.refundPartially(UUID.randomUUID(), new RefundPaymentPartiallyCommand(orderId, cancellationId, 4_000));
+        gateway.change(new Settings(Mode.APPROVE, 0, true));
+
+        service.findPendingRefunds().forEach(p -> service.reconcileRefund(p.refundId()));
+
+        PaymentRefund failed = refunds.findByCancellationId(cancellationId).orElseThrow();
+        assertThat(failed.status()).isEqualTo(PaymentRefundStatus.FAILED);
+        assertThat(failed.reason()).isEqualTo("NOT_CANCELABLE_PAYMENT");
+        assertThat(service.findPendingRefunds()).isEmpty();
+        // 실패한 환불도 다시 시도할 돈이라 한도에 남는다
+        assertThatThrownBy(() -> service.refundPartially(UUID.randomUUID(),
+                new RefundPaymentPartiallyCommand(orderId, UUID.randomUUID(), 6_001)))
+                .isInstanceOf(PartialRefundRejectedException.class);
+
+        gateway.change(new Settings(Mode.APPROVE, 0));
+        assertThat(retryService.retryFailedRefunds(orderId)).isEqualTo(1);
+        service.findPendingRefunds().forEach(p -> service.reconcileRefund(p.refundId()));
+
+        assertThat(refunds.findByCancellationId(cancellationId).orElseThrow().status())
+                .isEqualTo(PaymentRefundStatus.REFUNDED);
+        assertThat(gateway.refundAttempts).containsExactly(0, 1);
+        assertThat(events.log).containsExactly("started:" + cancellationId + ":4000",
+                "failed:" + cancellationId + ":4000:NOT_CANCELABLE_PAYMENT",
+                "started:" + cancellationId + ":4000", "completed:" + cancellationId + ":4000");
     }
 
     /** payment_refunds 인메모리 대역 (cancellation_id 유니크) */
@@ -155,6 +194,14 @@ class PartialRefundServiceTest {
         @Override
         public Optional<PaymentRefund> findByIdForUpdate(UUID id) {
             return findById(id);
+        }
+
+        @Override
+        public List<PaymentRefund> findFailedByOrderIdForUpdate(UUID orderId) {
+            return store.values().stream()
+                    .filter(r -> r.orderId().equals(orderId) && r.status() == PaymentRefundStatus.FAILED)
+                    .map(InMemoryRefunds::copy)
+                    .toList();
         }
 
         @Override
@@ -187,7 +234,7 @@ class PartialRefundServiceTest {
 
         private static PaymentRefund copy(PaymentRefund r) {
             return PaymentRefund.restore(r.id(), r.paymentId(), r.orderId(), r.cancellationId(), r.amount(),
-                    r.status(), r.createdAt(), r.updatedAt());
+                    r.status(), r.reason(), r.retries(), r.createdAt(), r.updatedAt());
         }
     }
 }

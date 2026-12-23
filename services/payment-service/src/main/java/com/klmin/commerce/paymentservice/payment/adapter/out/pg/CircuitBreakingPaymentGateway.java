@@ -91,14 +91,14 @@ class CircuitBreakingPaymentGateway implements PaymentGatewayPort {
     }
 
     @Override
-    public void refund(UUID orderId, String transactionId) {
-        delegate.refund(orderId, transactionId);
+    public void refund(UUID orderId, String transactionId, int attempt) {
+        delegate.refund(orderId, transactionId, attempt);
     }
 
     // 부분 환불도 회로에 넣지 않는다: 보정 스케줄러가 회로와 무관하게 끝까지 환불한다
     @Override
-    public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
-        delegate.refundPartially(orderId, transactionId, refundId, amount);
+    public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount, int attempt) {
+        delegate.refundPartially(orderId, transactionId, refundId, amount, attempt);
     }
 
     CircuitBreaker.State state() {

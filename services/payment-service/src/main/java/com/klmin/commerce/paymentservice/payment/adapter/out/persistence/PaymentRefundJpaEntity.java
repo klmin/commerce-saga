@@ -34,6 +34,13 @@ class PaymentRefundJpaEntity {
     @Column(nullable = false, length = 20)
     private PaymentRefundStatus status;
 
+    // PG 거절 사유와 운영자가 다시 시도한 횟수 (ADR 0045)
+    @Column(length = 200)
+    private String reason;
+
+    @Column(nullable = false)
+    private int retries;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -48,20 +55,25 @@ class PaymentRefundJpaEntity {
     }
 
     PaymentRefundJpaEntity(UUID id, UUID paymentId, UUID orderId, UUID cancellationId, long amount,
-                           PaymentRefundStatus status, Instant createdAt, Instant updatedAt, String traceparent) {
+                           PaymentRefundStatus status, String reason, int retries, Instant createdAt, Instant updatedAt,
+                           String traceparent) {
         this.id = id;
         this.paymentId = paymentId;
         this.orderId = orderId;
         this.cancellationId = cancellationId;
         this.amount = amount;
         this.status = status;
+        this.reason = reason;
+        this.retries = retries;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
         this.traceparent = traceparent;
     }
 
-    void change(PaymentRefundStatus status, Instant updatedAt) {
+    void change(PaymentRefundStatus status, String reason, int retries, Instant updatedAt) {
         this.status = status;
+        this.reason = reason;
+        this.retries = retries;
         this.updatedAt = updatedAt;
     }
 
@@ -87,6 +99,14 @@ class PaymentRefundJpaEntity {
 
     PaymentRefundStatus getStatus() {
         return status;
+    }
+
+    String getReason() {
+        return reason;
+    }
+
+    int getRetries() {
+        return retries;
     }
 
     Instant getCreatedAt() {
