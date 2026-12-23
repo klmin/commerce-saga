@@ -69,25 +69,27 @@ function CartRow({
           <span className="text-sm text-destructive">재고가 {stock}개 남았습니다</span>
         )}
       </div>
-      <QuantityStepper
-        name={name}
-        value={item.quantity}
-        max={Math.min(stock || MAX_QUANTITY, MAX_QUANTITY)}
-        disabled={!orderable}
-        onChange={onQuantity}
-      />
-      <span className="w-24 text-right text-sm font-medium tabular-nums">
-        {won(cartPrice(item) * item.quantity)}
-      </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-label={`${name} 삭제`}
-        onClick={onRemove}
-      >
-        삭제
-      </Button>
+      <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:gap-4">
+        <QuantityStepper
+          name={name}
+          value={item.quantity}
+          max={Math.min(stock || MAX_QUANTITY, MAX_QUANTITY)}
+          disabled={!orderable}
+          onChange={onQuantity}
+        />
+        <span className="w-24 text-right text-sm font-medium tabular-nums">
+          {won(cartPrice(item) * item.quantity)}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={`${name} 삭제`}
+          onClick={onRemove}
+        >
+          삭제
+        </Button>
+      </div>
     </li>
   );
 }
