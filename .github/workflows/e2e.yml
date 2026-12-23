@@ -64,7 +64,7 @@ jobs:
       - name: 서비스 기동
         run: |
           mkdir -p logs
-          set -a; . infra/mock-oidc.env; set +a # 구글 자리에 가짜 OIDC 서버 (시나리오 33)
+          set -a; . infra/mock-oidc.env; set +a # 구글·카카오·네이버 자리에 가짜 OIDC 서버 (시나리오 33)
           for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service gateway; do
             nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
           done
@@ -140,7 +140,7 @@ jobs:
       - name: 비밀번호 재설정 (시나리오 32)
         run: bash scripts/smoke-password-reset.sh
 
-      # 가짜 OIDC 서버를 구글 자리에: 이메일 코드·닉네임으로 가입, 다음부터 바로 로그인, 가입된 이메일은 코드 확인 뒤 연결 (ADR 0044)
+      # 가짜 OIDC 서버를 회사 자리에: 이메일 코드·닉네임으로 가입, 다음부터 바로 로그인, 가입된 이메일은 코드 확인 뒤 연결 (ADR 0044)
       - name: 소셜 로그인 (시나리오 33)
         run: bash scripts/smoke-social-login.sh
 

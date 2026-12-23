@@ -80,13 +80,21 @@ function posted(url: string): unknown {
 
 describe("소셜 로그인 버튼", () => {
   it.each(["/signin", "/register"])("%s: 켜진 회사만 상대 경로 링크로 보인다", async (path) => {
-    routes["GET csrf"] = csrf(["google", "unknown"]);
+    routes["GET csrf"] = csrf(["google", "kakao", "naver", "unknown"]);
     renderAt(path);
     expect(await screen.findByRole("link", { name: "Google로 계속하기" })).toHaveAttribute(
       "href",
       "social/authorization/google",
     );
-    expect(screen.getAllByRole("link", { name: /계속하기/ })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "카카오로 계속하기" })).toHaveAttribute(
+      "href",
+      "social/authorization/kakao",
+    );
+    expect(screen.getByRole("link", { name: "네이버로 계속하기" })).toHaveAttribute(
+      "href",
+      "social/authorization/naver",
+    );
+    expect(screen.getAllByRole("link", { name: /계속하기/ })).toHaveLength(3);
   });
 
   it("켜진 회사가 없거나 서버가 모르는 값이면 보이지 않는다", async () => {
