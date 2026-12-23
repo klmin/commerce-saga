@@ -9,6 +9,7 @@ import {
 import { shortId } from "@commerce/bff/short-id";
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
+import { ErrorAlertHost } from "@commerce/ui/error-alert";
 import { Page } from "@commerce/ui/page";
 import { createBrowserRouter, Link, NavLink, Outlet } from "react-router";
 
@@ -96,6 +97,7 @@ function Layout() {
           </p>
         </footer>
       </div>
+      <ErrorAlertHost />
     </SessionReady>
   );
 }

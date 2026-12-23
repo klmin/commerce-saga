@@ -1,4 +1,5 @@
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,16 +30,14 @@ function claimError(e: unknown): string {
 function ClaimButton({ coupon }: { coupon: ClaimableCoupon }) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
   const state = claimState(coupon);
 
   async function claim() {
     setPending(true);
-    setError(undefined);
     try {
       await claimCoupon(coupon.id);
     } catch (e) {
-      setError(claimError(e));
+      showError(claimError(e), "쿠폰을 받지 못했습니다");
     } finally {
       setPending(false);
       // 받았든 다 나갔든 남은 수량·내 쿠폰을 다시 읽는다
@@ -63,11 +62,6 @@ function ClaimButton({ coupon }: { coupon: ClaimableCoupon }) {
               ? "받는 중..."
               : "받기"}
       </Button>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
     </div>
   );
 }

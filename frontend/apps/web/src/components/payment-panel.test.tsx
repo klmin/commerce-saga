@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { closeError, ErrorAlertHost } from "@commerce/ui/error-alert";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PaymentPanel } from "./payment-panel";
@@ -19,6 +20,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(closeError);
   vi.unstubAllGlobals();
 });
 
@@ -49,37 +51,54 @@ describe("결제 칸 (ADR 0043, 테스트 결제)", () => {
     resolve(new Response(null, { status: 202 }));
     await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: "결제 요청함" })).toBeDisabled();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("결제 대기가 아니면(409) 서버 문구 대신 안내를 보이고 주문을 다시 읽는다", async () => {
     fetchMock.mockResolvedValue(problem(409, "NOT_AWAITING_PAYMENT"));
     const onSettled = vi.fn();
-    render(<PaymentPanel orderId={ORDER_ID} amount={10_000} onSettled={onSettled} />);
+    render(
+      <>
+        <PaymentPanel orderId={ORDER_ID} amount={10_000} onSettled={onSettled} />
+        <ErrorAlertHost />
+      </>,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "테스트 결제" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
       "이미 결제했거나 주문이 취소되어 결제할 수 없습니다",
     );
-    expect(screen.getByRole("alert")).not.toHaveTextContent("server text");
+    expect(screen.getByRole("alertdialog")).not.toHaveTextContent("server text");
     expect(onSettled).toHaveBeenCalledTimes(1);
-    // 다시 시도할 수 있다
+    // 확인하면 닫히고 다시 시도할 수 있다
+    fireEvent.click(screen.getByRole("button", { name: "확인" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "테스트 결제" })).toBeEnabled();
   });
 
   it("금액이 다르면(409 AMOUNT_MISMATCH) 그 안내를", async () => {
     fetchMock.mockResolvedValue(problem(409, "AMOUNT_MISMATCH"));
-    render(<PaymentPanel orderId={ORDER_ID} amount={10_000} onSettled={() => {}} />);
+    render(
+      <>
+        <PaymentPanel orderId={ORDER_ID} amount={10_000} onSettled={() => {}} />
+        <ErrorAlertHost />
+      </>,
+    );
     fireEvent.click(screen.getByRole("button", { name: "테스트 결제" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("결제 금액이 주문과 달라");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("결제 금액이 주문과 달라");
   });
 
   it("서버에 닿지 않으면 다시 읽지 않고 잠시 뒤 다시 시도하라고", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     const onSettled = vi.fn();
-    render(<PaymentPanel orderId={ORDER_ID} amount={10_000} onSettled={onSettled} />);
+    render(
+      <>
+        <PaymentPanel orderId={ORDER_ID} amount={10_000} onSettled={onSettled} />
+        <ErrorAlertHost />
+      </>,
+    );
     fireEvent.click(screen.getByRole("button", { name: "테스트 결제" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("서버에 연결할 수 없습니다");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("서버에 연결할 수 없습니다");
     expect(onSettled).not.toHaveBeenCalled();
   });
 });

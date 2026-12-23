@@ -1,4 +1,5 @@
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import { Input } from "@commerce/ui/input";
 import { Label } from "@commerce/ui/label";
 import { Textarea } from "@commerce/ui/textarea";
@@ -59,7 +60,8 @@ export function ActionForm({
       }
       setState(result);
     } catch (e) {
-      setState({ error: failureMessage(e) });
+      setState({});
+      showError(failureMessage(e), "저장하지 못했습니다");
     } finally {
       setPending(false);
     }

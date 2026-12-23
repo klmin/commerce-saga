@@ -3,13 +3,13 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 
 import { getCart, putCartItem } from "@/api/cart";
-import { cartErrorCode } from "@/lib/cart-errors";
+import { showCartError } from "@/lib/cart-errors";
 import { MAX_QUANTITY } from "@/lib/orders/order-input";
 import type { ProductId } from "@/lib/products";
 
 /**
  * 장바구니 담기 (목록 카드·상세). 이미 있으면 그만큼 더한다(최대 MAX_QUANTITY). 결과는 장바구니 화면에서 본다.
- * 실패하면 이유를 장바구니 화면의 ?error= 로
+ * 실패하면 그 화면에 그대로 두고 알림 창으로 이유를 알린다
  */
 export function useAddToCart() {
   const navigate = useNavigate();
@@ -27,7 +27,7 @@ export function useAddToCart() {
       );
       navigate("/cart");
     } catch (e) {
-      navigate(`/cart?error=${cartErrorCode(e)}`);
+      showCartError(e);
     } finally {
       setAdding(undefined);
     }
