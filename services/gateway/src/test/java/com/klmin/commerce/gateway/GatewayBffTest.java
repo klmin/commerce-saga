@@ -705,6 +705,9 @@ class GatewayBffTest {
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }
+                        // 끊긴 뒤 다음 테스트가 도는 중에 끝나므로 LAST_API 에 남기지 않는다
+                        respond(exchange, "{}");
+                        return;
                     }
                     LAST_API.set("path=" + path
                             + " auth=" + exchange.getRequestHeaders().getFirst("Authorization")
