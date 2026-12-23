@@ -28,7 +28,7 @@ main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 �
 
 | 워크플로 | 체크 이름 | 도는 조건 (main push 경로 = PR 에서 `ci` 가 부르는 조건) | 하는 일 |
 |---|---|---|---|
-| `backend` | backend | `services/` `libs/` `tools/` `build-logic/` `gradle/` `*.gradle.kts` `gradlew` | 바뀐 서비스·도구만 빌드·테스트(Testcontainers 포함)·버그 검사(Error Prone, 컴파일 때 오류 등급만)·포맷 검사(Spotless, main 과 달라진 Java 파일만). `libs/`·`build-logic/`·Gradle 설정이 바뀌면 전체 |
+| `backend` | backend | `services/` `libs/` `tools/` `build-logic/` `gradle/` `*.gradle.kts` `gradle.properties` `gradlew` | 바뀐 서비스·도구만 빌드·테스트(Testcontainers 포함)·버그 검사(Error Prone, 컴파일 때 오류 등급만)·포맷 검사(Spotless, main 과 달라진 Java 파일만). `libs/`·`build-logic/`·Gradle 설정이 바뀌면 전체 |
 | `e2e` | saga (scheduler), saga (debezium) | `services/` `libs/` `tools/` `build-logic/` `infra/` `scripts/` | compose + 서비스 10개를 띄우고 시나리오 스모크. relay 두 모드(libs/outbox 스케줄러, Debezium) matrix |
 | `browser-e2e` | playwright | `frontend/` `services/` `libs/` `build-logic/` `infra/` | 인프라 + 서비스 + Next(production)를 띄우고 Playwright 화면 시나리오 |
 | `frontend` | frontend | `frontend/` | format·lint·typecheck·Vitest·`next build`·Docker 이미지 빌드 확인 |
@@ -41,6 +41,8 @@ main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 �
 | `release` | ci, plan, images (amd64), images (arm64), manifest | main push, `docs/**`·`*.md` 만 바뀐 경우 제외 (+ 수동 실행) | 아래 "배포" |
 | `release-retry` | retry | main push 로 돈 CI(`release` 가 기다리는 워크플로)를 다시 돌려 성공했을 때(`workflow_run`) | 마지막 release 가 실패했고 main 최신이 아직 배포되지 않았으면 release 를 다시 돌린다. 아래 "배포" |
 | `notify` | pr-event, workflow-result, pr-passed | 위 워크플로가 끝날 때(`workflow_run`), PR 열림·ready·머지·닫힘 | 아래 "알림" |
+
+**Gradle 의존성과 Maven Central 429**: 잡마다 `setup-gradle` 이 의존성을 캐시한다. 그래도 새 의존성은 main 에서 여러 잡이 한꺼번에 처음 받는다(PR 이 저장한 캐시는 main 이 읽지 못한다). 저장소가 429 를 주면 약 1분까지 다시 받게 하고(`gradle.properties`, `scripts/check-gradle-retry.sh` 가 확인), 바뀐 서비스만 빌드하는 `backend`·`release` 는 이번에 안 쓴 의존성을 캐시에서 지우지 않는다(`cache-cleanup`, 전체를 빌드할 때만 지움).
 
 각 워크플로 파일 자기 자신이 바뀌어도 그 워크플로가 돈다. docs 만 바꾼 PR 은 `ci` 의 `changes`·`ci-passed` 만 돌고 Codex 리뷰를 받는다.
 
@@ -68,7 +70,7 @@ main 머지 → ci: 마지막 배포 이후 main 커밋들의 CI 가 끝나고 �
   | 바뀐 경로 | 다시 빌드하는 이미지 |
   |---|---|
   | `services/<이름>/` | 그 서비스 |
-  | `libs/`, `build-logic/`, `gradle/`, `settings.gradle.kts`, `gradlew`, `deploy/docker/service.Dockerfile` | 백엔드 9개 전부 |
+  | `libs/`, `build-logic/`, `gradle/`, `settings.gradle.kts`, `gradle.properties`, `gradlew`, `deploy/docker/service.Dockerfile` | 백엔드 9개 전부 |
   | `frontend/` | frontend |
   | `deploy/docker/connect.Dockerfile` | connect |
   | `release.yml`, `scripts/release-plan.sh` | 전부 |

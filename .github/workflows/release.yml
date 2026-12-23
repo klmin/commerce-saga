@@ -127,18 +127,28 @@ jobs:
           distribution: temurin
           java-version: '25'
 
+      # cache-cleanup 은 이번 빌드가 안 쓴 파일을 캐시에서 지운다. 바뀐 서비스만 빌드할 때 지우면 나머지 서비스의 의존성이 빠져
+      # 다음 release 가 Maven Central 에서 다시 받는다(429) → 모든 서비스를 빌드할 때만 지운다
+      - name: 빌드할 백엔드
+        id: backend
+        run: |
+          set -euo pipefail
+          tasks="" cleanup=on-success
+          for s in $SERVICES; do
+            case " $BUILD " in *" $s "*) tasks="$tasks :services:$s:bootJar" ;; *) cleanup=never ;; esac
+          done
+          echo "tasks=$tasks" >> "$GITHUB_OUTPUT"
+          echo "cleanup=$cleanup" >> "$GITHUB_OUTPUT"
+
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-cleanup: ${{ steps.backend.outputs.cleanup }}
 
       # 테스트는 PR 의 CI(backend·e2e·k8s)가 이미 돌렸다. 여기서는 bootJar 만 (jar 는 아키텍처와 무관하지만
       # 잡을 나눠 아티팩트로 넘기는 것보다 각자 빌드하는 편이 단순하다)
       - name: bootJar
-        run: |
-          set -euo pipefail
-          tasks=""
-          for s in $BUILD; do
-            case " $SERVICES " in *" $s "*) tasks="$tasks :services:$s:bootJar" ;; esac
-          done
-          if [ -n "$tasks" ]; then ./gradlew $tasks; else echo "백엔드 변경 없음"; fi
+        if: steps.backend.outputs.tasks != ''
+        run: ./gradlew ${{ steps.backend.outputs.tasks }}
 
       - name: GHCR 로그인
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
