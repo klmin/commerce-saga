@@ -134,13 +134,13 @@ docker compose --env-file infra/app-path.env -f infra/docker-compose.yml -f infr
 ### 하나씩 (개발)
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d --wait     # Postgres, Kafka, Kafka UI(:8989), Redis(:6380), Elasticsearch(:9200), RustFS(:9100, 콘솔 :9101), Mailpit(받은 메일 :8025), 가짜 구글(:8099), Alloy·Tempo·Loki·Prometheus(:9091)·Grafana(:3030)
+docker compose -f infra/docker-compose.yml up -d --wait     # Postgres, Kafka, Kafka UI(:8989), Redis(:6380), Elasticsearch(:9200), RustFS(:9100, 콘솔 :9101), Mailpit(받은 메일 :8025), 가짜 구글·카카오·네이버(:8099), Alloy·Tempo·Loki·Prometheus(:9091)·Grafana(:3030)
 ./gradlew :services:inventory-service:bootRun              # 8082   (각각 다른 터미널에서)
 ./gradlew :services:point-service:bootRun                  # 8083
 ./gradlew :services:payment-service:bootRun                # 8084
 ./gradlew :services:order-service:bootRun                  # 8081
 ./gradlew :services:notification-service:bootRun           # 8085 (선택)
-./gradlew :services:auth-service:bootRun                   # 8086 로그인·가입·토큰 (SAS). 구글 로그인까지 보려면 infra/mock-oidc.env 머리 주석대로
+./gradlew :services:auth-service:bootRun                   # 8086 로그인·가입·토큰 (SAS). 소셜 로그인까지 보려면 infra/mock-oidc.env 머리 주석대로
 ./gradlew :services:product-service:bootRun                # 8087 상품·가격·카테고리·이미지 (RustFS)
 ./gradlew :services:search-service:bootRun                 # 8089 상품 검색 (Elasticsearch + scripts/register-connectors.sh 의 product-cdc 커넥터)
 ./gradlew :services:gateway:bootRun                        # 8000 Gateway (BFF 로그인 /oauth2/**, /api/**)

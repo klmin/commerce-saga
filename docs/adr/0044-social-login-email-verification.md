@@ -169,6 +169,12 @@ public interface MailSenderPort { void send(Mail mail); }
   - `provider_subject` 는 255자(OIDC `sub` 의 상한). 회사의 토큰은 사용자를 확인한 뒤 버린다
   - 소셜로만 가입한 회원은 아이디·비밀번호가 함께 비어 있다(DB check). ID token 에 `preferred_username` 이 없고, 비밀번호 재설정은 거절하고 소셜로 로그인하라는 메일을 보낸다
   - `AUTH_GOOGLE_CLIENT_ID` 가 비었거나 이메일 인증을 끈 환경은 소셜 로그인이 꺼지고 버튼도 없다(`GET /csrf` 의 `socialProviders`). EC2·k8s 는 44-5 까지 꺼 둔다
+- Kakao·Naver(44-3)
+  - Kakao 는 Google 과 같은 OIDC 라 설정만 다르다. 클라이언트 시크릿은 본문(`client_secret_post`)으로만 받아 세 회사 모두 그렇게 보낸다
+  - Naver 는 사용자 정보 API(`/v1/nid/me`)의 `response.id`·`response.email` 로 확인한다. 앞에서 변환하므로 뒤의 가입·연결은 회사를 가리지 않는다
+  - Kakao 의 이메일(`account_email`)은 비즈 앱만 동의 항목으로 켤 수 있다. 전환 전에 켜려면 `AUTH_KAKAO_SCOPES=openid`(이메일을 직접 넣는다). 이메일은 어느 회사든 없을 수 있고, 그때도 가입 마무리 화면에서 넣어 인증한다
+  - Naver 의 받을 항목은 콘솔에서 정하므로 `scope` 를 보내지 않는다. 실제 Kakao·Naver 와의 확인(scope 구분자, PKCE 매개변수를 받는지, Naver 토큰 요청에 `state` 가 없어도 되는지)은 앱을 등록하는 44-5 에서 한다
+  - 켜고 끄기는 회사마다 따로다(`AUTH_<회사>_CLIENT_ID`). 버튼 색은 회사의 버튼 지침을 따른다
 - SES 어댑터는 실제로 쓰는 44-5 로 옮겼다(그 전에는 확인할 곳이 없다)
 - 순서는 후속 29(토스 결제, ADR 0043) 다음
 - AWS 권한: kyungmin 에 `klmin.dev` identity 한정 SES 설정 권한(요청함, 2026-12-21), 앱 서버 역할에 `ses:SendEmail`(`ses:FromAddress` = `no-reply@klmin.dev`)는 44-5 때

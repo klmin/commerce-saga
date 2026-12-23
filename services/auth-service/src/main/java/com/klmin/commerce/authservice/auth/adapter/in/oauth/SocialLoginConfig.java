@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -56,6 +57,7 @@ class SocialLoginConfig {
                         .authorizationEndpoint(endpoint -> endpoint.baseUri("/social/authorization"))
                         .redirectionEndpoint(endpoint -> endpoint.baseUri("/social/callback/*"))
                         .tokenEndpoint(endpoint -> endpoint.accessTokenResponseClient(tokenClient()))
+                        .userInfoEndpoint(endpoint -> endpoint.userService(new NaverUserService(requestFactory())))
                         .successHandler(success)
                         .failureHandler(success::onFailure))
                 .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
@@ -66,14 +68,18 @@ class SocialLoginConfig {
     }
 
     /** 기본 클라이언트에는 시간 제한이 없다. 회사가 답하지 않을 때 요청 스레드가 묶이지 않게 한다 */
-    private static OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenClient() {
+    private static ClientHttpRequestFactory requestFactory() {
         JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
         requests.setReadTimeout(Duration.ofSeconds(5));
+        return requests;
+    }
+
+    private static OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenClient() {
         OAuth2ErrorResponseErrorHandler errors = new OAuth2ErrorResponseErrorHandler();
         RestClientAuthorizationCodeTokenResponseClient client = new RestClientAuthorizationCodeTokenResponseClient();
         client.setRestClient(RestClient.builder()
-                .requestFactory(requests)
+                .requestFactory(requestFactory())
                 .configureMessageConverters(converters -> converters
                         .addCustomConverter(new FormHttpMessageConverter())
                         .addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))

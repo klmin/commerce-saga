@@ -3,6 +3,9 @@ package com.klmin.commerce.authservice;
 import com.klmin.commerce.authservice.auth.application.port.in.ManageDevicesUseCase;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,14 +34,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-/** 가짜 OIDC 서버(mock-oauth2-server)를 구글 자리에 두고 소셜 로그인 전체를 돈다 (ADR 0044) */
+/** 가짜 OIDC 서버(mock-oauth2-server)를 구글·카카오·네이버 자리에 두고 소셜 로그인 전체를 돈다 (ADR 0044) */
 @SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
         "auth.oauth.backchannel-logout.retry.enabled=false", "auth.email-verification.max-sends-per-client=1000"})
 @AutoConfigureMockMvc
@@ -60,18 +65,21 @@ class SocialLoginIntegrationTest {
         @Bean
         DynamicPropertyRegistrar mockOidcAddress(@Qualifier("mockOidc") GenericContainer<?> mockOidc) {
             return registry -> {
-                String google = "auth.social.providers.google.";
-                registry.add(google + "client-id", () -> "test-client");
-                registry.add(google + "client-secret", () -> "test-secret");
-                registry.add(google + "issuer", () -> issuer(mockOidc));
-                registry.add(google + "authorization-uri", () -> issuer(mockOidc) + "/authorize");
-                registry.add(google + "token-uri", () -> issuer(mockOidc) + "/token");
-                registry.add(google + "jwk-set-uri", () -> issuer(mockOidc) + "/jwks");
+                for (String provider : List.of("google", "kakao", "naver")) {
+                    String client = "auth.social.providers." + provider + ".";
+                    Supplier<String> issuer = () -> "http://" + mockOidc.getHost() + ":" + mockOidc.getMappedPort(8080) + "/" + provider;
+                    registry.add(client + "client-id", () -> "test-client");
+                    registry.add(client + "client-secret", () -> "test-secret");
+                    registry.add(client + "authorization-uri", () -> issuer.get() + "/authorize");
+                    registry.add(client + "token-uri", () -> issuer.get() + "/token");
+                    if (provider.equals("naver")) {
+                        registry.add(client + "user-info-uri", () -> issuer.get() + "/userinfo");
+                    } else {
+                        registry.add(client + "issuer", issuer::get);
+                        registry.add(client + "jwk-set-uri", () -> issuer.get() + "/jwks");
+                    }
+                }
             };
-        }
-
-        private static String issuer(GenericContainer<?> server) {
-            return "http://" + server.getHost() + ":" + server.getMappedPort(8080) + "/google";
         }
     }
 
@@ -136,6 +144,41 @@ class SocialLoginIntegrationTest {
         assertThat(another.perform(get("/sessions").accept(MediaType.APPLICATION_JSON)).getResponse().getStatus()).isEqualTo(200);
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "kakao | {\"email\":\"%s\"}",
+            "naver | {\"resultcode\":\"00\",\"response\":{\"id\":\"%s\",\"email\":\"%s\"}}"})
+    void 카카오와_네이버도_같은_흐름으로_가입하고_회사마다_다른_사용자로_본다(String provider, String claims) throws Exception {
+        String body = provider.equals("naver") ? claims.formatted(subject, email) : claims.formatted(email);
+        Browser browser = new Browser();
+        assertThat(browser.login(provider, subject, body)).endsWith("/social-signup");
+        JsonNode pending = body(browser.perform(get("/social/signup")));
+        assertThat(pending.get("provider").asString()).isEqualTo(provider);
+        assertThat(pending.get("email").asString()).isEqualTo(email);
+        browser.verifyEmail(email);
+        assertThat(browser.post("/social/signup", Map.of("nickname", "푸른 고래")).getResponse().getStatus()).isEqualTo(200);
+
+        Browser again = new Browser();
+        assertThat(again.login(provider, subject, body)).doesNotEndWith("/social-signup");
+        assertThat(again.perform(get("/sessions").accept(MediaType.APPLICATION_JSON)).getResponse().getStatus()).isEqualTo(200);
+        // 사용자 id 가 같아도 회사가 다르면 모르는 사람이다
+        assertThat(new Browser().google(subject, email)).endsWith("/social-signup");
+    }
+
+    @Test
+    void 회사가_이메일을_주지_않아도_직접_넣어_가입할_수_있다() throws Exception {
+        Browser browser = new Browser();
+        assertThat(browser.login("naver", "ignored", "{\"response\":{\"id\":\"" + subject + "\"}}")).endsWith("/social-signup");
+        assertThat(body(browser.perform(get("/social/signup"))).path("email").asString("")).isEmpty();
+        assertThat(browser.verifyEmail(email).get("verified").asBoolean()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"response\":{}}", "{\"response\":{\"id\":\" \"}}"})
+    void 네이버가_사용자_id_를_주지_않으면_로그인_실패다(String claims) throws Exception {
+        assertThat(new Browser().login("naver", subject, claims)).endsWith("/signin?error=social");
+    }
+
     @Test
     void 이메일이_기존_회원과_같으면_코드를_맞힌_뒤에_알리고_연결하면_그_회원으로_로그인된다() throws Exception {
         String loginId = "g" + subject.substring(0, 8);
@@ -191,7 +234,7 @@ class SocialLoginIntegrationTest {
     @Test
     void 다른_브라우저가_받은_코드나_위조한_state_로는_로그인되지_않는다() throws Exception {
         Browser attacker = new Browser();
-        String callback = attacker.callback(subject, email);
+        String callback = attacker.callback("google", subject, "{\"email\":\"" + email + "\"}");
 
         Browser victim = new Browser();
         victim.csrf();
@@ -202,18 +245,24 @@ class SocialLoginIntegrationTest {
     @Test
     void 회사_화면에서_취소하면_로그인_화면으로_돌아온다() throws Exception {
         Browser browser = new Browser();
-        String state = UriComponentsBuilder.fromUriString(browser.startGoogle()).build().getQueryParams().getFirst("state");
+        String state = UriComponentsBuilder.fromUriString(browser.start("google")).build().getQueryParams().getFirst("state");
         assertThat(location(browser.perform(get(URI.create("/social/callback/google?error=access_denied&state=" + state)))))
                 .endsWith("/signin?error=social");
     }
 
     @Test
     void 인가_요청은_등록한_주소와_PKCE_nonce_를_쓰고_이메일만_달라고_한다() throws Exception {
-        var query = UriComponentsBuilder.fromUriString(new Browser().startGoogle()).build().getQueryParams();
+        var query = UriComponentsBuilder.fromUriString(new Browser().start("google")).build().getQueryParams();
         assertThat(query.getFirst("redirect_uri")).isEqualTo("http://localhost:5175/social/callback/google");
         assertThat(query.getFirst("code_challenge_method")).isEqualTo("S256");
         assertThat(query.getFirst("nonce")).isNotBlank();
         assertThat(query.getFirst("scope")).isEqualTo("openid%20email");
+
+        assertThat(UriComponentsBuilder.fromUriString(new Browser().start("kakao")).build().getQueryParams().getFirst("scope"))
+                .isEqualTo("openid%20account_email");
+        // Naver 는 받을 항목을 콘솔에서 정한다
+        assertThat(UriComponentsBuilder.fromUriString(new Browser().start("naver")).build().getQueryParams())
+                .doesNotContainKey("scope").containsKeys("state", "code_challenge");
     }
 
     @Test
@@ -224,8 +273,9 @@ class SocialLoginIntegrationTest {
         browser.google(subject, email);
         assertThat(browser.perform(post("/social/signup/codes").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + email + "\"}")).getResponse().getStatus()).isEqualTo(403);
-        assertThat(browser.perform(get("/social/authorization/kakao")).getResponse().getStatus()).isEqualTo(404);
-        assertThat(body(browser.perform(get("/csrf"))).get("socialProviders").get(0).asString()).isEqualTo("google");
+        assertThat(browser.perform(get("/social/authorization/unknown")).getResponse().getStatus()).isEqualTo(404);
+        assertThat(body(browser.perform(get("/csrf"))).get("socialProviders").toString())
+                .isEqualTo("[\"google\",\"kakao\",\"naver\"]");
     }
 
     private UUID userIdOf(String subject) {
@@ -279,16 +329,15 @@ class SocialLoginIntegrationTest {
         }
 
         /** 회사의 로그인 주소 */
-        String startGoogle() throws Exception {
-            return location(perform(get("/social/authorization/google")));
+        String start(String provider) throws Exception {
+            return location(perform(get("/social/authorization/" + provider)));
         }
 
         /** 회사에서 로그인하고 돌아올 주소 (path + query) */
-        String callback(String subject, String email) throws Exception {
-            String form = "username=" + subject + "&claims="
-                    + URLEncoder.encode("{\"email\":\"" + email + "\"}", StandardCharsets.UTF_8);
+        String callback(String provider, String subject, String claims) throws Exception {
+            String form = "username=" + subject + "&claims=" + URLEncoder.encode(claims, StandardCharsets.UTF_8);
             try (HttpClient http = HttpClient.newHttpClient()) {
-                String back = http.send(HttpRequest.newBuilder(URI.create(startGoogle()))
+                String back = http.send(HttpRequest.newBuilder(URI.create(start(provider)))
                                 .header("Content-Type", "application/x-www-form-urlencoded")
                                 .POST(HttpRequest.BodyPublishers.ofString(form)).build(), HttpResponse.BodyHandlers.discarding())
                         .headers().firstValue("Location").orElseThrow();
@@ -299,7 +348,12 @@ class SocialLoginIntegrationTest {
 
         /** 구글로 로그인하고 우리 쪽에서 이어 간 주소 */
         String google(String subject, String email) throws Exception {
-            return location(perform(get(URI.create(callback(subject, email)))));
+            return login("google", subject, "{\"email\":\"" + email + "\"}");
+        }
+
+        /** 회사로 로그인하고 우리 쪽에서 이어 간 주소. Naver 는 사용자 정보 API 의 답이 claims 다 */
+        String login(String provider, String subject, String claims) throws Exception {
+            return location(perform(get(URI.create(callback(provider, subject, claims)))));
         }
 
         JsonNode verifyEmail(String email) throws Exception {
