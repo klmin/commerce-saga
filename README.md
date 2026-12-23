@@ -92,6 +92,7 @@ flowchart LR
     auth -- "auth.events\nUserRegistered" --> kafka
     kafka -. 코레오그래피 .-> notification[notification-service\nnotification_db]
     kafka -. "판매 확정" .-> inventory
+    kafka -. "환불 상태" .-> order
     kafka -. "가입 → 포인트 계정" .-> point
     kafka -. "처리 불가 → *.DLT" .-> dlt[(DLT 토픽)]
     dlt -. "scripts/dlt.sh replay" .-> kafka

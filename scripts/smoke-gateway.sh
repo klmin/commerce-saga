@@ -14,6 +14,8 @@
 #   9i. 같은 사용자가 몰아서 요청하면 429 (사용자별 rate limit), 다른 사용자는 그대로 200
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
+# JSON 값 하나 꺼내기 (field)
+source "$(dirname "$0")/lib/json.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
 # 결제 대기 주문에 결제 인증 보내기 (pay_order, pay_request)
@@ -33,7 +35,6 @@ expect_status() { # expected description curl-args...
   [ "$got" = "$expected" ] || fail "$what → $got (기대 $expected)"
   ok "$what → $got"
 }
-field() { sed -nE "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/p" | head -1; }
 
 echo "== 9f. 토큰 없으면 Gateway 도 서비스도 401"
 expect_status 401 "Gateway GET /api/orders/… (토큰 없음)" "$GATEWAY_URL/api/orders/00000000-0000-7000-8000-000000000000"

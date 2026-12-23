@@ -18,6 +18,8 @@
 set -euo pipefail
 # access token (ADR 0008). 개발용 시드 사용자 USER1~USER4, 관리자 ADMIN (고정 UUID, lib/users.sh)
 source "$(dirname "$0")/lib/auth.sh"
+# JSON 값 하나 꺼내기 (field)
+source "$(dirname "$0")/lib/json.sh"
 # 시드 상품 고정 UUID·가격 (product_id, seed_price)
 source "$(dirname "$0")/lib/products.sh"
 # 결제 대기 주문에 결제 인증 보내기 (pay_order)
@@ -36,7 +38,6 @@ TIMEOUT_SECONDS=${TIMEOUT_SECONDS:-60}
 # 11d: PG 클라이언트 타임아웃(기본 3초)보다 길게 지연시켜 결제를 UNKNOWN 으로 만든다 (시나리오 2a 와 같은 값)
 SLOW_PG_MILLIS=${SLOW_PG_MILLIS:-6000}
 
-field() { sed -nE "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/p" | head -1; }
 hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 wait_until() { # description timeout-seconds command...

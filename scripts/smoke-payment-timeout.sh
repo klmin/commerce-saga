@@ -17,6 +17,8 @@
 set -euo pipefail
 # access token (ADR 0008). 개발용 시드 사용자 USER1~USER4, 관리자 ADMIN (고정 UUID, lib/users.sh)
 source "$(dirname "$0")/lib/auth.sh"
+# JSON 값 하나 꺼내기 (field)
+source "$(dirname "$0")/lib/json.sh"
 # 시드 상품 고정 UUID·가격 (product_id, seed_price)
 source "$(dirname "$0")/lib/products.sh"
 # 결제 대기 주문에 결제 인증 보내기 (pay_order)
@@ -38,7 +40,6 @@ SHORT_DELAY_MILLIS=${SHORT_DELAY_MILLIS:-6000}
 LONG_DELAY_MILLIS=${LONG_DELAY_MILLIS:-45000}
 TIMEOUT_SECONDS=${TIMEOUT_SECONDS:-90}
 
-field() { sed -nE "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/p" | head -1; }
 stock() { curl -sf "$INVENTORY_URL/stocks/$1"; }
 points() { curl -sf "$POINT_URL/points/me" -H "$(auth "$1")" | field balance; }
 order_json() { curl -sf "$ORDER_URL/orders/$1" -H "$(auth "$USER_ID")"; }

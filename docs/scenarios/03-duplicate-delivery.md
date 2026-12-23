@@ -31,7 +31,7 @@ scripts/smoke-redelivery.sh snapshot        # 재고·포인트·토픽 끝 오�
 scripts/rewind-offsets.sh inventory-service inventory.command,order.events
 scripts/rewind-offsets.sh point-service point.command
 scripts/rewind-offsets.sh payment-service payment.command
-scripts/rewind-offsets.sh order-service inventory.reply,point.reply,payment.reply
+scripts/rewind-offsets.sh order-service inventory.reply,point.reply,payment.reply,payment.events
 
 # 네 서비스 재기동 후
 LOG_DIR=logs scripts/smoke-redelivery.sh verify

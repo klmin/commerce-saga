@@ -13,6 +13,8 @@
 # 주문은 결제 대기(AWAITING_PAYMENT)에서 결제 인증(ADR 0043, lib/payment.sh)을 받아야 Pay 가 나가므로 주문마다 결제 인증을 보낸다
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
+# JSON 값 하나 꺼내기 (field)
+source "$(dirname "$0")/lib/json.sh"
 # 시드 상품 고정 UUID·가격 (product_id, seed_price)
 source "$(dirname "$0")/lib/products.sh"
 # 결제 대기 주문에 결제 인증 보내기 (pay_order)
@@ -30,7 +32,6 @@ TIMEOUT_SECONDS=${TIMEOUT_SECONDS:-120}
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "  ok  $*"; }
-field() { sed -nE "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/p" | head -1; }
 fault() { # mode delayMillis
   curl -sf -X PUT "$PAYMENT_URL/admin/payment-faults" -H "$(auth "$ADMIN")" -H 'Content-Type: application/json' \
     -d "{\"mode\":\"$1\",\"delayMillis\":$2}" > /dev/null

@@ -13,6 +13,8 @@
 #   13d. 포인트 내역(GET /api/points/me/history) = 최신순으로 주문 사용, 가입 축하 지급. 지급 기록(point_grants)은 1개
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
+# JSON 값 하나 꺼내기 (field)
+source "$(dirname "$0")/lib/json.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
 # 결제 대기 주문에 결제 인증 보내기 (pay_order)
@@ -27,7 +29,6 @@ COMPOSE=${COMPOSE:-docker compose -f infra/docker-compose.yml}
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "  ok  $*"; }
-field() { sed -nE "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/p" | head -1; }
 # Gateway rate limit 에 걸리면 기다렸다 다시 보낸다. 429 는 서비스에 넘기기 전에 거절한 것이라 안전
 call() { # method path [curl args...] → "<status>\n<body>"
   local method=$1 path=$2 out code i

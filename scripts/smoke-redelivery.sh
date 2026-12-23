@@ -28,6 +28,7 @@ SNAPSHOT=${SNAPSHOT:-${TMPDIR:-/tmp}/commerce-redelivery.snapshot}
 TIMEOUT_SECONDS=${TIMEOUT_SECONDS:-90}
 
 GROUPS_TO_CHECK=(inventory-service point-service payment-service order-service)
+# payment.events 는 뺀다. 환불 완료는 보정 스케줄러가 늦게 내므로, 되감기와 상관없이 스냅숏 뒤에 늘 수 있다 (ADR 0045)
 TOPICS=(inventory.command point.command payment.command inventory.reply point.reply payment.reply order.events)
 
 kafka() {

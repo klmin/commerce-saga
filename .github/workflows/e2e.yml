@@ -152,7 +152,7 @@ jobs:
           bash scripts/rewind-offsets.sh inventory-service inventory.command,order.events
           bash scripts/rewind-offsets.sh point-service point.command,auth.events
           bash scripts/rewind-offsets.sh payment-service payment.command
-          bash scripts/rewind-offsets.sh order-service inventory.reply,point.reply,payment.reply
+          bash scripts/rewind-offsets.sh order-service inventory.reply,point.reply,payment.reply,payment.events
           for svc in $services; do
             nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar >> logs/$svc.log 2>&1 &
           done
