@@ -42,7 +42,7 @@ class PlaceOrderServiceTest {
     private final FakeCoupon coupon = new FakeCoupon();
     private final PlaceOrderService service = new PlaceOrderService(
             new OrderService(orders, orders, sagas, sent, sent, new InMemoryProcessedMessages(), keys, cart,
-                    new InMemorySagaOutcomes(), OrderServiceTest.CANCEL,
+                    new InMemorySagaOutcomes(), OrderServiceTest.CANCEL, OrderServiceTest.TIMEOUT,
                     Clock.fixed(Instant.parse("2026-11-25T00:00:00Z"), ZoneOffset.UTC)),
             catalog, stock, coupon);
 

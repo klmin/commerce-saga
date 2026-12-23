@@ -17,6 +17,16 @@ export function formatTime(iso: string): string {
   return new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour12: false });
 }
 
+/** 오늘 안의 기한처럼 시·분이면 충분한 시각 (예: 12:10) */
+export function formatHourMinute(iso: string): string {
+  return new Date(iso).toLocaleTimeString("ko-KR", {
+    timeZone: "Asia/Seoul",
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /** Saga 단계 사이 간격(수십 ms)이 보이게 밀리초까지 */
 export function formatClock(iso: string): string {
   return new Date(iso).toLocaleTimeString("ko-KR", {

@@ -52,6 +52,9 @@ class OrderServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-22T00:00:00Z");
     /** 완료 후 취소·반품 기간 7일 (ADR 0024) */
     static final OrderCancelProperties CANCEL = new OrderCancelProperties(java.time.Duration.ofDays(7));
+    /** 결제 대기 10분 (ADR 0043) */
+    static final SagaTimeoutProperties TIMEOUT =
+            new SagaTimeoutProperties(java.time.Duration.ofSeconds(30), 3, 10, java.time.Duration.ofMinutes(10), 100);
 
     private final InMemoryOrders orders = new InMemoryOrders();
     private final InMemorySagas sagas = new InMemorySagas();
@@ -61,7 +64,7 @@ class OrderServiceTest {
     private final InMemorySagaOutcomes outcomes = new InMemorySagaOutcomes();
     private final OrderService service =
             new OrderService(orders, orders, sagas, sent, sent, processed, keys, new InMemoryCart(), outcomes,
-                    CANCEL, Clock.fixed(NOW, ZoneOffset.UTC));
+                    CANCEL, TIMEOUT, Clock.fixed(NOW, ZoneOffset.UTC));
 
     /** 합계 2,500 */
     private Order place(UUID userId, long pointAmount) {

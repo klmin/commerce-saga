@@ -36,7 +36,7 @@ class CancelOrderServiceTest {
     private final InMemorySagaOutcomes outcomes = new InMemorySagaOutcomes();
     private final OrderService service = new OrderService(orders, orders, sagas, sent, sent,
             new InMemoryProcessedMessages(), new InMemoryIdempotencyKeys(), new InMemoryCart(),
-            outcomes, OrderServiceTest.CANCEL, Clock.fixed(NOW, ZoneOffset.UTC));
+            outcomes, OrderServiceTest.CANCEL, OrderServiceTest.TIMEOUT, Clock.fixed(NOW, ZoneOffset.UTC));
 
     /** 합계 2,500 */
     private Order place(long pointAmount) {
