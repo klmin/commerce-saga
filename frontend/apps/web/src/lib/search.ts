@@ -1,3 +1,5 @@
+import { won } from "@/lib/products";
+
 /**
  * 상품 검색 조건 (홈 화면 검색 폼 ↔ URL ↔ search-service, ADR 0010).
  * URL 의 값은 사용자가 고칠 수 있어 여기서 걸러낸다: 잘못된 숫자·정렬은 없는 것으로 본다(서버도 다시 검사한다)
@@ -72,7 +74,7 @@ export function parseSearch(raw: RawParams): SearchCriteria | null {
  * search-service 쿼리 문자열 (판매 중인 상품만). 조건이 없으면(null) 전체 목록을 관련도순(= id 순)으로
  * (첫 목록도 검색으로 읽어 품절을 함께 받는다, ADR 0025)
  */
-export function searchQuery(c: SearchCriteria | null, size: number): string {
+export function searchQuery(c: SearchCriteria | null, size: number, page = 0): string {
   const params = new URLSearchParams();
   if (c?.q) params.set("q", c.q);
   if (c?.category) params.set("category", c.category);
@@ -81,6 +83,7 @@ export function searchQuery(c: SearchCriteria | null, size: number): string {
   if (c?.inStockOnly) params.set("inStockOnly", "true");
   params.set("sort", c?.sort ?? "relevance");
   params.set("size", String(size));
+  if (page > 0) params.set("page", String(page));
   return params.toString();
 }
 
@@ -108,12 +111,32 @@ export function categoryUrl(code: string | undefined, current: URLSearchParams):
   return query ? `/?${query}` : "/";
 }
 
-/** 조건 하나만 바꾼다(값이 없으면 뺀다). 검색어·카테고리와 다른 조건은 그대로 둔다 */
-export function withFilter(
-  current: URLSearchParams,
-  name: "minPrice" | "maxPrice" | "sort" | "inStockOnly",
-  value: string | undefined,
-): URLSearchParams {
+/** 바로 고르는 가격대. 직접 쓴 범위와 같은 조건(minPrice·maxPrice)이다 */
+export const PRICE_RANGES: readonly PriceRange[] = [
+  { maxPrice: 10_000 },
+  { minPrice: 10_000, maxPrice: 30_000 },
+  { minPrice: 30_000, maxPrice: 50_000 },
+  { minPrice: 50_000 },
+];
+
+export type PriceRange = Pick<SearchCriteria, "minPrice" | "maxPrice">;
+
+/** 예: "10,000원 이하", "10,000원 ~ 30,000원". 범위가 없으면 undefined */
+export function priceRangeLabel({ minPrice, maxPrice }: PriceRange): string | undefined {
+  if (minPrice !== undefined && maxPrice !== undefined) {
+    return `${won(minPrice)} ~ ${won(maxPrice)}`;
+  }
+  if (minPrice !== undefined) {
+    return `${won(minPrice)} 이상`;
+  }
+  return maxPrice === undefined ? undefined : `${won(maxPrice)} 이하`;
+}
+
+export type FilterName = "q" | "minPrice" | "maxPrice" | "sort" | "inStockOnly";
+export type FilterChanges = Partial<Record<FilterName, string | undefined>>;
+
+/** 준 조건만 바꾼다(값이 없으면 뺀다). 카테고리와 다른 조건은 그대로 둔다 */
+export function withFilters(current: URLSearchParams, changes: FilterChanges): URLSearchParams {
   const next = new URLSearchParams(current);
   // 거꾸로 쓴 가격 범위는 화면에 바로잡아 보이므로(parseSearch) URL 도 맞춘 뒤 바꾼다
   const [min, max] = [next.get("minPrice"), next.get("maxPrice")];
@@ -121,10 +144,12 @@ export function withFilter(
     next.set("minPrice", max);
     next.set("maxPrice", min);
   }
-  if (value) {
-    next.set(name, value);
-  } else {
-    next.delete(name);
+  for (const [name, value] of Object.entries(changes)) {
+    if (value) {
+      next.set(name, value);
+    } else {
+      next.delete(name);
+    }
   }
   return next;
 }

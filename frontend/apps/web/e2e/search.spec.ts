@@ -56,6 +56,15 @@ test("가격 범위와 정렬", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByLabel("정렬")).toHaveValue("relevance");
   await expect(page.getByLabel("최소 가격")).toHaveValue("");
+
+  // 가격대를 바로 고르고, 적용된 조건에서 뺀다
+  await page.getByRole("button", { name: "10,000원 ~ 30,000원", exact: true }).click();
+  await expect(page).toHaveURL(/minPrice=10000&maxPrice=30000/);
+  await page
+    .getByRole("group", { name: "적용된 조건" })
+    .getByRole("button", { name: /10,000원 ~ 30,000원/ })
+    .click();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 // 품절 검색 읽기 모델 (ADR 0025): 목록은 검색 결과의 inStock 으로 품절을 보이고(상품마다 재고를 묻지 않음), 품절 주문을 막는다.
