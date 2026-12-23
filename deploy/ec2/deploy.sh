@@ -43,12 +43,13 @@ site() { sed -n "s/^$1=//p" "$STATE/site.env" | tail -1; }
 # 일부만 넣으면 코드 메일이 가지 않아 가입이 막히거나, auth-service 가 뜨지 않아 로그인이 끊긴다
 social_apps=$(sed -n 's/^AUTH_\([A-Z]*\)_CLIENT_ID=..*/\1/p' "$STATE/site.env" | xargs)
 if [ "$(site EMAIL_VERIFICATION)" = true ]; then
-  if [ "$(site MAIL_SENDER)" != ses ] || [ -z "$(site MAIL_SES_REGION)" ]; then
-    echo "EMAIL_VERIFICATION=true 면 사이트 설정에 MAIL_SENDER=ses 와 MAIL_SES_REGION 이 있어야 한다" >&2
-    exit 1
-  fi
-elif [ -n "$social_apps" ]; then
-  echo "소셜 로그인($social_apps)은 EMAIL_VERIFICATION=true 가 있어야 켜진다" >&2
+  [ "$(site MAIL_SENDER)" = ses ] || { echo "EMAIL_VERIFICATION=true 면 사이트 설정에 MAIL_SENDER=ses 가 있어야 한다" >&2; exit 1; }
+else
+  [ -z "$social_apps" ] || { echo "소셜 로그인($social_apps)은 EMAIL_VERIFICATION=true 가 있어야 켜진다" >&2; exit 1; }
+fi
+# 이메일 인증을 꺼도 MAIL_SENDER=ses 면 auth-service 가 SES 클라이언트를 만든다
+if [ "$(site MAIL_SENDER)" = ses ] && [ -z "$(site MAIL_SES_REGION)" ]; then
+  echo "MAIL_SENDER=ses 면 사이트 설정에 MAIL_SES_REGION 이 있어야 한다" >&2
   exit 1
 fi
 

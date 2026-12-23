@@ -306,6 +306,7 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
    3. 배포가 끝나면 확인. `401` 이면 auth-service 까지 간 것이다. `200 text/html` 이면 아직 S3 로 가고(CloudFront 동작), `403` 이면 ALB 규칙이 없다
       ```bash
       curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<auth_domain>/account/profile
+      curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<auth_domain>/social/signup   # 200 text/html 이나 403 만 아니면 된다
       ```
    4. 인스턴스 역할에 인라인 정책 추가(계정 id·리전·도메인을 바꾸고, 켜는 회사의 파라미터만 적는다)
       ```json
