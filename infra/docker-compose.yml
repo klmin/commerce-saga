@@ -15,6 +15,7 @@
 # - Prometheus : http://localhost:9091 (메트릭, 경보 규칙)
 # - Redis      : localhost:6380 (auth-service 의 refresh token·로그인 실패 횟수. 6379 는 흔히 다른 Redis 가 써서 피함)
 # - RustFS     : S3 API http://localhost:9100, 콘솔 http://localhost:9101 (상품 이미지, ADR 0021. 9000 은 흔히 다른 저장소가 써서 피함)
+# - Mailpit    : 받은 메일 화면·API http://localhost:8025, SMTP localhost:1025 (가입 인증 코드. 밖으로 나가지 않는다, ADR 0044)
 # 포트는 infra/.env 로 바꿀 수 있다 (.env.example 참고). 계정·비밀번호는 로컬 개발용 값이다.
 name: commerce-saga
 
@@ -182,6 +183,16 @@ services:
       interval: 3s
       timeout: 5s
       retries: 60
+
+  # 개발용 메일함: 앱이 보낸 메일을 밖으로 내보내지 않고 받아 둔다 (ADR 0044 7절). 다시 띄우면 비워진다
+  mailpit:
+    image: axllent/mailpit:v1.31.0
+    mem_limit: 64m
+    environment:
+      MP_MAX_MESSAGES: 500
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_PORT:-8025}:8025"
 
   kafka-ui:
     image: kafbat/kafka-ui:v1.5.1

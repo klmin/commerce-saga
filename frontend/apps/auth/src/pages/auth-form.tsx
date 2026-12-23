@@ -5,7 +5,7 @@ import { Input } from "@commerce/ui/input";
 import { Label } from "@commerce/ui/label";
 import type { ComponentProps, ReactNode } from "react";
 
-import { useCsrf } from "@/lib/csrf";
+import { type CsrfToken, useCsrf } from "@/lib/csrf";
 
 /**
  * auth-service 로 그대로 보내는 폼 (설계 문서 4절). fetch 가 아니라 브라우저의 폼 POST 다: auth-service 가 주는 302
@@ -18,13 +18,16 @@ export function AuthForm({
   submitLabel,
   error,
   children,
+  onSubmit,
   footer,
 }: {
   title: string;
   action: "login" | "signup";
   submitLabel: string;
   error: string | null;
-  children: ReactNode;
+  /** 함수면 CSRF 응답을 받아 그린다 (받기 전에는 null) */
+  children: ReactNode | ((csrf: CsrfToken | null) => ReactNode);
+  onSubmit?: (form: HTMLFormElement) => void;
   footer: ReactNode;
 }) {
   const csrf = useCsrf();
@@ -65,11 +68,18 @@ export function AuthForm({
                   </button>
                 </div>
               )}
-              <form method="post" action={action} className="flex flex-col gap-4">
+              <form
+                method="post"
+                action={action}
+                className="flex flex-col gap-4"
+                onSubmit={(event) => onSubmit?.(event.currentTarget)}
+              >
                 {csrf.status === "ready" && (
                   <input type="hidden" name={csrf.csrf.parameterName} value={csrf.csrf.token} />
                 )}
-                {children}
+                {typeof children === "function"
+                  ? children(csrf.status === "ready" ? csrf.csrf : null)
+                  : children}
                 <Button type="submit" disabled={csrf.status !== "ready"}>
                   {submitLabel}
                 </Button>

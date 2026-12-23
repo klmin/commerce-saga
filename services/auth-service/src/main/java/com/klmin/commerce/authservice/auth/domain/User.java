@@ -11,9 +11,10 @@ import java.util.regex.Pattern;
 /**
  * 회원 애그리거트. 비밀번호는 해시만 가진다(원문 검증은 {@link PasswordPolicy}).
  *
- * @param id 가입할 때 앱이 만든 UUIDv7 (ADR 0018)
+ * @param id    가입할 때 앱이 만든 UUIDv7 (ADR 0018)
+ * @param email 코드로 인증한 이메일. 이메일 인증 전에 가입한 회원은 없다(null, ADR 0044)
  */
-public record User(UserId id, String loginId, String passwordHash, Set<Role> roles, UserStatus status,
+public record User(UserId id, String loginId, String passwordHash, VerifiedEmail email, Set<Role> roles, UserStatus status,
                    Instant createdAt, Instant updatedAt) {
 
     private static final Pattern LOGIN_ID = Pattern.compile("[a-z0-9_]{4,30}");
@@ -37,12 +38,16 @@ public record User(UserId id, String loginId, String passwordHash, Set<Role> rol
         if (!LOGIN_ID.matcher(normalized).matches()) {
             throw new DomainValidationException("아이디는 영문 소문자·숫자·밑줄 4~30자입니다.");
         }
-        return new User(id, normalized, passwordHash, EnumSet.of(Role.USER), UserStatus.ACTIVE, now, now);
+        return new User(id, normalized, passwordHash, null, EnumSet.of(Role.USER), UserStatus.ACTIVE, now, now);
     }
 
     /** 아이디는 대소문자를 구분하지 않는다 (로그인할 때도 같은 규칙으로 바꿔 찾는다) */
     public static String normalizeLoginId(String loginId) {
         return loginId == null ? "" : loginId.strip().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    public User withEmail(VerifiedEmail verified) {
+        return new User(id, loginId, passwordHash, verified, roles, status, createdAt, verified.verifiedAt());
     }
 
     public boolean isActive() {

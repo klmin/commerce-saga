@@ -34,6 +34,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 그때 issuer 에 경로가 붙고(…/auth), 로그인 화면 리다이렉트·세션 쿠키 경로에도 {@code /auth} 가 붙어야 한다.
  */
 @SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
+        // 이메일 인증은 EmailVerificationIntegrationTest 에서 본다
+        "auth.email-verification.enabled=false",
         "auth.issuer=" + OAuthPathModeIntegrationTest.ISSUER,
         "auth.oauth.clients.gateway-web.redirect-uris=" + OAuthPathModeIntegrationTest.REDIRECT,
         "auth.oauth.clients.gateway-web.post-logout-redirect-uris=http://example.test/,http://example.test/admin/"})
@@ -63,7 +65,7 @@ class OAuthPathModeIntegrationTest {
     @Test
     void 로그인_화면_리다이렉트와_세션_쿠키_경로에_auth_가_붙고_토큰까지_받는다() throws Exception {
         String loginId = "p" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        UUID userId = signUp.signUp(new SignUpCommand(loginId, "password1"));
+        UUID userId = signUp.signUp(new SignUpCommand(loginId, "password1", null, null));
         OAuthFlowIntegrationTest.Pkce pkce = new OAuthFlowIntegrationTest.Pkce();
 
         // 인가 요청을 세션에 저장하며 SSO 세션 쿠키가 생긴다. 경로는 /auth (같은 도메인의 Gateway 세션 GW_SESSION 은 /)

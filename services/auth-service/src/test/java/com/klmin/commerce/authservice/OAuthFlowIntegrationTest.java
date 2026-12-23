@@ -46,7 +46,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Gateway(BFF)가 할 일을 테스트가 대신한다: 인가 요청(PKCE) → 로그인 화면 → 폼 로그인 → 인가 코드 → 토큰 교환 → refresh.
  */
 // AuthIntegrationTest 와 같은 설정이라 스프링 컨텍스트(컨테이너 포함)를 같이 쓴다
-@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file="})
+@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
+        // 이메일 인증은 EmailVerificationIntegrationTest 에서 본다
+        "auth.email-verification.enabled=false"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
@@ -72,7 +74,7 @@ class OAuthFlowIntegrationTest {
     @BeforeEach
     void setUp() {
         loginId = "o" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        userId = signUp.signUp(new SignUpCommand(loginId, "password1"));
+        userId = signUp.signUp(new SignUpCommand(loginId, "password1", null, null));
     }
 
     @Test
