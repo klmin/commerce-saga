@@ -184,6 +184,11 @@ public interface MailSenderPort { void send(Mail mail); }
   - 이메일은 비어 있을 때만 등록한다. 바꾸기는 비밀번호 재설정의 수신처를 바꾸는 일이라 본인 재확인과 함께 정해야 하고, 지금은 없다
   - 바꾼 닉네임은 새 ID token 부터 보인다. 다른 화면의 헤더는 다음 로그인이나 토큰 갱신(최대 15분) 뒤에 바뀐다
   - EC2 는 CloudFront 에 `/account/*` 를 적용하는 44-5 까지 메뉴를 감춘다(`GATEWAY_ACCOUNT_PAGE=false`)
-- SES 어댑터는 실제로 쓰는 44-5 로 옮겼다(그 전에는 확인할 곳이 없다)
+- EC2 에서 켜기(44-5)
+  - `auth.mail.sender`(`MAIL_SENDER`)로 `smtp`·`ses` 를 고른다. SES 는 키 없이 인스턴스 역할로 부르고, 역할은 보내는 주소 하나(`ses:FromAddress`)로만 보낼 수 있다
+  - Terraform `email_verification` 하나로 이메일 인증·비밀번호 찾기·내 계정 메뉴를 함께 켠다. 기본은 꺼짐이라 코드가 먼저 배포되어도 사이트는 그대로다. 콘솔로 만든 실제 환경은 같은 모양을 손으로 만들고, CloudFront·ALB 의 `/account/*`·`/social/*` 를 사이트 설정보다 먼저 넣는다
+  - 소셜은 `social_providers` 에 적은 회사만 켜진다. client-id 는 사이트 설정, client secret 은 토스 비밀 키처럼 SecureString 에서 `deploy.sh` 가 읽어 auth-service 로만 넘긴다. 시크릿이 없거나 설정이 일부만 있으면 컨테이너를 바꾸기 전에 멈춘다
+  - SES 샌드박스에서 켜면 검증된 도메인 밖의 주소로는 가입·비밀번호 찾기를 할 수 없다(메일이 거절되어 503). 밖의 사람도 가입하게 하려면 샌드박스 해제가 먼저다
+  - EKS 는 아직 끈 채다. 켜려면 IRSA 와 AWS SDK 의 STS 모듈이 필요하다
 - 순서는 후속 29(토스 결제, ADR 0043) 다음
 - AWS 권한: kyungmin 에 `klmin.dev` identity 한정 SES 설정 권한(요청함, 2026-12-21), 앱 서버 역할에 `ses:SendEmail`(`ses:FromAddress` = `no-reply@klmin.dev`)는 44-5 때

@@ -18,6 +18,13 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-kafka")
     implementation("org.springframework.boot:spring-boot-starter-mail") // 이메일 인증 코드 (ADR 0044)
+    // EC2 의 메일 발송 SES (ADR 0044). HTTP 클라이언트는 JDK URLConnection (product-service 와 같다)
+    implementation(platform("software.amazon.awssdk:bom:2.59.0"))
+    implementation("software.amazon.awssdk:sesv2") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 
