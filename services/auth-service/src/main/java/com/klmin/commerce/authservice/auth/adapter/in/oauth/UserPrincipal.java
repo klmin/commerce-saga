@@ -1,5 +1,9 @@
 package com.klmin.commerce.authservice.auth.adapter.in.oauth;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.server.ResponseStatusException;
+
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,6 +18,12 @@ public final class UserPrincipal {
 
     public static String name(UUID userId) {
         return userId.toString();
+    }
+
+    /** SSO 세션으로 로그인한 회원. 우리 로그인이 넣은 이름이 아니면 401 */
+    public static UUID require(Authentication authentication) {
+        return userId(authentication.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "userId 로 로그인하지 않았습니다"));
     }
 
     /**

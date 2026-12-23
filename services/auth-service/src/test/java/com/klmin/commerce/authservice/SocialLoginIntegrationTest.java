@@ -1,6 +1,10 @@
 package com.klmin.commerce.authservice;
 
+import com.klmin.commerce.authservice.auth.application.LastLoginMethodException;
+import com.klmin.commerce.authservice.auth.application.port.in.ManageAccountUseCase;
 import com.klmin.commerce.authservice.auth.application.port.in.ManageDevicesUseCase;
+import com.klmin.commerce.authservice.auth.domain.SocialIdentity;
+import com.klmin.commerce.authservice.auth.domain.SocialProvider;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,11 +41,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /** 가짜 OIDC 서버(mock-oauth2-server)를 구글·카카오·네이버 자리에 두고 소셜 로그인 전체를 돈다 (ADR 0044) */
 @SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
@@ -95,6 +107,9 @@ class SocialLoginIntegrationTest {
 
     @Autowired
     ManageDevicesUseCase devices;
+
+    @Autowired
+    ManageAccountUseCase accounts;
 
     private final JsonMapper json = JsonMapper.builder().build();
     private final String subject = UUID.randomUUID().toString();
@@ -232,6 +247,134 @@ class SocialLoginIntegrationTest {
     }
 
     @Test
+    void 내_계정에서_시작한_연결만_지금_회원에_붙고_세션과_기기는_그대로다() throws Exception {
+        Browser browser = signedUp(subject, email);
+        UUID member = userIdOf(subject);
+        Cookie session = browser.session;
+        String kakao = "{\"email\":\"other-" + email + "\"}";
+
+        // 연결을 누르지 않고 온 소셜 로그인은 붙이지 않는다
+        assertThat(browser.login("kakao", "k-" + subject, kakao)).endsWith("/login");
+        assertThat(identities(member)).containsExactly("GOOGLE");
+        // 카카오 연결을 눌렀는데 네이버로 돌아왔다. 표시는 한 번 쓰고 버린다
+        assertThat(browser.startLink("kakao")).isEqualTo(204);
+        assertThat(browser.login("naver", "n", "{\"response\":{\"id\":\"n-" + subject + "\"}}")).endsWith("/login");
+        assertThat(browser.login("kakao", "k-" + subject, kakao)).endsWith("/login");
+        assertThat(identities(member)).containsExactly("GOOGLE");
+
+        assertThat(browser.startLink("kakao")).isEqualTo(204);
+        assertThat(browser.login("kakao", "k-" + subject, kakao)).endsWith("/my-account?linked=kakao");
+        assertThat(identities(member)).containsExactly("GOOGLE", "KAKAO");
+        assertThat(browser.session.getValue()).isEqualTo(session.getValue());
+        assertThat(browser.status(get("/sessions"))).isEqualTo(200);
+        JsonNode profile = body(browser.perform(get("/account/profile")));
+        assertThat(profile.get("email").asString()).isEqualTo(email);
+        assertThat(profile.get("loginId").isNull()).isTrue();
+        assertThat(profile.get("identities")).extracting(i -> i.get("provider").asString()).containsExactly("google", "kakao");
+
+        // 새로 붙인 수단으로 같은 회원에 로그인되고, 하나를 떼면 남은 하나는 뗄 수 없다
+        Browser another = new Browser();
+        another.login("kakao", "k-" + subject, kakao);
+        assertThat(body(another.perform(get("/account/profile"))).get("email").asString()).isEqualTo(email);
+        assertThat(browser.unlink("google")).isEqualTo(204);
+        assertThat(browser.unlink("kakao")).isEqualTo(409);
+        assertThat(identities(member)).containsExactly("KAKAO");
+        assertThat(new Browser().google(subject, email)).endsWith("/social-signup");
+    }
+
+    @Test
+    void 다른_회원에_붙은_소셜_계정이나_같은_회사의_두_번째_계정은_연결되지_않고_취소하면_내_계정으로_돌아온다() throws Exception {
+        signedUp("other-" + subject, "other-" + email);
+        Browser browser = signedUp(subject, email);
+
+        browser.startLink("google");
+        assertThat(browser.google("other-" + subject, "other-" + email)).endsWith("/my-account?error=in-use");
+        browser.startLink("google");
+        assertThat(browser.google("second-" + subject, email)).endsWith("/my-account?error=already-linked");
+        assertThat(body(browser.perform(get("/account/profile"))).get("email").asString()).isEqualTo(email);
+
+        browser.startLink("kakao");
+        String state = UriComponentsBuilder.fromUriString(browser.start("kakao")).build().getQueryParams().getFirst("state");
+        assertThat(location(browser.perform(get(URI.create("/social/callback/kakao?error=access_denied&state=" + state)))))
+                .endsWith("/my-account?error=social");
+    }
+
+    @Test
+    void 로그인_수단_둘을_동시에_해제해도_하나는_남는다() throws Exception {
+        signedUp(subject, email);
+        UUID member = userIdOf(subject);
+        accounts.linkSocial(member, new SocialIdentity(SocialProvider.KAKAO, "k-" + subject));
+        CyclicBarrier together = new CyclicBarrier(2);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            List<Future<Boolean>> results = pool.invokeAll(Stream.of(SocialProvider.GOOGLE, SocialProvider.KAKAO)
+                    .<Callable<Boolean>>map(provider -> () -> {
+                        together.await();
+                        try {
+                            accounts.unlinkSocial(member, provider);
+                            return true;
+                        } catch (LastLoginMethodException e) {
+                            return false;
+                        }
+                    }).toList());
+            assertThat(List.of(results.get(0).get(), results.get(1).get())).containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(identities(member)).hasSize(1);
+    }
+
+    @Test
+    void 내_계정에서_닉네임을_바꾸고_비어_있는_이메일을_등록한다() throws Exception {
+        Browser browser = signedUp(subject, email);
+        jdbc.sql("update users set email = null, email_verified_at = null where id = ?").param(userIdOf(subject)).update();
+
+        MvcResult renamed = browser.send(put("/account/nickname"), Map.of("nickname", " 새  이름 "));
+        assertThat(body(renamed).get("nickname").asString()).isEqualTo("새 이름");
+        assertThat(browser.send(put("/account/nickname"), Map.of("nickname", "관리자")).getResponse().getStatus()).isEqualTo(400);
+
+        String another = "new-" + email;
+        assertThat(browser.post("/account/email/codes", Map.of("email", another)).getResponse().getStatus()).isEqualTo(202);
+        String code = browser.code(another);
+        MvcResult wrong = browser.post("/account/email", Map.of("email", another, "emailCode", code.equals("000000") ? "111111" : "000000"));
+        assertThat(wrong.getResponse().getStatus()).isEqualTo(400);
+        assertThat(body(wrong).get("type").asString()).isEqualTo("urn:commerce-saga:problem:invalid-email-code");
+        assertThat(browser.post("/account/email", Map.of("email", another, "emailCode", code)).getResponse().getStatus()).isEqualTo(204);
+        assertThat(browser.post("/account/email/codes", Map.of("email", "x" + another)).getResponse().getStatus()).isEqualTo(409);
+
+        JsonNode profile = body(browser.perform(get("/account/profile")));
+        assertThat(profile.get("nickname").asString()).isEqualTo("새 이름");
+        assertThat(profile.get("email").asString()).isEqualTo(another);
+    }
+
+    @Test
+    void 내_계정_API_는_로그인과_CSRF_가_필요하고_여는_주소는_로그인을_거쳐_돌아온다() throws Exception {
+        Browser guest = new Browser();
+        assertThat(guest.status(get("/account/profile"))).isEqualTo(401);
+        assertThat(guest.startLink("kakao")).isEqualTo(401);
+        assertThat(location(guest.perform(get("/account/login").accept(MediaType.TEXT_HTML)))).endsWith("/signin");
+        guest.google(subject, email);
+        guest.verifyEmail(email);
+        assertThat(body(guest.post("/social/signup", Map.of("nickname", "푸른 고래"))).get("redirectTo").asString())
+                .isEqualTo("/account/login");
+        assertThat(location(guest.perform(get("/account/login")))).endsWith("/my-account");
+
+        assertThat(guest.status(post("/account/identities/kakao"))).isEqualTo(403);
+        assertThat(guest.startLink("unknown")).isEqualTo(404);
+        assertThat(guest.unlink("unknown")).isEqualTo(404);
+    }
+
+    private Browser signedUp(String subject, String email) throws Exception {
+        Browser browser = new Browser();
+        browser.google(subject, email);
+        browser.verifyEmail(email);
+        assertThat(browser.post("/social/signup", Map.of("nickname", "푸른 고래")).getResponse().getStatus()).isEqualTo(200);
+        return browser;
+    }
+
+    private List<String> identities(UUID member) {
+        return jdbc.sql("select provider from user_identities where user_id = ? order by provider")
+                .param(member).query(String.class).list();
+    }
+
+    @Test
     void 다른_브라우저가_받은_코드나_위조한_state_로는_로그인되지_않는다() throws Exception {
         Browser attacker = new Browser();
         String callback = attacker.callback("google", subject, "{\"email\":\"" + email + "\"}");
@@ -315,10 +458,25 @@ class SocialLoginIntegrationTest {
             return body(perform(get("/csrf"))).get("token").asString();
         }
 
+        int status(MockHttpServletRequestBuilder request) throws Exception {
+            return perform(request.accept(MediaType.APPLICATION_JSON)).getResponse().getStatus();
+        }
+
+        int startLink(String provider) throws Exception {
+            return post("/account/identities/" + provider, Map.of()).getResponse().getStatus();
+        }
+
+        int unlink(String provider) throws Exception {
+            return send(delete("/account/identities/" + provider), Map.of()).getResponse().getStatus();
+        }
+
         MvcResult post(String path, Map<String, String> body) throws Exception {
+            return send(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path), body);
+        }
+
+        MvcResult send(MockHttpServletRequestBuilder request, Map<String, String> body) throws Exception {
             String csrf = csrf();
-            return perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
-                    .header("X-CSRF-TOKEN", csrf).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
+            return perform(request.header("X-CSRF-TOKEN", csrf).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
         }
 
         void openAuthorize() throws Exception {

@@ -138,6 +138,8 @@ services:
     environment:
       <<: *otel
       GATEWAY_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # CloudFront 에 /account/* 동작을 적용하는 44-5 까지 "내 계정" 링크를 감춘다 (ADR 0044)
+      GATEWAY_ACCOUNT_PAGE: "false"
       # infra/docker-compose.app.yml 의 값 + CloudFront 원본 주소(사이트 설정, ADR 0039). rate limit 이 실제 사용자 IP 로 센다
       GATEWAY_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1,${CDN_TRUSTED_PROXIES:-}
 
