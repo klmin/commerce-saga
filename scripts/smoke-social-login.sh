@@ -27,7 +27,8 @@ google_login() { # subject email
   [[ $consent == */google/authorize\?* ]] || { echo "FAIL: 회사 로그인 화면으로 가지 않는다 ('$consent')" >&2; return 1; }
   callback=$(curl -s -o /dev/null -w '%{redirect_url}' --data-urlencode "username=$1" \
     --data-urlencode "claims={\"email\":\"$2\"}" "$consent")
-  next=$(redirect_of "$callback")
+  # 등록된 콜백은 브라우저가 보는 주소(로컬은 화면 개발 서버)다. 화면 없이도 돌게 auth-service 로 바로 보낸다
+  next=$(redirect_of "$AUTH_URL/social/callback/${callback#*/social/callback/}")
   next=${next%%\?*}
   echo "/${next##*/}"
 }
