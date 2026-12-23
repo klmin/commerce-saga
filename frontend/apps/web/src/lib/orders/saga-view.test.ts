@@ -66,7 +66,7 @@ describe("sagaSteps", () => {
       stock: "failed",
       point: "skipped:진행 안 함",
       payment: "skipped:진행 안 함",
-      done: "failed",
+      done: "failed:취소됨",
     });
   });
 
@@ -89,7 +89,7 @@ describe("sagaSteps", () => {
       stock: "undone:재고 해제",
       point: "undone:포인트 환불",
       payment: "failed",
-      done: "failed",
+      done: "failed:취소됨",
     });
   });
 
@@ -128,7 +128,7 @@ describe("sagaSteps", () => {
       stock: "undone:재고 해제",
       point: "skipped",
       payment: "undone:결제 취소",
-      done: "failed",
+      done: "failed:취소됨",
     });
   });
 });
@@ -171,7 +171,7 @@ describe("사용자 취소 (ADR 0020)", () => {
       stock: "undone:재고 반환",
       point: "undone:포인트 환불",
       payment: "undone:결제 취소",
-      done: "failed",
+      done: "done",
     });
   });
 
@@ -230,7 +230,7 @@ describe("사용자 취소 (ADR 0020)", () => {
       stock: "undone:재고 반환",
       point: "undone:포인트 환불",
       payment: "undone:결제 환불",
-      done: "failed",
+      done: "done",
     });
     expect(cancelled.at(-1)?.label).toBe("주문 취소");
   });
@@ -299,7 +299,7 @@ describe("sagaSteps 쿠폰 단계 (ADR 0028)", () => {
       coupon: "failed",
       point: "skipped:진행 안 함",
       payment: "skipped:진행 안 함",
-      done: "failed",
+      done: "failed:취소됨",
     });
   });
 
@@ -492,7 +492,7 @@ describe("결제 대기 (ADR 0043)", () => {
       stock: "undone:재고 해제",
       point: "undone:포인트 환불",
       payment: "failed:결제 시간 지남",
-      done: "failed",
+      done: "failed:취소됨",
     });
     expect(historyKind({ event: "PAYMENT_WAIT_EXPIRED", state: "REFUNDING_POINT" })).toBe(
       "failure",
@@ -522,7 +522,7 @@ describe("결제 대기 (ADR 0043)", () => {
       stock: "undone:재고 해제",
       point: "undone:포인트 환불",
       payment: "skipped:진행 안 함",
-      done: "failed",
+      done: "done",
     });
     expect(steps.at(-1)?.label).toBe("주문 취소");
   });
