@@ -180,7 +180,7 @@ class GatewayBffTest {
         HttpResponse<String> me = get("/api/me", "localhost:5173");
         assertThat(me.statusCode()).isEqualTo(200);
         // 로그인 기기 화면 주소 = SAS 공개 주소 + /sessions/login (후속 5-6)
-        assertThat(me.body()).isEqualTo("{\"userId\":\"" + USER_ID + "\",\"loginId\":\"klmin\",\"roles\":[\"ADMIN\",\"USER\"],\"devicesUrl\":\""
+        assertThat(me.body()).isEqualTo("{\"userId\":\"" + USER_ID + "\",\"loginId\":\"klmin\",\"nickname\":\"느긋한 고래 4821\",\"roles\":[\"ADMIN\",\"USER\"],\"devicesUrl\":\""
                 + ISSUER + "/sessions/login\"}");
         // 서비스로 넘기지 않는다
         assertThat(LAST_API.get()).isNull();
@@ -691,7 +691,7 @@ class GatewayBffTest {
                     }
                     String access = jwt(Map.of("sub", USER_ID, "roles", ROLES.get()), ACCESS_TTL.get(), AUDIENCE.get(), null);
                     String id = jwt(Map.of("sub", USER_ID, "roles", ROLES.get(), "auth_time", Instant.now().getEpochSecond(),
-                                    "sid", SID.get(), "preferred_username", "klmin"),
+                                    "sid", SID.get(), "preferred_username", "klmin", "nickname", "느긋한 고래 4821"),
                             600, AUDIENCE.get(), refresh ? null : NONCE.get());
                     respond(exchange, """
                             {"access_token":"%s","token_type":"Bearer","expires_in":%d,"scope":"openid",

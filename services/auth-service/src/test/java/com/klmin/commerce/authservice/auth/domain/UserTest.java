@@ -14,11 +14,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class UserTest {
 
     private static final Instant NOW = Instant.parse("2026-11-23T00:00:00Z");
+    private static final Nickname NICKNAME = new Nickname("느긋한 고래 4821");
     private static final UserId ID = UserId.of(UUID.fromString("01900000-0000-7000-8001-000000000007"));
 
     @Test
     void 새_회원은_USER_역할_하나에_활성이고_아이디는_소문자로_맞춘다() {
-        User user = User.register(ID, "  Alice_01 ", "hash", NOW);
+        User user = User.register(ID, "  Alice_01 ", "hash", NICKNAME, NOW);
 
         assertThat(user.loginId()).isEqualTo("alice_01");
         assertThat(user.roles()).containsExactly(Role.USER);
@@ -27,14 +28,14 @@ class UserTest {
 
     @Test
     void 회원_id_는_비어_있을_수_없다() {
-        assertThatThrownBy(() -> User.register(null, "alice", "hash", NOW)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> User.register(null, "alice", "hash", NICKNAME, NOW)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> UserId.of(null)).isInstanceOf(NullPointerException.class);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"abc", "has space", "한글아이디", "dash-not-allowed", "a234567890123456789012345678901"})
     void 아이디_규칙에_맞지_않으면_거부(String loginId) {
-        assertThatThrownBy(() -> User.register(ID, loginId, "hash", NOW)).isInstanceOf(DomainValidationException.class);
+        assertThatThrownBy(() -> User.register(ID, loginId, "hash", NICKNAME, NOW)).isInstanceOf(DomainValidationException.class);
     }
 
     @Test

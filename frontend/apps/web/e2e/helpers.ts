@@ -27,7 +27,14 @@ export async function login(page: Page, path = "/", loginId = "user1", password 
   await page.getByLabel("아이디").fill(loginId);
   await page.getByLabel("비밀번호", { exact: true }).fill(password);
   await page.getByRole("button", { name: "로그인" }).click();
-  await expect(page.getByText(`${loginId}님`, { exact: true })).toBeVisible();
+  await expectSignedIn(page);
+}
+
+/** 헤더에 로그아웃 버튼과 닉네임이 보인다. 닉네임은 무작위라 모양만 본다 (형용사 동물 숫자 4자리, ADR 0044) */
+export async function expectSignedIn(page: Page) {
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("button", { name: "로그아웃" })).toBeVisible();
+  await expect(header.getByText(/^[가-힣]+ [가-힣]+ \d{4}님$/)).toBeVisible();
 }
 
 const MAILPIT_URL = process.env.E2E_MAILPIT_URL ?? "http://localhost:8025";
@@ -52,7 +59,7 @@ export async function signUpFresh(page: Page): Promise<string> {
   await expect(page.getByRole("status")).toContainText("코드를 보냈습니다");
   await page.getByLabel("인증 코드").fill(await mailCode(page, email));
   await page.getByRole("button", { name: "가입하고 로그인" }).click();
-  await expect(page.getByText(`${loginId}님`, { exact: true })).toBeVisible();
+  await expectSignedIn(page);
   await expect(async () => {
     await page.reload();
     await expect(page.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });

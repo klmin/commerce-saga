@@ -99,6 +99,15 @@ class AuthIntegrationTest {
         assertThat(roles(ADMIN)).containsExactlyInAnyOrder("USER", "ADMIN");
     }
 
+    @Test
+    void 닉네임_없이_넣은_회원은_DB_기본값이_행마다_무작위로_채운다() {
+        // 이미 가입한 회원과 배포 중의 옛 버전. 시드도 닉네임을 넣지 않는다
+        List<String> names = jdbc.sql("select nickname from users where login_id in ('user1', 'user2', 'user3', 'user4', 'admin')")
+                .query(String.class).list();
+        assertThat(names).hasSize(5).allMatch(name -> name.matches("[가-힣]+ [가-힣]+ [0-9]{4}"));
+        assertThat(names).doesNotHaveDuplicates();
+    }
+
     private void runSeed() {
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("db/dev-seed/R__dev_seed_users.sql")).execute(dataSource);

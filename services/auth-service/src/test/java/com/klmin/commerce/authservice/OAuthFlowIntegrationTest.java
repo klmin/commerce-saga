@@ -108,6 +108,9 @@ class OAuthFlowIntegrationTest {
         assertThat(id.getAudience()).containsExactly(CLIENT);
         // 화면에 보일 로그인 아이디는 ID token 에만
         assertThat(id.getClaimAsString("preferred_username")).isEqualTo(loginId);
+        assertThat(id.getClaimAsString("nickname")).isEqualTo(jdbc.sql("select nickname from users where id = ?")
+                .param(userId).query(String.class).single());
+        assertThat(access.hasClaim("nickname")).isFalse();
         assertThat(access.hasClaim("preferred_username")).isFalse();
         // SSO 세션 식별자: 세션 id 의 SHA-256 base64url (ADR 0034). 쿠키 값(세션 id)은 아니다
         assertThat(id.getClaimAsString("sid")).hasSize(43).doesNotContain("=", "+", "/");
