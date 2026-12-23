@@ -31,7 +31,9 @@ export function orderTotal(
   return products.reduce((sum, p) => sum + p.price * (quantities[p.id] ?? 0), 0);
 }
 
-function wholeNumber(raw: unknown): number | undefined {
+type RawNumber = string | number | null | undefined;
+
+function wholeNumber(raw: RawNumber): number | undefined {
   const text = String(raw ?? "").trim();
   if (text === "") {
     return 0;
@@ -47,8 +49,8 @@ function wholeNumber(raw: unknown): number | undefined {
  */
 export function toOrderInput(
   raw: {
-    quantities: Record<ProductId, unknown>;
-    pointAmount: unknown;
+    quantities: Record<ProductId, RawNumber>;
+    pointAmount: RawNumber;
   },
   products: readonly ShownProduct[],
   coupon?: ChosenCoupon,
