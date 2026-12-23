@@ -13,6 +13,8 @@
 #   10e. 내 주문·결제 목록: 최신순 커서 페이징, 다른 사용자에게는 안 보임
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
+# JSON 값 하나 꺼내기 (field)
+source "$(dirname "$0")/lib/json.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
 # 결제 대기 주문에 결제 인증 보내기 (pay_order, ADR 0043)
@@ -26,7 +28,6 @@ POINT=100
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "  ok  $*"; }
-field() { sed -nE "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/p" | head -1; }
 ids() { grep -o "\"$1\":\"[^\"]*\"" | sed -E 's/.*:"([^"]*)"/\1/'; }
 # Gateway 사용자별 rate limit(CI 는 초당 5·버스트 10, 바로 앞 smoke-gateway 가 사용자 3 버킷을 비운다)에 걸리면
 # 기다렸다 다시 보낸다. 429 는 Gateway 가 서비스에 넘기기 전에 거절한 것이라 다시 보내도 안전하다

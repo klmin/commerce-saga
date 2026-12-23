@@ -5,6 +5,7 @@ import com.klmin.commerce.orderservice.order.application.port.in.CancelOrderComm
 import com.klmin.commerce.orderservice.order.application.port.in.CancelOrderResult;
 import com.klmin.commerce.orderservice.order.application.port.in.CancelOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.GetOrderQuery;
+import com.klmin.commerce.orderservice.order.application.port.in.GetOrderRefundsUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.GetOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.ListMyOrdersQuery;
 import com.klmin.commerce.orderservice.order.application.port.in.ListMyOrdersUseCase;
@@ -12,6 +13,7 @@ import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderResul
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelResult;
 import com.klmin.commerce.orderservice.order.application.port.in.RequestPartialCancelUseCase;
+import com.klmin.commerce.orderservice.order.domain.Order;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -39,17 +41,19 @@ class OrderController {
 
     private final PlaceOrderUseCase placeOrderUseCase;
     private final GetOrderUseCase getOrderUseCase;
+    private final GetOrderRefundsUseCase getOrderRefundsUseCase;
     private final ListMyOrdersUseCase listMyOrdersUseCase;
     private final CancelOrderUseCase cancelOrderUseCase;
     private final RequestPartialCancelUseCase partialCancelUseCase;
 
     OrderController(PlaceOrderUseCase placeOrderUseCase, GetOrderUseCase getOrderUseCase,
-                    ListMyOrdersUseCase listMyOrdersUseCase, CancelOrderUseCase cancelOrderUseCase,
-                    RequestPartialCancelUseCase partialCancelUseCase) {
+                    GetOrderRefundsUseCase getOrderRefundsUseCase, ListMyOrdersUseCase listMyOrdersUseCase,
+                    CancelOrderUseCase cancelOrderUseCase, RequestPartialCancelUseCase partialCancelUseCase) {
         this.partialCancelUseCase = partialCancelUseCase;
         this.cancelOrderUseCase = cancelOrderUseCase;
         this.placeOrderUseCase = placeOrderUseCase;
         this.getOrderUseCase = getOrderUseCase;
+        this.getOrderRefundsUseCase = getOrderRefundsUseCase;
         this.listMyOrdersUseCase = listMyOrdersUseCase;
     }
 
@@ -66,11 +70,12 @@ class OrderController {
             @Valid @RequestBody PlaceOrderRequest request) {
         PlaceOrderResult result = placeOrderUseCase.placeOrder(request.toCommand(userId, idempotencyKey));
         URI location = URI.create("/orders/" + result.order().id());
-        OrderResponse body = OrderResponse.from(result.order());
         if (result.created()) {
-            return ResponseEntity.created(location).body(body);
+            return ResponseEntity.created(location).body(OrderResponse.from(result.order()));
         }
-        return ResponseEntity.status(HttpStatus.OK).location(location).header(IDEMPOTENT_REPLAYED, "true").body(body);
+        // 처음 주문은 그새 취소·환불됐을 수 있어 지금 모습으로 돌려준다
+        return ResponseEntity.status(HttpStatus.OK).location(location).header(IDEMPOTENT_REPLAYED, "true")
+                .body(current(result.order(), userId));
     }
 
     /** 본인 주문 목록 (최신순, 커서 페이징). 다음 쪽은 마지막 orderId 를 before 로 */
@@ -88,8 +93,7 @@ class OrderController {
     OrderResponse getOrder(
             @CurrentUserId UUID userId,
             @PathVariable UUID orderId) {
-        return OrderResponse.from(getOrderUseCase.getOrder(new GetOrderQuery(orderId, userId)),
-                partialCancelUseCase.returnWindow());
+        return current(getOrderUseCase.getOrder(new GetOrderQuery(orderId, userId)), userId);
     }
 
     /**
@@ -101,7 +105,7 @@ class OrderController {
     ResponseEntity<OrderResponse> cancelOrder(@CurrentUserId UUID userId, @PathVariable UUID orderId) {
         CancelOrderResult result = cancelOrderUseCase.cancelOrder(new CancelOrderCommand(orderId, userId));
         return ResponseEntity.status(result.inProgress() ? HttpStatus.ACCEPTED : HttpStatus.OK)
-                .body(OrderResponse.from(result.order(), partialCancelUseCase.returnWindow()));
+                .body(current(result.order(), userId));
     }
 
     /**
@@ -116,6 +120,12 @@ class OrderController {
             @Valid @RequestBody PartialCancelRequest request) {
         RequestPartialCancelResult result = partialCancelUseCase.requestPartialCancel(request.toCommand(orderId, userId));
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(new PartialCancelResponse(result.cancellationId(),
-                OrderResponse.from(result.order(), partialCancelUseCase.returnWindow())));
+                current(result.order(), userId)));
+    }
+
+    // 주문 + 취소·반품 기한 + 환불 상태(읽기 모델, ADR 0045)
+    private OrderResponse current(Order order, UUID userId) {
+        return OrderResponse.from(order, partialCancelUseCase.returnWindow(),
+                getOrderRefundsUseCase.getRefunds(new GetOrderQuery(order.id(), userId)));
     }
 }

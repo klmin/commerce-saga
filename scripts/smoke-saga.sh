@@ -21,6 +21,8 @@
 set -euo pipefail
 # access token (ADR 0008). 개발용 시드 사용자 USER1~USER4, 관리자 ADMIN (고정 UUID, lib/users.sh)
 source "$(dirname "$0")/lib/auth.sh"
+# JSON 값 하나 꺼내기 (field)
+source "$(dirname "$0")/lib/json.sh"
 # 시드 상품 고정 UUID (PRODUCT_KEYBOARD 등)
 source "$(dirname "$0")/lib/products.sh"
 # 결제 대기 주문에 결제 인증 보내기 (pay_order, ADR 0043)
@@ -31,11 +33,6 @@ INVENTORY_URL=${INVENTORY_URL:-http://localhost:8082}
 POINT_URL=${POINT_URL:-http://localhost:8083}
 PAYMENT_URL=${PAYMENT_URL:-http://localhost:8084}
 TIMEOUT_SECONDS=${TIMEOUT_SECONDS:-20}
-
-# jq 없이 평평한 JSON 에서 첫 번째 값 하나를 꺼낸다 (문자열·숫자·불리언)
-field() {
-  sed -nE "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/p" | head -1
-}
 
 now_ms() {
   date +%s%3N
