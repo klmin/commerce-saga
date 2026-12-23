@@ -95,7 +95,38 @@
 
 | PR | 내용 |
 |---|---|
+| #320 | 후속 30 [ADR 0044](adr/0044-social-login-email-verification.md) 44-5 코드: SES 발송 어댑터(`auth.mail.sender` = smtp·ses, 인스턴스 역할), Terraform `email_verification`·`social_providers`(기본 꺼짐), 소셜 client secret 은 SecureString 에서 `deploy.sh` 가 auth-service 로만, 설정이 일부만 있으면 컨테이너를 바꾸기 전에 멈춤 |
+| #319 | 코드 검사: 화면 ESLint 를 타입을 보는 규칙(`recommendedTypeChecked`)으로 강화, 안 쓰는 변수는 오류로 |
+| #318 | gateway 테스트가 부하에 따라 깨지던 것: 끊긴 slow 요청이 늦게 끝나며 다음 테스트의 `LAST_API` 를 덮어쓰지 않게 함 |
+| #317 | 코드 검사: 컴파일 때 버그 검사(Error Prone), 기본 등급이 ERROR 인 검사만 막고 경고는 끔 |
 | #316 | outbox 메트릭 테스트가 GC 에 따라 NaN 으로 실패하던 것: Micrometer Gauge 가 상태 객체를 약한 참조로 들어, 테스트가 `OutboxMetrics` 를 필드로 붙잡게 함(운영은 Bean 이 붙잡아 영향 없음) |
+| #315 | 코드 검사: Spotless 포맷 검사(palantir-java-format, main 과 달라진 Java 파일만, `check` 에서 막음)와 `.githooks/pre-push`(포맷·화면 lint·타입) |
+| #314 | 후속 30 44-4: 내 계정 화면 `/my-account`(닉네임 변경·이메일 등록·소셜 로그인 연결·해제, 로그인 수단은 하나 이상 남김), [시나리오 34](scenarios/34-my-account.md) |
+| #313 | 후속 30 44-3: 카카오(OIDC)·네이버(사용자 정보 API) 로그인, 회사마다 client id 로 켬, [시나리오 33](scenarios/33-social-login.md) 33e |
+| #312 | 후속 30 44-2b: 구글 로그인, 소셜 첫 로그인의 가입 마무리(이메일 코드·닉네임)와 기존 계정 연결(코드를 맞힌 뒤에만), `user_identities`(V8), 로컬·CI 용 가짜 OIDC 서버, [시나리오 33](scenarios/33-social-login.md) |
+| #311 | 후속 30 44-2a: 화면에 로그인 아이디 대신 무작위 닉네임(`users.nickname` → ID token `nickname` → `/api/me`) |
+| #310 | 후속 30 44-1b: 이메일 코드로 비밀번호 재설정(가입되지 않은 이메일에도 같은 답, 바꾸면 모든 기기 로그아웃), 계정 화면 입력 규칙·칸별 오류, [시나리오 32](scenarios/32-password-reset.md) |
+| #309 | 시나리오 14 스크립트가 CI 의 낮은 rate limit 에 걸려 끊기던 것: 장바구니 조회·주문도 429 면 다시 보냄 |
+| #308 | 후속 30 44-1a: 가입할 때 이메일 6자리 코드 인증, [시나리오 31](scenarios/31-email-verification.md) |
+| #307 | 경보 `KafkaDown`(critical): 브로커·kafka-exporter 가 멈추면 lag·DLT 지표도 사라져 다른 경보가 못 울리던 틈을 메움. promtool 규칙 테스트(`scripts/check-alert-rules.sh`) |
+| #306 | 검색 화면: 세부 조건을 PC 는 왼쪽·모바일은 필터 창에, 가격대 바로 고르기, 적용된 조건 하나씩 빼기, 24개씩 "상품 더 보기" |
+| #305 | 내 주문에서 결제하지 않은 주문을 "결제 대기" 배지로 구분(`GET /orders` 에 `awaitingPayment`) |
+| #304 | 결제 전 주문에 결제 기한 시각을 보이고(`GET /orders/{id}/saga` 에 `paymentDueAt`, 자동 취소와 같은 계산) 취소 문구를 "결제하지 않고 취소"로 구분 |
+| #303 | 검색 조건을 고르는 즉시 적용("적용" 버튼 없앰, 가격은 Enter·칸을 벗어날 때) |
+| #302 | 시드 상품 12개 → 25개, 직접 그린 SVG 를 실제 상품 사진(Amazon Berkeley Objects, CC BY 4.0)으로 바꿈 (product V6, inventory V11) |
+| #301 | 헤더에 내부 id 대신 로그인 아이디(ID token `preferred_username` → `/api/me` 의 `loginId`). 뒤에 #311 이 닉네임으로 바꿈 |
+| #300 | 장바구니에서 고른 상품만 주문하고 수량을 바로 바꿈(수량이 저장된 뒤에 주문서를 엶) |
+| #299 | 문서: 후속 31 끝. EC2 토스 결제 취소의 "환불 완료" 확인 기록, [ADR 0045](adr/0045-refund-status-events.md) 채택 |
+| #298 | 사용자가 취소한 주문의 마지막 단계를 "실패"가 아니라 "완료"로 보임. 자동 취소는 "취소됨" |
+| #297 | 후속 31 45-4: 환불 거절·재시도·완료 [시나리오 30](scenarios/30-refund-status.md) |
+| #296 | 누른 동작이 실패하면 화면 아래 글씨 대신 알림 창으로 알림(`@commerce/ui/error-alert`, web·admin) |
+| #295 | 후속 31 45-3: 주문 상세와 취소 내역에 환불 상태 표시, 환불이 끝날 때까지 갱신 |
+| #294 | 후속 31 45-2: order-service 환불 상태 읽기 모델 `order_refunds` 와 주문 조회의 환불 상태 |
+| #293 | 후속 31 45-1: 환불 시작·완료·실패를 `payment.events` 로 발행(outbox), PG 영구 거절은 재시도를 멈추고 경보, 관리자 재시도 API, 가짜 PG 환불 거절 주입 |
+| #292 | 결제·취소 결과가 날 때까지 주문 화면 대신 처리 중 안내를 보임(30초가 지나면 단계별 화면) |
+| #291 | 토스 클라이언트 키 자리에 비밀 키를 넣어도 배포 로그에 값을 찍지 않음 |
+| #290 | 토스 API 개별 연동 키면 결제창, 결제위젯 키면 위젯(키 접두사로 선택). Terraform 이 개별 연동 테스트 키도 받고 라이브 키는 거절 |
+| #289 | 후속 31 [ADR 0045](adr/0045-refund-status-events.md) 제안: 환불 결과를 `payment.events` 로 알리고 주문에 환불 상태를 보임 |
 | #288 | 후속 29-4b [시나리오 29](scenarios/29-toss-test-payment.md): EC2 에서 토스 테스트 결제 한 번(결제 대기·위젯·승인·주문 완료, 완료 후 취소·환불, 결제 안 하면 10분 뒤 보상), [ADR 0043](adr/0043-toss-payments-test-integration.md) 채택. 42-2 적용 기록(4-9절) |
 | #287 | `deploy.sh` 가 토스 클라이언트 키 형식도 검사(끝에 복사된 `.` 으로 결제위젯이 401 이던 것) |
 | #286 | release-retry 가 띄운 release(GITHUB_TOKEN)는 끝나도 deploy-ec2 가 안 떠서, release 마지막 단계가 deploy-ec2 를 직접 띄움 |
