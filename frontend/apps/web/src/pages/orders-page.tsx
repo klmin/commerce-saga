@@ -92,7 +92,7 @@ export function OrdersPage() {
         title="내 주문"
         action={
           <Button size="sm" asChild>
-            <Link to="/orders/new">주문하기</Link>
+            <Link to="/">상품 보러 가기</Link>
           </Button>
         }
       >

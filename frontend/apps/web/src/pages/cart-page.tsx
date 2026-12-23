@@ -1,76 +1,118 @@
 import { Button } from "@commerce/ui/button";
-import { showError } from "@commerce/ui/error-alert";
-import { Input } from "@commerce/ui/input";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
-import { Link } from "react-router";
-
-import { type Cart, getCart, putCartItem, removeCartItem } from "@/api/cart";
-import { myPointBalance } from "@/api/points";
-import { productsByIds, stocksByProduct } from "@/api/products";
-import { ProductImage } from "@/components/product-image";
-import { OrderForm } from "@/components/order-form";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
-import { showCartError } from "@/lib/cart-errors";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router";
+
+import { type Cart, type CartItem, getCart } from "@/api/cart";
+import { productsByIds, stocksByProduct } from "@/api/products";
+import { ProductImage } from "@/components/product-image";
+import { QuantityStepper } from "@/components/quantity-stepper";
+import { useChangeCart } from "@/hooks/use-change-cart";
+import { cartItemName, cartOrderUrl, cartPrice } from "@/lib/cart";
 import { MAX_QUANTITY } from "@/lib/orders/order-input";
-import { type Product, type ProductId, productName, won } from "@/lib/products";
+import { type ProductId, won } from "@/lib/products";
 
+function CartRow({
+  item,
+  imagePath,
+  stock,
+  orderable,
+  selected,
+  onSelect,
+  onQuantity,
+  onRemove,
+}: {
+  item: CartItem;
+  imagePath?: string;
+  stock?: number;
+  orderable: boolean;
+  selected: boolean;
+  onSelect: (selected: boolean) => void;
+  onQuantity: (quantity: number) => void;
+  onRemove: () => void;
+}) {
+  const name = cartItemName(item);
+  return (
+    <li className="flex flex-wrap items-center gap-4 p-3">
+      <input
+        type="checkbox"
+        aria-label={`${name} 선택`}
+        className="size-4"
+        checked={selected}
+        disabled={!orderable}
+        onChange={(e) => onSelect(e.target.checked)}
+      />
+      <ProductImage product={{ name, imagePath }} decorative className="w-16 shrink-0" />
+      <div className="flex min-w-32 flex-1 flex-col">
+        <Link
+          to={`/products/${encodeURIComponent(item.productId)}`}
+          className="font-medium hover:underline"
+        >
+          {name}
+        </Link>
+        <span className="text-sm text-muted-foreground">
+          {item.onSale === false ? (
+            <span className="text-destructive">판매 중지 (주문할 수 없음)</span>
+          ) : item.priceChanged && item.currentPrice !== null ? (
+            <span data-testid={`cart-price-changed-${item.productId}`}>
+              담을 때 <s>{won(item.addedPrice)}</s> → 지금{" "}
+              <span className="font-medium text-destructive">{won(item.currentPrice)}</span>
+            </span>
+          ) : (
+            won(cartPrice(item))
+          )}
+        </span>
+        {stock === 0 && <span className="text-sm text-destructive">품절 (주문할 수 없음)</span>}
+        {stock !== undefined && stock > 0 && stock < item.quantity && (
+          <span className="text-sm text-destructive">재고가 {stock}개 남았습니다</span>
+        )}
+      </div>
+      <QuantityStepper
+        name={name}
+        value={item.quantity}
+        max={Math.min(stock || MAX_QUANTITY, MAX_QUANTITY)}
+        disabled={!orderable}
+        onChange={onQuantity}
+      />
+      <span className="w-24 text-right text-sm font-medium tabular-nums">
+        {won(cartPrice(item) * item.quantity)}
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={`${name} 삭제`}
+        onClick={onRemove}
+      >
+        삭제
+      </Button>
+    </li>
+  );
+}
+
+/** 주문할 상품을 고르고 수량을 바꾼다. 쿠폰·포인트는 고른 상품만 담은 주문서에서 정한다 */
 function CartContent({ cart }: { cart: Cart }) {
-  const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  const { setQuantity, remove } = useChangeCart();
+  // 처음에는 모두 고른 상태라 뺀 것만 기억한다
+  const [unselected, setUnselected] = useState<ProductId[]>([]);
 
-  // 주문할 수 있는 줄만 주문 폼으로. 가격은 지금 가격(모르면 담을 때 가격). 주문 때 서버가 다시 확인한다
-  const orderable: Product[] = cart.items
-    .filter((i) => i.onSale !== false)
-    .map((i) => ({
-      id: i.productId,
-      name: i.name ?? productName(i.productId),
-      price: i.currentPrice ?? i.addedPrice,
-      description: "",
-      onSale: true,
-    }));
-  const stocks = useQuery({
-    queryKey: ["stocks", orderable.map((p) => p.id)],
-    queryFn: () => stocksByProduct(orderable),
-    enabled: orderable.length > 0,
-  });
-  const balance = useQuery({ queryKey: ["points", "balance"], queryFn: myPointBalance });
-  // 이미지는 상품에서 읽는다 (장바구니 응답에는 없다). 못 읽으면 자리 표시
   const ids = cart.items.map((i) => i.productId);
+  const stocks = useQuery({
+    queryKey: ["stocks", ids],
+    queryFn: () => stocksByProduct(ids.map((id) => ({ id }))),
+    enabled: ids.length > 0,
+    placeholderData: (previous) => previous,
+  });
+  // 이미지는 상품에서 읽는다 (장바구니 응답에는 없다). 못 읽으면 자리 표시
   const details = useQuery({
     queryKey: ["products-by-ids", ids],
     queryFn: () => productsByIds(ids),
     enabled: ids.length > 0,
+    placeholderData: (previous) => previous,
   });
-
-  /** 바꾼 장바구니를 그대로 보여 준다 */
-  async function change(work: () => Promise<Cart>) {
-    setBusy(true);
-    try {
-      queryClient.setQueryData(["cart"], await work());
-    } catch (e) {
-      showCartError(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function onQuantity(productId: ProductId, event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const quantity = Number(new FormData(event.currentTarget).get("quantity"));
-    if (!Number.isInteger(quantity) || quantity < 0 || quantity > MAX_QUANTITY) {
-      showError(
-        `수량은 0~${MAX_QUANTITY} 사이 정수로 입력해 주세요. 0 이면 뺍니다.`,
-        "수량을 확인해 주세요",
-      );
-      return;
-    }
-    // 0 이면 뺀다
-    void change(() =>
-      quantity === 0 ? removeCartItem(productId) : putCartItem(productId, quantity),
-    );
-  }
 
   if (cart.items.length === 0) {
     return (
@@ -83,96 +125,76 @@ function CartContent({ cart }: { cart: Cart }) {
     );
   }
 
+  // 재고를 모르면(확인 불가) 막지 않는다: 주문할 때 서버가 다시 확인한다
+  const isOrderable = (i: CartItem) => i.onSale !== false && stocks.data?.[i.productId] !== 0;
+  const orderable = cart.items.filter(isOrderable);
+  const selected = orderable.filter((i) => !unselected.includes(i.productId));
+  const selectedIds = selected.map((i) => i.productId);
+  const allSelected = orderable.length > 0 && selected.length === orderable.length;
+  const total = selected.reduce((sum, i) => sum + cartPrice(i) * i.quantity, 0);
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       {!cart.pricesAvailable && (
         <p role="status" className="text-sm text-muted-foreground">
           지금 가격을 확인할 수 없어 담을 때 가격으로 보여 드립니다. 주문할 때 다시 확인합니다.
         </p>
       )}
+      <div className="flex items-center justify-between">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4"
+            checked={allSelected}
+            disabled={orderable.length === 0}
+            onChange={(e) => setUnselected(e.target.checked ? [] : ids)}
+          />
+          전체 선택 ({selected.length}/{orderable.length})
+        </label>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={selected.length === 0}
+          onClick={() => remove(selectedIds)}
+        >
+          선택 삭제
+        </Button>
+      </div>
       <ul className="flex flex-col divide-y rounded-md border" aria-label="장바구니 상품">
         {cart.items.map((i) => (
-          <li key={i.productId} className="flex flex-wrap items-center gap-4 p-3">
-            <ProductImage
-              product={{
-                name: i.name ?? productName(i.productId),
-                imagePath: details.data?.[i.productId]?.imagePath,
-              }}
-              decorative
-              className="w-16 shrink-0"
-            />
-            <div className="flex min-w-32 flex-1 flex-col">
-              <Link
-                to={`/products/${encodeURIComponent(i.productId)}`}
-                className="font-medium hover:underline"
-              >
-                {i.name ?? productName(i.productId)}
-              </Link>
-              <span className="text-sm text-muted-foreground">
-                {i.onSale === false ? (
-                  <span className="text-destructive">판매 중지 (주문할 수 없음)</span>
-                ) : i.priceChanged && i.currentPrice !== null ? (
-                  <span data-testid={`cart-price-changed-${i.productId}`}>
-                    담을 때 <s>{won(i.addedPrice)}</s> → 지금{" "}
-                    <span className="font-medium text-destructive">{won(i.currentPrice)}</span>
-                  </span>
-                ) : (
-                  won(i.currentPrice ?? i.addedPrice)
-                )}
-              </span>
-            </div>
-            <form
-              // 수량이 바뀌면 입력을 새 값으로 다시 그린다
-              key={i.quantity}
-              onSubmit={(e) => onQuantity(i.productId, e)}
-              className="flex items-center gap-2"
-            >
-              <Input
-                name="quantity"
-                aria-label={`${i.name ?? productName(i.productId)} 수량`}
-                inputMode="numeric"
-                pattern="\d*"
-                defaultValue={i.quantity}
-                maxLength={String(MAX_QUANTITY).length}
-                className="w-20 text-right"
-              />
-              <Button type="submit" variant="outline" size="sm" disabled={busy}>
-                변경
-              </Button>
-            </form>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => change(() => removeCartItem(i.productId))}
-            >
-              빼기
-            </Button>
-          </li>
+          <CartRow
+            key={i.productId}
+            item={i}
+            imagePath={details.data?.[i.productId]?.imagePath}
+            stock={stocks.data?.[i.productId]}
+            orderable={isOrderable(i)}
+            selected={selectedIds.includes(i.productId)}
+            onSelect={(checked) =>
+              setUnselected((now) =>
+                checked ? now.filter((id) => id !== i.productId) : [...now, i.productId],
+              )
+            }
+            onQuantity={(quantity) => setQuantity(i.productId, quantity)}
+            onRemove={() => remove([i.productId])}
+          />
         ))}
       </ul>
-
-      {orderable.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="font-medium">장바구니 주문</h2>
-          <p className="text-sm text-muted-foreground">
-            주문하면 주문한 상품이 장바구니에서 빠집니다. 수량을 0 으로 두면 그 상품은 주문하지 않고
-            남겨 둡니다.
-          </p>
-          {/* 폼 상태(수량)는 처음 마운트 때만 initialQuantities 를 읽는다. 장바구니가 바뀌면 key 가 바뀌어 다시 마운트한다 */}
-          <OrderForm
-            key={cart.items.map((i) => `${i.productId}:${i.quantity}`).join(",")}
-            products={orderable}
-            stocks={stocks.data ?? {}}
-            pointBalance={balance.data}
-            initialQuantities={Object.fromEntries(
-              cart.items.map((i) => [i.productId, i.quantity] as const),
-            )}
-            fromCart
-          />
-        </section>
-      )}
+      <div className="flex items-center justify-between border-t pt-4">
+        <span className="text-sm text-muted-foreground">선택한 상품 금액</span>
+        <span className="text-lg font-semibold" data-testid="cart-total">
+          {won(total)}
+        </span>
+      </div>
+      <Button
+        type="button"
+        disabled={selected.length === 0}
+        onClick={() => navigate(cartOrderUrl(selectedIds))}
+      >
+        {selected.length === 0
+          ? "주문할 상품을 선택해 주세요"
+          : `선택한 상품 ${selected.length}개 주문하기`}
+      </Button>
     </div>
   );
 }

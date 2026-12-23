@@ -1,0 +1,207 @@
+import { closeError, ErrorAlertHost } from "@commerce/ui/error-alert";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { CartPage } from "./cart-page";
+import { NewOrderPage } from "./new-order-page";
+
+const KEYBOARD = "01900000-0000-7000-8000-000000000001";
+const MOUSE = "01900000-0000-7000-8000-000000000002";
+const SOLD_OUT = "01900000-0000-7000-8000-000000000005";
+const PRICES: Record<string, [string, number]> = {
+  [KEYBOARD]: ["키보드", 39_000],
+  [MOUSE]: ["마우스", 25_000],
+  [SOLD_OUT]: ["모니터암", 45_000],
+};
+
+let cart: { productId: string; quantity: number }[];
+let puts: { quantity: number; respond: () => void }[];
+let holdPuts: boolean;
+let failPut: boolean;
+let orders: unknown[];
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+const cartBody = () => ({
+  pricesAvailable: true,
+  items: cart.map((i) => ({
+    ...i,
+    name: PRICES[i.productId][0],
+    addedPrice: PRICES[i.productId][1],
+    currentPrice: PRICES[i.productId][1],
+    onSale: true,
+    priceChanged: false,
+  })),
+});
+
+async function serve(input: RequestInfo | URL, init?: RequestInit) {
+  const url = String(input);
+  const id = url.split("/").pop() ?? "";
+  if (url.includes("/api/cart/items/")) {
+    if (init?.method === "DELETE") {
+      cart = cart.filter((i) => i.productId !== id);
+      return json(cartBody());
+    }
+    if (failPut) {
+      return json({ detail: "x" }, 503);
+    }
+    const { quantity } = JSON.parse(String(init?.body));
+    cart = cart.map((i) => (i.productId === id ? { ...i, quantity } : i));
+    const body = cartBody();
+    await new Promise<void>((resolve) => {
+      puts.push({ quantity, respond: resolve });
+      if (!holdPuts) resolve();
+    });
+    return json(body);
+  }
+  if (url.endsWith("/api/cart")) return json(cartBody());
+  if (url.includes("/api/stocks/")) {
+    return json({ productId: id, available: id === SOLD_OUT ? 0 : 50, reserved: 0 });
+  }
+  if (url.endsWith("/api/orders") && init?.method === "POST") {
+    orders.push(JSON.parse(String(init.body)));
+    return json({ detail: "x" }, 500);
+  }
+  if (url.includes("/api/products/")) {
+    const [name, price] = PRICES[id];
+    return json({ id, name, price, description: "", onSale: true });
+  }
+  if (url.includes("/api/products?")) return json({ items: [] });
+  return json([]);
+}
+
+async function open(path: string) {
+  const router = createMemoryRouter(
+    [
+      { path: "/cart", element: <CartPage /> },
+      { path: "/orders/new", element: <NewOrderPage /> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RouterProvider router={router} />
+      <ErrorAlertHost />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+beforeEach(() => {
+  cart = [
+    { productId: KEYBOARD, quantity: 1 },
+    { productId: MOUSE, quantity: 2 },
+  ];
+  puts = [];
+  orders = [];
+  holdPuts = false;
+  failPut = false;
+  vi.stubGlobal("fetch", vi.fn(serve));
+});
+
+afterEach(() => {
+  act(() => closeError());
+  vi.unstubAllGlobals();
+});
+
+describe("장바구니", () => {
+  it("고른 상품만 합계에 들어가고 주문서에도 그것만 나온다", async () => {
+    const router = await open("/cart");
+    await screen.findByRole("button", { name: "선택한 상품 2개 주문하기" });
+    expect(screen.getByTestId("cart-total")).toHaveTextContent("89,000원");
+
+    fireEvent.click(screen.getByLabelText("키보드 선택"));
+    expect(screen.getByTestId("cart-total")).toHaveTextContent("50,000원");
+    click("선택한 상품 1개 주문하기");
+
+    const lines = await screen.findByRole("list", { name: "주문 상품" });
+    expect(router.state.location.search).toBe(`?cart=${MOUSE}`);
+    expect(within(lines).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByLabelText("마우스 수량")).toHaveValue("2");
+    click("주문하기");
+    await waitFor(() => expect(orders).toHaveLength(1));
+    expect(orders[0]).toMatchObject({
+      fromCart: true,
+      lines: [{ productId: MOUSE, quantity: 2, unitPrice: 25_000 }],
+    });
+  });
+
+  it("빠르게 여러 번 눌러도 순서대로 저장하고, 앞 응답이 뒤에 누른 수량을 덮지 않는다", async () => {
+    holdPuts = true;
+    await open("/cart");
+    await screen.findByLabelText("키보드 수량");
+    click("키보드 하나 늘리기");
+    await waitFor(() => expect(screen.getByLabelText("키보드 수량")).toHaveValue("2"));
+    click("키보드 하나 늘리기");
+    await waitFor(() => expect(screen.getByLabelText("키보드 수량")).toHaveValue("3"));
+    expect(puts).toHaveLength(1);
+
+    await act(async () => puts[0].respond());
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(screen.getByLabelText("키보드 수량")).toHaveValue("3");
+    await act(async () => puts[1].respond());
+    expect(puts.map((p) => p.quantity)).toEqual([2, 3]);
+    expect(screen.getByLabelText("키보드 수량")).toHaveValue("3");
+  });
+
+  it("직접 쓴 수량은 Enter 로 저장하고, 숫자가 아니면 원래 값으로 돌아간다", async () => {
+    await open("/cart");
+    const quantity = await screen.findByLabelText("키보드 수량");
+    fireEvent.change(quantity, { target: { value: "7" } });
+    fireEvent.keyDown(quantity, { key: "Enter" });
+    await waitFor(() => expect(puts.map((p) => p.quantity)).toEqual([7]));
+
+    fireEvent.change(quantity, { target: { value: "abc" } });
+    fireEvent.blur(quantity);
+    expect(quantity).toHaveValue("7");
+    expect(puts).toHaveLength(1);
+  });
+
+  it("저장에 실패하면 알리고 서버 수량으로 되돌린다", async () => {
+    failPut = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await open("/cart");
+    await screen.findByLabelText("키보드 수량");
+    click("키보드 하나 늘리기");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "장바구니를 바꾸지 못했습니다",
+    );
+    await waitFor(() => expect(screen.getByLabelText("키보드 수량")).toHaveValue("1"));
+  });
+
+  it("품절 상품은 고를 수 없고, 선택 삭제는 고른 것만 지운다", async () => {
+    cart.push({ productId: SOLD_OUT, quantity: 1 });
+    await open("/cart");
+    await screen.findByRole("button", { name: "선택한 상품 2개 주문하기" });
+    expect(screen.getByLabelText("모니터암 선택")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("키보드 선택"));
+    click("선택 삭제");
+    await waitFor(() => expect(cart.map((i) => i.productId)).toEqual([KEYBOARD, SOLD_OUT]));
+    expect(screen.queryByLabelText("마우스 선택")).not.toBeInTheDocument();
+  });
+});
+
+describe("주문서", () => {
+  it("바로 주문은 고른 상품 하나만, 고른 수량으로 보인다", async () => {
+    await open(`/orders/new?productId=${MOUSE}&quantity=3`);
+    const lines = await screen.findByRole("list", { name: "주문 상품" });
+    expect(within(lines).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByLabelText("마우스 수량")).toHaveValue("3");
+  });
+
+  it("고른 상품이 없으면 전체 상품 대신 안내를 보인다", async () => {
+    await open("/orders/new");
+    expect(await screen.findByText(/주문할 상품이 없습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "주문하기" })).not.toBeInTheDocument();
+  });
+});
