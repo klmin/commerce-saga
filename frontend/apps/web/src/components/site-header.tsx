@@ -43,7 +43,7 @@ function HeaderSearch() {
       <label htmlFor="header-q" className="sr-only">
         상품 검색어
       </label>
-      {/* URL 의 검색어가 바뀌면(전체 보기·카테고리 이동) 입력을 다시 채운다 */}
+      {/* URL 의 검색어가 바뀌면(초기화·카테고리 이동) 입력을 다시 채운다 */}
       <Input
         key={q}
         id="header-q"

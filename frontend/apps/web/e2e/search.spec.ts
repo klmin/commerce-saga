@@ -6,7 +6,9 @@ import { login, SEED_PRODUCT } from "./helpers";
 const products = (page: Page) =>
   page.getByRole("list", { name: "상품 목록" }).getByRole("listitem");
 
-test("검색어로 상품을 찾고, 조건은 URL 에 남으며, 전체 보기로 돌아간다", async ({ page }) => {
+test("검색어로 상품을 찾고, 조건은 URL 에 남으며, 초기화로 전체 목록에 돌아간다", async ({
+  page,
+}) => {
   await login(page);
   await expect(products(page).filter({ hasText: "무선 키보드" })).toBeVisible();
 
@@ -29,7 +31,7 @@ test("검색어로 상품을 찾고, 조건은 URL 에 남으며, 전체 보기�
     products(page).filter({ hasText: "무선 마우스" }).getByRole("link", { name: "주문" }),
   ).toHaveAttribute("href", `/orders/new?productId=${SEED_PRODUCT.mouse}`);
 
-  await page.getByRole("link", { name: "전체 보기" }).click();
+  await page.getByRole("link", { name: "초기화" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(products(page).filter({ hasText: "무선 키보드" })).toBeVisible();
   // 전체로 돌아오면 헤더 검색창도 비워진다
@@ -49,8 +51,8 @@ test("가격 범위와 정렬", async ({ page }) => {
   expect(names).toEqual(["USB-C 허브", "무선 마우스"]);
   await expect(page.getByLabel("정렬")).toHaveValue("price-asc");
 
-  // 전체 보기로 돌아가면 폼도 비워진다 (같은 페이지 안 이동에서 비제어 입력이 남지 않게)
-  await page.getByRole("link", { name: "전체 보기" }).click();
+  // 초기화하면 조건도 비워진다 (같은 페이지 안 이동에서 비제어 입력이 남지 않게)
+  await page.getByRole("link", { name: "초기화" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByLabel("정렬")).toHaveValue("relevance");
   await expect(page.getByLabel("최소 가격")).toHaveValue("");
@@ -71,8 +73,7 @@ test("목록은 품절을 보이고 주문을 막으며, 품절 제외로 뺄 �
   await expect(arm().getByRole("button", { name: "품절" })).toBeDisabled();
   await expect(arm().getByRole("link", { name: "주문" })).toHaveCount(0);
 
-  await page.getByLabel("품절 제외").check();
-  await page.getByRole("button", { name: "적용" }).click();
+  await page.getByLabel("품절 제외").click();
   await expect(page).toHaveURL(/[?&]inStockOnly=true/);
   await expect(keyboard()).toBeVisible();
   await expect(arm()).toHaveCount(0);
