@@ -86,6 +86,7 @@ flowchart LR
     inventory -- inventory.reply --> kafka
     point -- point.reply --> kafka
     payment -- payment.reply --> kafka
+    payment -- "payment.events\nRefundStarted / RefundCompleted / RefundFailed" --> kafka
 
     order -- "order.events\nOrderCompleted / OrderCancelled" --> kafka
     auth -- "auth.events\nUserRegistered" --> kafka

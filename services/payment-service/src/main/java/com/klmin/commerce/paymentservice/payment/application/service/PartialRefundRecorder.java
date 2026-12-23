@@ -7,6 +7,7 @@ import com.klmin.commerce.paymentservice.payment.application.port.in.RefundPayme
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentRefundPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.ProcessedMessagePort;
+import com.klmin.commerce.paymentservice.payment.application.port.out.PublishRefundEventPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.SendPaymentReplyPort;
 import com.klmin.commerce.paymentservice.payment.domain.Money;
 import com.klmin.commerce.paymentservice.payment.domain.Payment;
@@ -36,14 +37,16 @@ class PartialRefundRecorder {
     private final PaymentPort paymentPort;
     private final PaymentRefundPort refundPort;
     private final SendPaymentReplyPort replyPort;
+    private final PublishRefundEventPort eventPort;
     private final ProcessedMessagePort processedMessagePort;
     private final Clock clock;
 
     PartialRefundRecorder(PaymentPort paymentPort, PaymentRefundPort refundPort, SendPaymentReplyPort replyPort,
-                          ProcessedMessagePort processedMessagePort, Clock clock) {
+                          PublishRefundEventPort eventPort, ProcessedMessagePort processedMessagePort, Clock clock) {
         this.paymentPort = paymentPort;
         this.refundPort = refundPort;
         this.replyPort = replyPort;
+        this.eventPort = eventPort;
         this.processedMessagePort = processedMessagePort;
         this.clock = clock;
     }
@@ -85,6 +88,7 @@ class PartialRefundRecorder {
                 command.cancellationId(), amount, clock.instant()));
         log.info("부분 환불 요청 기록 (orderId={}, cancellationId={}, amount={})",
                 command.orderId(), command.cancellationId(), command.amount());
+        eventPort.refundStarted(command.orderId(), command.cancellationId(), amount);
         replyPort.paymentPartiallyRefunded(command.orderId(), command.cancellationId());
     }
 
@@ -94,8 +98,22 @@ class PartialRefundRecorder {
         refundPort.findByIdForUpdate(refundId).ifPresent(refund -> {
             if (refund.markRefunded(clock.instant())) {
                 refundPort.update(refund);
+                eventPort.refundCompleted(refund.orderId(), refund.cancellationId(), refund.amount());
                 log.info("부분 환불 완료 (orderId={}, cancellationId={}, amount={})",
                         refund.orderId(), refund.cancellationId(), refund.amount().value());
+            }
+        });
+    }
+
+    /** PG 가 부분 환불을 영구 거절했다: 재시도를 멈추고 알린다. attempt 는 거절된 시도 (ADR 0045) */
+    @Transactional
+    public void markRejected(UUID refundId, int attempt, String reason) {
+        refundPort.findByIdForUpdate(refundId).ifPresent(refund -> {
+            if (refund.markRejected(attempt, reason, clock.instant())) {
+                refundPort.update(refund);
+                eventPort.refundFailed(refund.orderId(), refund.cancellationId(), refund.amount(), refund.reason());
+                log.error("PG 가 부분 환불을 거절해 재시도를 멈춤, 운영자 확인 필요 (orderId={}, cancellationId={}, reason={})",
+                        refund.orderId(), refund.cancellationId(), reason);
             }
         });
     }

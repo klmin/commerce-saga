@@ -1,5 +1,6 @@
 package com.klmin.commerce.paymentservice.payment.adapter.out.pg;
 
+import com.klmin.commerce.paymentservice.payment.application.RefundRejectedException;
 import com.klmin.commerce.paymentservice.TestcontainersConfiguration;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Mode;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Settings;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
@@ -113,14 +115,28 @@ class FakePaymentGatewayTest {
     }
 
     @Test
+    void rejectRefund_throwsUntilTurnedOff() {
+        FakePaymentGateway gateway = new FakePaymentGateway(dataSource, Mode.APPROVE, 0);
+        UUID orderId = UUID.randomUUID();
+        gateway.change(new Settings(Mode.APPROVE, 0, true));
+
+        assertThatThrownBy(() -> gateway.refund(orderId, null, 0)).isInstanceOf(RefundRejectedException.class);
+        assertThatThrownBy(() -> gateway.refundPartially(orderId, null, UUID.randomUUID(), Money.of(1_000), 0))
+                .isInstanceOf(RefundRejectedException.class);
+
+        gateway.change(new Settings(Mode.APPROVE, 0));
+        assertThatNoException().isThrownBy(() -> gateway.refund(orderId, null, 1));
+    }
+
+    @Test
     void refund_marksApprovedTransactionOnce_andIgnoresUnknownOrder() {
         FakePaymentGateway gateway = new FakePaymentGateway(dataSource, Mode.APPROVE, 0);
         UUID orderId = UUID.randomUUID();
         gateway.approve(orderId, USER_1, Money.of(100L), null);
 
-        gateway.refund(orderId, null);
-        gateway.refund(orderId, null);
-        gateway.refund(UUID.randomUUID(), null);
+        gateway.refund(orderId, null, 0);
+        gateway.refund(orderId, null, 0);
+        gateway.refund(UUID.randomUUID(), null, 0);
 
         assertThat(JdbcClient.create(dataSource)
                 .sql("select refunded from fake_pg_transactions where order_id = ?")

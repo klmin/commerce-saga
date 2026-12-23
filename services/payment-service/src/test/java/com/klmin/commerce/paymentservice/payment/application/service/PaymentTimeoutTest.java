@@ -1,5 +1,8 @@
 package com.klmin.commerce.paymentservice.payment.application.service;
 
+import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Settings;
+import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Mode;
+import com.klmin.commerce.paymentservice.payment.application.PaymentNotFoundException;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PendingPaymentResult;
 import com.klmin.commerce.paymentservice.payment.application.port.in.CancelPaymentCommand;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PayCommand;
@@ -19,6 +22,7 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** PG 타임아웃 → UNKNOWN → PG 조회로 확정, 결제 취소, 늦은 승인 자동 환불 (ADR 0007) */
 class PaymentTimeoutTest {
@@ -31,13 +35,17 @@ class PaymentTimeoutTest {
     private final MutableClock clock = new MutableClock(T0);
     private final InMemoryPayments payments = new InMemoryPayments();
     private final RecordingReplies replies = new RecordingReplies();
+    private final PaymentServiceTest.RecordingEvents events = new PaymentServiceTest.RecordingEvents();
     private final StubGateway gateway = new StubGateway();
     private final InMemoryProcessedMessages processed = new InMemoryProcessedMessages();
-    private final PaymentRecorder recorder = new PaymentRecorder(payments, replies, processed, clock);
+    private final PaymentRecorder recorder = new PaymentRecorder(payments, replies, events, processed, clock);
     private final PaymentService service = new PaymentService(recorder, gateway, gateway, payments, processed,
             new PaymentServiceTest.InMemoryAttempts());
     private final PaymentReconcileService reconciler = new PaymentReconcileService(payments, gateway, recorder,
             new PaymentReconcileProperties(NOT_FOUND_AFTER, 100), clock);
+
+    private final RefundRetryService retryService = new RefundRetryService(payments,
+            new PartialRefundServiceTest.InMemoryRefunds(), events, clock);
 
     private final UUID orderId = UUID.randomUUID();
 
@@ -141,6 +149,9 @@ class PaymentTimeoutTest {
         assertThat(replies.log).containsExactly("cancelled:" + orderId);
         assertThat(payment().cancelRequested()).isTrue();
 
+        // 아직 돌려줄 돈이 있는지 모른다
+        assertThat(events.log).isEmpty();
+
         // 취소 후 PG 가 늦게 승인했다 → 승인 응답 없이 환불
         pgFinishesLater(GatewayResult.approved("tx-late"));
         reconcileAll();
@@ -148,6 +159,7 @@ class PaymentTimeoutTest {
         assertThat(payment().status()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(gateway.refunds).containsExactly(orderId);
         assertThat(replies.log).containsExactly("cancelled:" + orderId);
+        assertThat(events.log).containsExactly("started:null:5000", "completed:null:5000");
         assertThat(reconciler.findPending()).isEmpty();
     }
 
@@ -162,6 +174,7 @@ class PaymentTimeoutTest {
 
         assertThat(payment().status()).isEqualTo(PaymentStatus.DECLINED);
         assertThat(gateway.refunds).isEmpty();
+        assertThat(events.log).isEmpty();
         assertThat(replies.log).containsExactly("cancelled:" + orderId);
     }
 
@@ -177,6 +190,67 @@ class PaymentTimeoutTest {
         assertThat(payment().status()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(gateway.refunds).containsExactly(orderId);
         assertThat(replies.log).endsWith("cancelled:" + orderId);
+        assertThat(events.log).containsExactly("started:null:5000", "completed:null:5000");
+    }
+
+    @Test
+    void refundRejectedByPg_stopsRetrying_untilOperatorRetries() {
+        pay();
+        gateway.change(new Settings(Mode.APPROVE, 0, true));
+        cancel();
+
+        reconcileAll();
+        reconcileAll();
+
+        assertThat(payment().status()).isEqualTo(PaymentStatus.REFUND_FAILED);
+        assertThat(payment().reason()).isEqualTo("NOT_CANCELABLE_PAYMENT");
+        assertThat(reconciler.findPending()).isEmpty();
+        assertThat(gateway.refundAttempts).containsExactly(0);
+        // 취소를 다시 받아도 같은 응답만 하고 환불을 되살리지 않는다
+        cancel();
+        assertThat(payment().status()).isEqualTo(PaymentStatus.REFUND_FAILED);
+
+        gateway.change(new Settings(Mode.APPROVE, 0));
+        assertThat(retryService.retryFailedRefunds(orderId)).isEqualTo(1);
+        assertThat(retryService.retryFailedRefunds(orderId)).isZero();
+        reconcileAll();
+
+        assertThat(payment().status()).isEqualTo(PaymentStatus.REFUNDED);
+        // PG 가 같은 멱등 키에 처음 거절을 돌려주지 않게 시도 번호가 바뀐다
+        assertThat(gateway.refundAttempts).containsExactly(0, 1);
+        assertThat(events.log).containsExactly("started:null:5000", "failed:null:5000:NOT_CANCELABLE_PAYMENT",
+                "started:null:5000", "completed:null:5000");
+    }
+
+    @Test
+    void rejectionOfAnOldAttempt_doesNotStopTheNewOne() {
+        pay();
+        cancel();
+        recorder.markRefundRejected(orderId, 0, "rejected");
+        retryService.retryFailedRefunds(orderId);
+
+        // 다른 인스턴스가 재시도 전에 보낸 요청의 거절이 늦게 왔다
+        recorder.markRefundRejected(orderId, 0, "rejected");
+
+        assertThat(payment().needsRefund()).isTrue();
+    }
+
+    @Test
+    void refundCompletedAfterFailure_isRecorded() {
+        pay();
+        cancel();
+        recorder.markRefundRejected(orderId, 0, "rejected");
+
+        recorder.markRefunded(orderId);
+
+        assertThat(payment().status()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(events.log).endsWith("completed:null:5000");
+    }
+
+    @Test
+    void retryWithoutPayment_isNotFound() {
+        assertThatThrownBy(() -> retryService.retryFailedRefunds(UUID.randomUUID()))
+                .isInstanceOf(PaymentNotFoundException.class);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.klmin.commerce.paymentservice.payment.adapter.out.pg;
 
+import com.klmin.commerce.paymentservice.payment.application.RefundRejectedException;
 import com.klmin.commerce.paymentservice.payment.application.PaymentGatewayTimeoutException;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort.GatewayResult;
 import com.klmin.commerce.paymentservice.payment.domain.Money;
@@ -7,6 +8,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -202,7 +205,7 @@ class TossPaymentGatewayTest {
     void refund_cancelsWholePaymentWithOrderIdempotencyKey() {
         respond(200, payment(ORDER.toString(), "CANCELED"));
 
-        gateway.refund(ORDER, KEY);
+        gateway.refund(ORDER, KEY, 0);
 
         Recorded request = last.get();
         assertThat(request.path()).isEqualTo("/v1/payments/" + KEY + "/cancel");
@@ -215,7 +218,7 @@ class TossPaymentGatewayTest {
         UUID refundId = UUID.randomUUID();
         respond(200, payment(ORDER.toString(), "PARTIAL_CANCELED"));
 
-        gateway.refundPartially(ORDER, KEY, refundId, Money.of(2_000));
+        gateway.refundPartially(ORDER, KEY, refundId, Money.of(2_000), 0);
 
         assertThat(requests).extracting(Recorded::method).containsExactly("GET", "POST");
         assertThat(last.get().idempotencyKey()).isEqualTo(refundId.toString());
@@ -231,20 +234,56 @@ class TossPaymentGatewayTest {
                  "cancels":[{"cancelReason":"%s%s","cancelAmount":2000}]}
                 """.formatted(KEY, ORDER, TossPaymentGateway.PARTIAL_CANCEL_REASON, refundId));
 
-        gateway.refundPartially(ORDER, KEY, refundId, Money.of(2_000));
+        gateway.refundPartially(ORDER, KEY, refundId, Money.of(2_000), 0);
 
         assertThat(requests).extracting(Recorded::method).containsExactly("GET");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"403,NOT_CANCELABLE_PAYMENT", "403,NOT_CANCELABLE_AMOUNT", "404,NOT_FOUND_PAYMENT", "401,UNAUTHORIZED_KEY"})
+    void refund_permanentRejection_isRejected(int status, String code) {
+        respond(status, error(code));
+
+        assertThatThrownBy(() -> gateway.refund(ORDER, KEY, 0))
+                .isInstanceOfSatisfying(RefundRejectedException.class, e -> assertThat(e.reason()).contains(code));
+        assertThatThrownBy(() -> gateway.refundPartially(ORDER, KEY, UUID.randomUUID(), Money.of(1_000), 0))
+                .isInstanceOf(RefundRejectedException.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"500,FAILED_INTERNAL_SYSTEM_PROCESSING", "429,TOO_MANY_REQUESTS", "400,PROVIDER_ERROR",
+            "409,IDEMPOTENT_REQUEST_PROCESSING", "403,FORBIDDEN_CONSECUTIVE_REQUEST"})
+    void refund_temporaryError_isRetriedLater(int status, String code) {
+        respond(status, error(code));
+
+        assertThatThrownBy(() -> gateway.refund(ORDER, KEY, 0)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void refund_unreadableError_isRetriedLater() {
+        respond(400, "<html>bad gateway</html>");
+
+        assertThatThrownBy(() -> gateway.refund(ORDER, KEY, 0)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void refund_nextAttempt_usesAnotherIdempotencyKey() {
+        respond(200, payment(ORDER.toString(), "CANCELED"));
+
+        gateway.refund(ORDER, KEY, 1);
+
+        assertThat(last.get().idempotencyKey()).isEqualTo(ORDER + "-1");
     }
 
     @Test
     void refund_alreadyCanceled_isDone_otherErrorsThrowForRetry() {
         respond(400, error("ALREADY_CANCELED_PAYMENT"));
-        assertThatNoException().isThrownBy(() -> gateway.refund(ORDER, KEY));
+        assertThatNoException().isThrownBy(() -> gateway.refund(ORDER, KEY, 0));
 
         respond(500, error("FAILED_INTERNAL_SYSTEM_PROCESSING"));
-        assertThatThrownBy(() -> gateway.refund(ORDER, KEY)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> gateway.refund(ORDER, KEY, 0)).isInstanceOf(IllegalStateException.class);
 
-        assertThatThrownBy(() -> gateway.refund(ORDER, null)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> gateway.refund(ORDER, null, 0)).isInstanceOf(RefundRejectedException.class);
     }
 
     @Test

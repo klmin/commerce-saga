@@ -73,7 +73,7 @@ class CircuitBreakingPaymentGatewayTest {
         }
         UUID orderId = UUID.randomUUID();
         assertThat(gateway.inquire(orderId, null)).isEmpty();
-        gateway.refund(orderId, null);
+        gateway.refund(orderId, null, 0);
         assertThat(pg.refunds.get()).isEqualTo(1);
     }
 
@@ -109,12 +109,12 @@ class CircuitBreakingPaymentGatewayTest {
         }
 
         @Override
-        public void refund(UUID orderId, String transactionId) {
+        public void refund(UUID orderId, String transactionId, int attempt) {
             refunds.incrementAndGet();
         }
 
         @Override
-        public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
+        public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount, int attempt) {
             refunds.incrementAndGet();
         }
     }

@@ -18,6 +18,8 @@ public final class Topics {
     public static final String POINT_REPLY = "point.reply";
     public static final String PAYMENT_COMMAND = "payment.command";
     public static final String PAYMENT_REPLY = "payment.reply";
+    /** 환불 시작·완료·실패 (ADR 0045) */
+    public static final String PAYMENT_EVENTS = "payment.events";
     public static final String COUPON_COMMAND = "coupon.command";
     public static final String COUPON_REPLY = "coupon.reply";
     public static final String ORDER_EVENTS = "order.events";

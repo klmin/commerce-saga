@@ -54,6 +54,7 @@ const PAYMENT_STATUS: Record<string, { label: string; tone: Tone }> = {
   UNKNOWN: { label: "결과 확인 중", tone: "progress" },
   CANCELLED: { label: "결제 전 취소", tone: "muted" },
   REFUNDED: { label: "환불됨", tone: "muted" },
+  REFUND_FAILED: { label: "환불 지연", tone: "progress" },
 };
 
 export function paymentStatusLabel(status: string): { label: string; tone: Tone } {

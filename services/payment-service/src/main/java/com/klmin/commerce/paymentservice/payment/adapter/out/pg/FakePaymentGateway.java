@@ -2,6 +2,7 @@ package com.klmin.commerce.paymentservice.payment.adapter.out.pg;
 
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.klmin.commerce.paymentservice.payment.application.PaymentGatewayTimeoutException;
+import com.klmin.commerce.paymentservice.payment.application.RefundRejectedException;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Mode;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Settings;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayFaultPort;
@@ -123,13 +124,21 @@ class FakePaymentGateway implements PaymentGatewayPort, PaymentGatewayFaultPort,
     }
 
     @Override
-    public void refund(UUID orderId, String transactionId) {
+    public void refund(UUID orderId, String transactionId, int attempt) {
+        rejectIfInjected(orderId);
         ledger.sql(REFUND).param(orderId).update();
     }
 
     @Override
-    public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
+    public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount, int attempt) {
+        rejectIfInjected(orderId);
         ledger.sql(REFUND_PARTIALLY).params(refundId, amount.value(), orderId).update();
+    }
+
+    private void rejectIfInjected(UUID orderId) {
+        if (settings.get().rejectRefund()) {
+            throw new RefundRejectedException(orderId, "refund rejected by PG (fault injection)");
+        }
     }
 
     private GatewayResult find(UUID orderId) {

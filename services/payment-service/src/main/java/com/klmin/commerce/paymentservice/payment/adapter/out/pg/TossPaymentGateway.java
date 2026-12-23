@@ -3,6 +3,7 @@ package com.klmin.commerce.paymentservice.payment.adapter.out.pg;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.klmin.commerce.paymentservice.payment.application.PaymentGatewayTimeoutException;
+import com.klmin.commerce.paymentservice.payment.application.RefundRejectedException;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort;
 import com.klmin.commerce.paymentservice.payment.domain.Money;
 import org.slf4j.Logger;
@@ -54,6 +55,10 @@ class TossPaymentGateway implements PaymentGatewayPort {
     private static final Set<String> RESULT_UNKNOWN_CODES = Set.of(
             "ALREADY_PROCESSED_PAYMENT", "PROVIDER_ERROR", "ALREADY_PROCESSING_REQUEST",
             "IDEMPOTENT_REQUEST_PROCESSING", "FORBIDDEN_CONSECUTIVE_REQUEST");
+    // 취소의 4xx 중 시간이 지나면 풀리는 것 (은행 점검 시간 포함)
+    private static final Set<String> REFUND_RETRYABLE_CODES = Set.of(
+            "PROVIDER_ERROR", "ALREADY_PROCESSING_REQUEST", "IDEMPOTENT_REQUEST_PROCESSING",
+            "FORBIDDEN_CONSECUTIVE_REQUEST", "NOT_AVAILABLE_BANK");
     private static final Set<String> APPROVED_STATUSES = Set.of("DONE", "PARTIAL_CANCELED", "CANCELED");
     private static final Set<String> FAILED_STATUSES = Set.of("ABORTED", "EXPIRED");
     private static final String ALREADY_CANCELED = "ALREADY_CANCELED_PAYMENT";
@@ -149,35 +154,36 @@ class TossPaymentGateway implements PaymentGatewayPort {
     }
 
     @Override
-    public void refund(UUID orderId, String transactionId) {
-        cancel(transactionId, orderId.toString(), new CancelRequest(CANCEL_REASON, null));
+    public void refund(UUID orderId, String transactionId, int attempt) {
+        cancel(orderId, transactionId, idempotencyKey(orderId, attempt), new CancelRequest(CANCEL_REASON, null));
     }
 
     /**
      * 취소 사유에 환불 id 를 남기고, 보내기 전에 토스의 취소 내역에서 그 id 를 찾는다. 멱등 키는 15일·같은 API 키 안에서만
-     * 중복을 막으므로, 성공했는데 기록하지 못한 부분 환불을 오래 뒤나 키를 바꾼 뒤 다시 보내도 두 번 환불되지 않게.
-     * (전체 취소는 다시 보내도 {@code ALREADY_CANCELED_PAYMENT} 라 두 번 환불되지 않는다)
+     * 중복을 막으므로, 성공했는데 기록하지 못한 부분 환불을 오래 뒤나 키를 바꾼 뒤, 또는 다음 시도(다른 멱등 키)로 다시 보내도
+     * 두 번 환불되지 않게. (전체 취소는 다시 보내도 {@code ALREADY_CANCELED_PAYMENT} 라 두 번 환불되지 않는다)
      */
     @Override
-    public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount) {
+    public void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount, int attempt) {
         String reason = PARTIAL_CANCEL_REASON + refundId;
-        if (alreadyCancelled(transactionId, reason)) {
+        if (alreadyCancelled(orderId, transactionId, reason)) {
             log.info("토스 부분 취소가 이미 있음, 다시 보내지 않음 (orderId={}, refundId={})", orderId, refundId);
             return;
         }
-        cancel(transactionId, refundId.toString(), new CancelRequest(reason, amount.value()));
+        cancel(orderId, transactionId, idempotencyKey(refundId, attempt), new CancelRequest(reason, amount.value()));
     }
 
-    private boolean alreadyCancelled(String paymentKey, String reason) {
-        if (paymentKey == null) {
-            throw new IllegalStateException("toss cancel: transactionId missing");
-        }
+    private static String idempotencyKey(UUID id, int attempt) {
+        return attempt == 0 ? id.toString() : id + "-" + attempt;
+    }
+
+    private boolean alreadyCancelled(UUID orderId, String paymentKey, String reason) {
+        requireTransactionId(orderId, paymentKey);
         TossPayment payment = client.get()
                 .uri("/v1/payments/{paymentKey}", paymentKey)
                 .exchange((request, response) -> {
                     if (!response.getStatusCode().is2xxSuccessful()) {
-                        throw new IllegalStateException("toss inquiry before cancel failed: "
-                                + response.getStatusCode().value() + " " + error(response).code());
+                        throw refundFailure(orderId, "inquiry before cancel", response.getStatusCode(), error(response));
                     }
                     return response.bodyTo(TossPayment.class);
                 }, true);
@@ -185,11 +191,8 @@ class TossPaymentGateway implements PaymentGatewayPort {
                 && payment.cancels().stream().anyMatch(c -> reason.equals(c.cancelReason()));
     }
 
-    // 실패는 예외로 알린다. 보정이 다음 주기에 같은 멱등 키로 다시 부른다
-    private void cancel(String paymentKey, String idempotencyKey, CancelRequest body) {
-        if (paymentKey == null) {
-            throw new IllegalStateException("toss cancel: transactionId missing");
-        }
+    private void cancel(UUID orderId, String paymentKey, String idempotencyKey, CancelRequest body) {
+        requireTransactionId(orderId, paymentKey);
         client.post()
                 .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
                 .header(IDEMPOTENCY_KEY, idempotencyKey)
@@ -202,9 +205,27 @@ class TossPaymentGateway implements PaymentGatewayPort {
                     if (ALREADY_CANCELED.equals(error.code())) {
                         return null;
                     }
-                    throw new IllegalStateException("toss cancel failed: " + response.getStatusCode().value() + " "
-                            + error.code());
+                    throw refundFailure(orderId, "cancel", response.getStatusCode(), error);
                 }, true);
+    }
+
+    // 거래 id 가 없으면 몇 번을 불러도 취소할 수 없다
+    private static void requireTransactionId(UUID orderId, String paymentKey) {
+        if (paymentKey == null) {
+            throw new RefundRejectedException(orderId, "transactionId missing");
+        }
+    }
+
+    /**
+     * 환불 실패를 나눈다 (ADR 0045). 일시 오류는 보정이 다음 주기에 같은 멱등 키로 다시 부르고(타임아웃·연결 실패는
+     * RestClient 예외 그대로라 역시 다시 부른다), 그 밖의 4xx 는 다시 보내도 같으므로 영구 거절
+     */
+    private static RuntimeException refundFailure(UUID orderId, String step, HttpStatusCode status, TossError error) {
+        String detail = "toss " + step + " failed: " + status.value() + " " + error.code();
+        boolean temporary = !status.is4xxClientError() || status.value() == 408 || status.value() == 429
+                || error == TossError.UNREADABLE || REFUND_RETRYABLE_CODES.contains(error.code());
+        return temporary ? new IllegalStateException(detail)
+                : new RefundRejectedException(orderId, detail + ": " + error.message());
     }
 
     private static TossError error(ConvertibleClientHttpResponse response) {

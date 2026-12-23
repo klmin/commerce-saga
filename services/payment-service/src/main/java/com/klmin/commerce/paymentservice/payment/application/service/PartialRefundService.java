@@ -1,5 +1,6 @@
 package com.klmin.commerce.paymentservice.payment.application.service;
 
+import com.klmin.commerce.paymentservice.payment.application.RefundRejectedException;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PendingRefundResult;
 import com.klmin.commerce.paymentservice.payment.application.port.in.ReconcilePartialRefundsUseCase;
 import com.klmin.commerce.paymentservice.payment.application.port.in.RefundPaymentPartiallyCommand;
@@ -61,7 +62,12 @@ class PartialRefundService implements RefundPaymentPartiallyUseCase, ReconcilePa
         String transactionId = paymentPort.findByOrderId(refund.orderId())
                 .map(Payment::transactionId)
                 .orElseThrow(() -> new IllegalStateException("payment not found for refund: " + refund.id()));
-        gateway.refundPartially(refund.orderId(), transactionId, refund.id(), refund.amount());
+        try {
+            gateway.refundPartially(refund.orderId(), transactionId, refund.id(), refund.amount(), refund.retries());
+        } catch (RefundRejectedException e) {
+            recorder.markRejected(refund.id(), refund.retries(), e.reason());
+            return;
+        }
         recorder.markRefunded(refund.id());
     }
 }
