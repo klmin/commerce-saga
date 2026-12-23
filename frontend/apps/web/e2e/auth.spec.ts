@@ -93,3 +93,27 @@ test("로그인 기기: 다른 브라우저를 로그아웃하면 그 브라우�
   await other.getByRole("menuitem", { name: "로그인 기기" }).click();
   await expect(other).toHaveURL(/\/signin/);
 });
+
+test("내 계정: 헤더 메뉴로 열어 닉네임을 바꾸면 다음 로그인부터 헤더에 보인다 (ADR 0044)", async ({
+  page,
+}) => {
+  const loginId = await signUpFresh(page);
+  await page.getByRole("button", { name: "내 정보" }).click();
+  await page.getByRole("menuitem", { name: "내 계정" }).click();
+  await expect(page).toHaveURL(/\/my-account$/);
+  await expect(page.getByRole("list", { name: "로그인 수단" })).toContainText(loginId);
+  await expect(page.getByText(`${loginId}@example.com`)).toBeVisible();
+
+  await page.getByLabel("화면에 보일 이름").fill("푸른  고래");
+  await page.getByRole("button", { name: "저장" }).click();
+  await expect(page.getByRole("status")).toContainText("닉네임을 바꿨습니다");
+  await expect(page.getByLabel("화면에 보일 이름")).toHaveValue("푸른 고래");
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "로그아웃" }).click();
+  await expect(page).toHaveURL(/\/signin/);
+  await page.getByLabel("아이디").fill(loginId);
+  await page.getByLabel("비밀번호", { exact: true }).fill("e2e-password");
+  await page.getByRole("button", { name: "로그인" }).click();
+  await expect(page.getByRole("banner").getByText("푸른 고래님")).toBeVisible();
+});

@@ -22,6 +22,11 @@ export function sendSocialCode(csrf: CsrfToken, email: string): Promise<SendCode
   return sendCode("social/signup/codes", csrf, email);
 }
 
+/** 내 계정에 등록할 이메일의 코드. 다른 회원의 이메일이어도 서버의 답은 같다 */
+export function sendAccountCode(csrf: CsrfToken, email: string): Promise<SendCodeResult> {
+  return sendCode("account/email/codes", csrf, email);
+}
+
 /** path 는 `<base href>` 기준 상대 경로 */
 async function sendCode(path: string, csrf: CsrfToken, email: string): Promise<SendCodeResult> {
   const failed = (message: string, retryAfter = 0): SendCodeResult => ({

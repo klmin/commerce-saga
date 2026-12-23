@@ -16,7 +16,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.time.Clock;
 import java.util.Optional;
 
 /** 비밀번호 찾기 (ADR 0044 6절) */
@@ -30,16 +29,16 @@ public class PasswordResetService implements ResetPasswordUseCase {
     private final LoginAttemptPort loginAttempts;
     private final EmailVerificationService emailVerification;
     private final DeviceService devices;
-    private final Clock clock;
+    private final AccountService accounts;
 
     public PasswordResetService(UserPort users, PasswordHasher passwordHasher, LoginAttemptPort loginAttempts,
-                                EmailVerificationService emailVerification, DeviceService devices, Clock clock) {
+                                EmailVerificationService emailVerification, DeviceService devices, AccountService accounts) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.loginAttempts = loginAttempts;
         this.emailVerification = emailVerification;
         this.devices = devices;
-        this.clock = clock;
+        this.accounts = accounts;
     }
 
     /**
@@ -88,7 +87,7 @@ public class PasswordResetService implements ResetPasswordUseCase {
                 .verify(EmailCodePurpose.PASSWORD_RESET, command.email(), command.emailCode()).address();
         // 가입되지 않았거나 비밀번호가 없는(소셜 전용) 이메일의 코드는 보낸 적이 없다. 우연히 맞혀도 틀린 코드와 같게 답한다
         User user = users.findByEmail(email).filter(User::hasPassword).orElseThrow(InvalidEmailCodeException::new);
-        users.save(user.withPasswordHash(passwordHasher.hash(command.newPassword()), clock.instant()));
+        accounts.changePassword(user.id(), passwordHasher.hash(command.newPassword()));
         int ended = devices.logoutAll(user.id().value());
         // 옛 비밀번호를 틀린 횟수로 새 비밀번호의 로그인을 막지 않게
         loginAttempts.reset(AuthService.accountKey(user.loginId()));

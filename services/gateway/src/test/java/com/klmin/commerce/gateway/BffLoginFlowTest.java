@@ -22,13 +22,13 @@ class BffLoginFlowTest {
         return new BffProperties("https://auth.example.com", "http://auth-service:8086", "admin.example.com",
                 "https://example.com/", "https://admin.example.com/",
                 new BffProperties.Client("https://example.com/login/oauth2/code/gateway-web"),
-                new BffProperties.Client("https://admin.example.com/login/oauth2/code/gateway-admin"), null);
+                new BffProperties.Client("https://admin.example.com/login/oauth2/code/gateway-admin"), true, null);
     }
 
     private static BffProperties pathMode() {
         return new BffProperties("https://example.com/auth", "http://auth-service:8086", "", "/", "/admin/",
                 new BffProperties.Client("https://example.com/login/oauth2/code/gateway-web"),
-                new BffProperties.Client("https://example.com/login/oauth2/code/gateway-admin"), null);
+                new BffProperties.Client("https://example.com/login/oauth2/code/gateway-admin"), true, null);
     }
 
     @Test

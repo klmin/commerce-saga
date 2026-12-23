@@ -52,7 +52,8 @@ class PasswordResetServiceTest {
                 return 1;
             }
         };
-        return new PasswordResetService(users, new InMemoryAuthPorts.Hasher(), attempts, emailVerification, devices, clock);
+        return new PasswordResetService(users, new InMemoryAuthPorts.Hasher(), attempts, emailVerification, devices,
+                new AccountService(users, new InMemoryAuthPorts.SocialIdentities(), emailVerification, clock));
     }
 
     @BeforeEach

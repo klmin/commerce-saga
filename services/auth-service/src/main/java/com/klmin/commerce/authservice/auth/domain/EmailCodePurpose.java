@@ -5,5 +5,7 @@ public enum EmailCodePurpose {
     SIGNUP,
     /** 소셜 첫 로그인의 가입 마무리·기존 계정 연결. 둘 중 무엇인지는 코드를 맞힌 뒤에 정해진다 */
     SOCIAL,
-    PASSWORD_RESET
+    PASSWORD_RESET,
+    /** 내 계정 화면의 이메일 등록 */
+    ACCOUNT
 }

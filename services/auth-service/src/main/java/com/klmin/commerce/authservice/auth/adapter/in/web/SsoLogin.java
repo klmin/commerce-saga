@@ -1,5 +1,6 @@
 package com.klmin.commerce.authservice.auth.adapter.in.web;
 
+import com.klmin.commerce.authservice.auth.adapter.in.oauth.UserPrincipal;
 import com.klmin.commerce.authservice.common.config.RoleHome;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -18,13 +19,14 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** 로그인 폼을 거치지 않고(가입 직후, 소셜 로그인) SSO 세션에 로그인시킨다. 로그인 폼과 같은 순서로 한다 */
 @Component
 public class SsoLogin {
 
-    /** 로그인하려던 곳: SAS 인가 요청(앱에서 시작한 로그인), 기기 화면을 여는 주소 */
-    private static final List<String> RESUMABLE = List.of("/oauth2/authorize", "/sessions/login");
+    /** 로그인하려던 곳: SAS 인가 요청(앱에서 시작한 로그인), 기기·내 계정 화면을 여는 주소 */
+    private static final List<String> RESUMABLE = List.of("/oauth2/authorize", "/sessions/login", "/account/login");
 
     private final DeviceLoginRecorder deviceRecorder;
     private final RoleHome roleHome;
@@ -56,6 +58,12 @@ public class SsoLogin {
     /** 이 브라우저가 이미 로그인돼 있는지 (소셜 체인은 세션의 로그인 정보를 읽지 않는다) */
     public boolean isSignedIn(HttpServletRequest request) {
         return contextRepository.containsContext(request);
+    }
+
+    /** 이 브라우저에 로그인한 회원 */
+    public Optional<UUID> signedInUser(HttpServletRequest request) {
+        Authentication authentication = contextRepository.loadDeferredContext(request).get().getAuthentication();
+        return authentication == null ? Optional.empty() : UserPrincipal.userId(authentication.getName());
     }
 
     /** 같은 출처의 경로만 쓰고 저장된 요청의 호스트는 쓰지 않는다(요청 헤더에서 온 값이라 다른 사이트로 보내지 않게) */

@@ -12,6 +12,8 @@ const me = z.object({
   roles: z.array(z.string()),
   // 로그인 기기 화면 주소 (인증 화면, 후속 5-6). 옛 Gateway 는 보내지 않는다
   devicesUrl: z.string().optional(),
+  // 내 계정 화면 주소 (인증 화면, ADR 0044). 끈 환경은 null, 옛 Gateway 는 보내지 않는다
+  accountUrl: z.string().nullish(),
 });
 
 export type Me = z.infer<typeof me>;

@@ -89,7 +89,13 @@ const ACCOUNT_LINKS = [
 ] as const;
 
 /** 자주 쓰지 않는 내 정보는 메뉴 하나로 (좁은 화면에서도 헤더가 한 줄에 들어오게) */
-function AccountMenu({ devicesUrl }: { devicesUrl?: string | null }) {
+function AccountMenu({
+  devicesUrl,
+  accountUrl,
+}: {
+  devicesUrl?: string | null;
+  accountUrl?: string | null;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -104,14 +110,17 @@ function AccountMenu({ devicesUrl }: { devicesUrl?: string | null }) {
             <Link to={to}>{label}</Link>
           </DropdownMenuItem>
         ))}
-        {/* 로그인 기기는 인증 화면(SAS 주소, Gateway 가 알려 줌) */}
+        {/* 내 계정·로그인 기기는 인증 화면(SAS 주소, Gateway 가 알려 줌) */}
+        {(accountUrl || devicesUrl) && <DropdownMenuSeparator />}
+        {accountUrl && (
+          <DropdownMenuItem asChild>
+            <a href={accountUrl}>내 계정</a>
+          </DropdownMenuItem>
+        )}
         {devicesUrl && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <a href={devicesUrl}>로그인 기기</a>
-            </DropdownMenuItem>
-          </>
+          <DropdownMenuItem asChild>
+            <a href={devicesUrl}>로그인 기기</a>
+          </DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -169,7 +178,7 @@ export function SiteHeader() {
                 내 주문
               </NavLink>
             </Button>
-            <AccountMenu devicesUrl={me.data.devicesUrl} />
+            <AccountMenu devicesUrl={me.data.devicesUrl} accountUrl={me.data.accountUrl} />
             <span
               className="hidden px-2 text-sm text-muted-foreground lg:inline"
               title={me.data.userId}

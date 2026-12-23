@@ -16,11 +16,12 @@ import java.util.Locale;
  * @param adminHome          관리자 화면. 절대 주소 또는 경로({@code /admin/})
  * @param web                {@code gateway-web} 클라이언트
  * @param admin              {@code gateway-admin} 클라이언트
+ * @param accountPage        사용자 화면에 "내 계정" 링크를 보인다. 앞단이 {@code /account/*} 를 auth-service 로 보내지 않는 환경은 끈다
  * @param clientKey          SAS 토큰 요청에 붙이는 클라이언트 인증(private_key_jwt) 서명 키 (ADR 0033)
  */
 @ConfigurationProperties("gateway.bff")
 record BffProperties(String issuer, String internalUrl, String adminClientHost, String webHome, String adminHome,
-                     Client web, Client admin, ClientKey clientKey) {
+                     Client web, Client admin, boolean accountPage, ClientKey clientKey) {
 
     static final String WEB = "gateway-web";
     static final String ADMIN = "gateway-admin";
