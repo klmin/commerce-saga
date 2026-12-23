@@ -31,7 +31,13 @@ import {
   refundPreview,
   remainingLines,
 } from "@/lib/orders/cancellation";
-import { cancellationView, isRefunding, refundView, wholeRefund } from "@/lib/orders/refund";
+import {
+  awaitingRefundNews,
+  cancellationView,
+  isRefunding,
+  refundView,
+  wholeRefund,
+} from "@/lib/orders/refund";
 import {
   awaitingPayment,
   canCancel,
@@ -368,7 +374,10 @@ function OrderDetail({ orderId }: { orderId: string }) {
     order.data.status !== "CANCELLED" &&
     (Boolean(order.data.cancelRequestedAt) || hasCancellationInProgress(order.data));
   // 되돌리기가 끝나도 PG 환불은 조금 뒤에 끝난다. 환불 결과까지 읽는다 (ADR 0045)
-  const refunding = order.data !== undefined && isRefunding(order.data);
+  const refunding =
+    order.data !== undefined &&
+    (isRefunding(order.data) ||
+      awaitingRefundNews(order.data, saga.data?.history ?? [], order.dataUpdatedAt));
   const finished =
     saga.data !== undefined &&
     order.data !== undefined &&

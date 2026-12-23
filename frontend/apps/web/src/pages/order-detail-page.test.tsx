@@ -131,6 +131,30 @@ describe("결제·취소 결과가 날 때까지 안내", () => {
     );
   });
 
+  it("취소가 먼저 끝나고 환불 소식이 늦게 와도 기다렸다 보인다", async () => {
+    sagaState = "CANCELLED";
+    const now = new Date().toISOString();
+    const cancellation = {
+      cancellationId: "01a20000-0000-7000-8000-0000000000c1",
+      productIds: [PRODUCT],
+      refundAmount: 39_000,
+      refundPoint: 0,
+      reason: null,
+      status: "COMPLETED",
+      createdAt: now,
+      completedAt: now,
+      refundStatus: null as string | null,
+    };
+    order = { ...order, status: "CANCELLED", cancellations: [cancellation], refunds: [] };
+    renderPage({ processing: "cancel" });
+    await tick(4_000);
+    expect(screen.getByText("취소를 처리하고 있습니다")).toBeInTheDocument();
+
+    order = { ...order, cancellations: [{ ...cancellation, refundStatus: "REFUNDED" }] };
+    await tick(4_000);
+    expect(screen.getByRole("region", { name: "취소·반품 내역" })).toHaveTextContent("환불 완료");
+  });
+
   it("환불 지연은 기다리지 않고 안내한다", async () => {
     sagaState = "COMPLETED";
     order = {

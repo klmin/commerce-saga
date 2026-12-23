@@ -30,6 +30,45 @@ export function isRefunding(order: OrderLike<RefundLike>): boolean {
   return (order.refunds ?? []).some((r) => r.status === "PENDING");
 }
 
+// 환불 소식을 기다려 주는 시간. 이 기능 전에 취소한 주문은 소식이 영영 없으므로 끝없이 기다리지 않는다
+const REFUND_NEWS_WAIT_MS = 30_000;
+
+/**
+ * 되돌리기는 끝났는데 환불 소식(payment.events)이 아직 오지 않았는가. 소식은 되돌리기와 따로 와서 조금 늦을 수 있다.
+ * 돌려줄 현금이 있는 방금 끝난 취소만 기다린다
+ */
+export function awaitingRefundNews(
+  order: OrderLike<RefundLike> & {
+    status: string;
+    updatedAt: string;
+    cancellations?: {
+      status: string;
+      refundAmount: number;
+      refundStatus?: string | null;
+      completedAt?: string | null;
+    }[];
+  },
+  history: { event: string }[],
+  now: number,
+): boolean {
+  const recent = (at?: string | null) => !!at && now - Date.parse(at) < REFUND_NEWS_WAIT_MS;
+  const happened = (event: string) => history.some((h) => h.event === event);
+  // 결제 중 취소: 승인된 결제를 통째로 돌려준다
+  const whole =
+    order.status === "CANCELLED" &&
+    happened("PAYMENT_APPROVED") &&
+    happened("PAYMENT_CANCELLED") &&
+    !wholeRefund(order) &&
+    recent(order.updatedAt);
+  return (
+    whole ||
+    (order.cancellations ?? []).some(
+      (c) =>
+        c.status === "COMPLETED" && c.refundAmount > 0 && !c.refundStatus && recent(c.completedAt),
+    )
+  );
+}
+
 /** 주문 전체 환불. 상품별 취소·반품의 환불은 취소 건에 붙어 있다 */
 export function wholeRefund<R extends RefundLike>(order: OrderLike<R>): R | undefined {
   return order.refunds?.find((r) => !r.cancellationId);
