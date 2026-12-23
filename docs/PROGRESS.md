@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #316 | outbox 메트릭 테스트가 GC 에 따라 NaN 으로 실패하던 것: Micrometer Gauge 가 상태 객체를 약한 참조로 들어, 테스트가 `OutboxMetrics` 를 필드로 붙잡게 함(운영은 Bean 이 붙잡아 영향 없음) |
 | #288 | 후속 29-4b [시나리오 29](scenarios/29-toss-test-payment.md): EC2 에서 토스 테스트 결제 한 번(결제 대기·위젯·승인·주문 완료, 완료 후 취소·환불, 결제 안 하면 10분 뒤 보상), [ADR 0043](adr/0043-toss-payments-test-integration.md) 채택. 42-2 적용 기록(4-9절) |
 | #287 | `deploy.sh` 가 토스 클라이언트 키 형식도 검사(끝에 복사된 `.` 으로 결제위젯이 401 이던 것) |
 | #286 | release-retry 가 띄운 release(GITHUB_TOKEN)는 끝나도 deploy-ec2 가 안 떠서, release 마지막 단계가 deploy-ec2 를 직접 띄움 |
