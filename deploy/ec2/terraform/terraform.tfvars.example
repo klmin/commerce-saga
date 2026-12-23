@@ -33,3 +33,12 @@ alb_cloudfront_only = true
 # apply 뒤 outputs toss_secret_key_param 의 SecureString 파라미터에 넣고 다시 배포한다 (deploy/ec2/README.md)
 # payment_gateway = "toss"
 # toss_client_key = "test_gck_..."
+
+# 이메일 인증(SES)·비밀번호 찾기·내 계정, 소셜 로그인 (ADR 0044). client secret 은 여기 두지 않는다:
+# apply 뒤 outputs social_secret_params 의 SecureString 파라미터에 넣고 다시 배포한다 (deploy/ec2/README.md)
+# email_verification = true
+# social_providers = {
+#   google = { client_id = "....apps.googleusercontent.com" }
+#   kakao  = { client_id = "...", scopes = "openid" }   # 비즈 앱이면 scopes 를 뺀다
+#   naver  = { client_id = "..." }
+# }

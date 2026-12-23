@@ -180,3 +180,46 @@ variable "toss_client_key" {
     error_message = "payment_gateway = toss 면 toss_client_key 에 토스 테스트 클라이언트 키(test_gck_… 또는 test_ck_…)"
   }
 }
+
+variable "email_verification" {
+  description = "가입 이메일 인증·비밀번호 찾기·내 계정 메뉴를 켠다 (ADR 0044). 메일은 이 리전의 SES 로 보낸다. mail_from 의 도메인이 SES 에서 확인돼 있어야 한다. SES 샌드박스면 확인된 도메인의 주소로만 가입할 수 있다"
+  type        = bool
+  default     = false
+}
+
+variable "mail_from" {
+  description = "메일을 보내는 주소. 인스턴스 역할은 이 주소로만 보낼 수 있다"
+  type        = string
+  default     = "no-reply@klmin.dev"
+
+  validation {
+    condition     = can(regex("^[a-z0-9._+-]+@[a-z0-9.-]+$", var.mail_from))
+    error_message = "mail_from 은 소문자 이메일 주소"
+  }
+}
+
+variable "social_providers" {
+  description = "소셜 로그인에 쓸 앱 (google·kakao·naver). client_id 는 공개 값이고, client secret 은 outputs social_secret_params 의 SecureString 파라미터에 넣는다. scopes 는 kakao 만: 비즈 앱이 아니면 \"openid\""
+  type = map(object({
+    client_id = string
+    scopes    = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition     = length(setsubtract(keys(var.social_providers), ["google", "kakao", "naver"])) == 0
+    error_message = "social_providers 의 이름은 google·kakao·naver"
+  }
+  validation {
+    condition     = alltrue([for app in values(var.social_providers) : can(regex("^[A-Za-z0-9._-]+$", app.client_id))])
+    error_message = "client_id 는 영문·숫자·'.'·'_'·'-' 만"
+  }
+  validation {
+    condition     = alltrue([for p, app in var.social_providers : app.scopes == "" || (p == "kakao" && can(regex("^[a-z_]+(,[a-z_]+)*$", app.scopes)))])
+    error_message = "scopes 는 kakao 만, 쉼표로 나눈다 (예: openid)"
+  }
+  validation {
+    condition     = var.email_verification || length(var.social_providers) == 0
+    error_message = "소셜 가입은 이메일 인증으로 끝나므로 email_verification = true 가 필요하다"
+  }
+}

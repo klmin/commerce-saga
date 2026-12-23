@@ -150,6 +150,34 @@ jobs:
           echo "TOSS_SECRET_KEY 를 받는 다른 서비스: $others"
           [ "$others" = '[]' ]
 
+      # 이메일 인증·소셜 로그인 (ADR 0044): 사이트 설정이 없으면 모두 꺼지고, 있으면 auth-service(메뉴는 Gateway)에만 가는지
+      - name: EC2 이메일 인증·소셜 로그인 설정
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/site.env" secret="$RUNNER_TEMP/secret.env"
+          echo REGISTRY=ghcr.io/example/commerce-saga > "$site"
+          for s in auth-service coupon-service gateway inventory-service notification-service order-service payment-service point-service product-service search-service; do
+            n=${s//-/_}; echo "${n^^}_TAG=test" >> "$site"
+          done
+          : > "$secret"
+          dc() { docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml \
+            --env-file "$site" --env-file "$secret" config --format json; }
+          config=$(dc)
+          jq -e '.services["auth-service"].environment | .AUTH_EMAIL_VERIFICATION_ENABLED == "false" and .MAIL_SENDER == "smtp"
+            and .AUTH_GOOGLE_CLIENT_ID == "" and .AUTH_KAKAO_CLIENT_ID == "" and .AUTH_NAVER_CLIENT_ID == ""' <<< "$config" > /dev/null
+          jq -e '.services.gateway.environment.GATEWAY_ACCOUNT_PAGE == "false"' <<< "$config" > /dev/null
+          printf '%s\n' EMAIL_VERIFICATION=true MAIL_SENDER=ses MAIL_SES_REGION=ap-northeast-1 AUTH_GOOGLE_CLIENT_ID=google-ci \
+            AUTH_KAKAO_CLIENT_ID=kakao-ci AUTH_KAKAO_SCOPES=openid >> "$site"
+          printf '%s\n' AUTH_GOOGLE_CLIENT_SECRET=google-secret-ci AUTH_KAKAO_CLIENT_SECRET=kakao-secret-ci > "$secret"
+          config=$(dc)
+          jq -e '.services["auth-service"].environment | .AUTH_EMAIL_VERIFICATION_ENABLED == "true" and .MAIL_SENDER == "ses" and .MAIL_SES_REGION == "ap-northeast-1"
+            and .AUTH_GOOGLE_CLIENT_ID == "google-ci" and .AUTH_GOOGLE_CLIENT_SECRET == "google-secret-ci" and .AUTH_KAKAO_SCOPES == "openid" and .AUTH_NAVER_CLIENT_ID == ""
+            and (has("AUTH_GOOGLE_ISSUER") or has("AUTH_KAKAO_TOKEN_URI") | not)' <<< "$config" > /dev/null
+          jq -e '.services.gateway.environment.GATEWAY_ACCOUNT_PAGE == "true"' <<< "$config" > /dev/null
+          others=$(jq -c '[.services | to_entries[] | select(.key != "auth-service" and (.value | tostring | test("secret-ci"))) | .key]' <<< "$config")
+          echo "소셜 시크릿을 받는 다른 서비스: $others"
+          [ "$others" = '[]' ]
+
   alert-rules:
     runs-on: ubuntu-latest
     timeout-minutes: 10

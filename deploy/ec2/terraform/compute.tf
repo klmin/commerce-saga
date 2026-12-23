@@ -30,7 +30,7 @@ locals {
     # 실제 사용자 IP 로 rate limit·로그인 잠금을 센다(docker-compose.ec2.yml). CloudFront 는 사용자 주소를 붙인 뒤 넘기므로
     # 그 왼쪽(브라우저가 넣은 값)까지는 가지 않는다. 목록은 AWS 가 바꾼다: 가끔 apply 후 다시 배포한다
     "CDN_TRUSTED_PROXIES=${local.cdn ? join(",", sort([for e in data.aws_ec2_managed_prefix_list.cloudfront[0].entries : e.cidr])) : ""}",
-  ], [for k in sort(keys(var.alert_overrides)) : "${k}=${var.alert_overrides[k]}"], local.mode_env, local.observability_env, local.payment_env, [""]))
+  ], [for k in sort(keys(var.alert_overrides)) : "${k}=${var.alert_overrides[k]}"], local.mode_env, local.observability_env, local.payment_env, local.account_env, [""]))
 
   # 경보 문턱값 이름 (alert_overrides 검사). 프로필 파일이 기준이다: 이름을 더하면 여기도 따라온다
   alert_threshold_names = regexall("(?m)^(ALERT_[A-Z0-9_]+)=", file("${path.module}/../../../infra/prometheus/alert-profiles/prod.env"))[*][0]
@@ -43,6 +43,23 @@ locals {
     "TOSS_CLIENT_KEY=${var.toss_client_key}",
     "TOSS_SECRET_KEY_PARAM=${local.toss_secret_key_param}",
   ] : ["PAYMENT_GATEWAY=fake"]
+
+  # 이메일 인증·소셜 로그인 (ADR 0044). 메일은 이 리전의 SES 로 인스턴스 역할이 보낸다(키 없음).
+  # 소셜 client secret 은 토스 비밀 키처럼 SecureString 파라미터 이름만 넣고 값은 사람이 넣는다
+  social_secret_params = { for p in keys(var.social_providers) : p => "/${var.name}/ec2/${p}-client-secret" }
+  account_env = var.email_verification ? concat(
+    [
+      "EMAIL_VERIFICATION=true",
+      "MAIL_SENDER=ses",
+      "MAIL_SES_REGION=${var.region}",
+      "MAIL_FROM=${var.mail_from}",
+    ],
+    flatten([for p, app in var.social_providers : [
+      "AUTH_${upper(p)}_CLIENT_ID=${app.client_id}",
+      "AUTH_${upper(p)}_CLIENT_SECRET_PARAM=${local.social_secret_params[p]}",
+    ]]),
+    [for p, app in var.social_providers : "AUTH_KAKAO_SCOPES=${app.scopes}" if app.scopes != ""],
+  ) : ["EMAIL_VERIFICATION=false"]
 
   # Loki·Tempo S3 저장 (ADR 0040). deploy.sh 는 OBS_BUCKET 이 있으면 infra/docker-compose.obs-s3.yml 을 붙인다.
   # 리전은 버킷의 것(EC2 와 다를 수 있다). 키는 넣지 않는다: 인스턴스 역할(IMDS)로 간다

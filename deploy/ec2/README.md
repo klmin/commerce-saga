@@ -266,6 +266,85 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 - 비밀 키는 서버의 `docker inspect payment-service` 에는 보인다(root 만). 서버 셸에 들어올 수 있는 사람은 이미 DB 비밀번호도 본다
 - 되돌리기: `payment_gateway = "fake"` → apply → 다시 배포. 결제 대기 중이던 주문은 화면이 테스트 결제 버튼으로 바뀌고, 토스로 이미 승인된 주문의 취소·환불은 토스로 가지 않는다(가짜 PG 로 간다). 바꾸기 전에 진행 중인 주문이 없을 때 바꾼다
 
+## 이메일 인증·소셜 로그인 ([ADR 0044](../../docs/adr/0044-social-login-email-verification.md))
+
+기본은 꺼짐: 이메일 없이 가입하고 비밀번호 찾기·소셜 버튼·내 계정 메뉴가 없다. 이메일 인증을 켠 뒤 소셜 회사를 하나씩 더할 수 있다(소셜 가입은 이메일 인증으로 끝난다).
+
+> **SES 샌드박스에서 켜면 검증된 도메인(`@klmin.dev`) 주소로만 가입된다.** 다른 주소는 메일이 거절되어 "메일을 보내지 못했습니다"가 나온다. 밖의 사람도 가입하게 하려면 샌드박스 해제가 먼저다(계정 관리자, SES 콘솔 → Account dashboard)
+
+1. SES 준비: EC2 와 같은 리전에 `mail_from` 의 도메인 identity(DKIM 확인)
+2. 회사 콘솔에 앱을 등록한다. 리디렉션 URI 는 `https://<auth_domain>/social/callback/<회사>`
+
+   | 회사 | 콘솔 | 설정 |
+   |---|---|---|
+   | `google` | Google Cloud → API 및 서비스 → 사용자 인증 정보 | OAuth 클라이언트(웹 애플리케이션), 범위 `openid`·`email` |
+   | `kakao` | Kakao Developers | 카카오 로그인·OpenID Connect 켜기, client-id 는 REST API 키, 클라이언트 시크릿 켜기. 이메일 동의 항목은 비즈 앱만 → 아니면 `scopes = "openid"` |
+   | `naver` | NAVER Developers | 네이버 로그인, 받을 항목은 이메일만. 검수 전에는 등록한 테스트 계정만 로그인된다 |
+
+3. client secret 을 SecureString 으로 넣는다. 이름은 `/<name>/ec2/<회사>-client-secret` 이고 리전은 EC2 와 같다. 값이 셸 기록에 남지 않게 입력받는다
+   ```bash
+   read -rs SECRET   # 붙여 넣고 Enter (화면에 안 보임)
+   aws ssm put-parameter --region <EC2 리전> --name /commerce-saga/ec2/google-client-secret \
+     --type SecureString --value "$SECRET" --overwrite
+   unset SECRET
+   ```
+4. AWS 설정을 바꾼다. **인프라를 이 Terraform 으로 만들었는지에 따라 다르다**
+
+   **Terraform 으로 만든 환경**: `terraform.tfvars` 에 넣고(client-id 는 공개 값) `terraform apply`. 사이트 설정, 인스턴스 역할 권한, CloudFront·ALB 의 `/account/*`·`/social/*` 가 함께 바뀐다
+   ```hcl
+   email_verification = true
+   social_providers = {
+     google = { client_id = "....apps.googleusercontent.com" }
+     kakao  = { client_id = "...", scopes = "openid" }   # 비즈 앱이면 scopes 를 뺀다
+     naver  = { client_id = "..." }
+   }
+   ```
+
+   **콘솔로 만든 환경**(실제 사이트, [PROGRESS 4-9절](../../docs/PROGRESS.md)): `terraform apply` 를 하지 않는다. state 에 없는 자원을 모두 새로 만들려 한다. 아래를 **순서대로** 한다. 앞단 경로보다 사이트 설정을 먼저 바꾸면 코드 요청이 S3 로 가서 새 가입이 막힌다
+   1. ALB 443 리스너에 규칙 추가: 조건은 다른 auth-service 규칙과 같은 원본 확인 헤더 + Host `<auth_domain>` + 경로 `/account/*`·`/social/*`, 전달은 auth-service 대상 그룹, 우선순위는 마지막 403 규칙보다 앞
+   2. CloudFront 동작 둘 추가(`/account/*`, `/social/*`): 다른 서버 경로 동작(예: `/sessions/*`)과 같게. ALB 원본, 메서드 7개, CachingDisabled, AllViewer, viewer request 에 앞단 헤더를 지우는 Function
+   3. 배포가 끝나면 확인. `401` 이면 auth-service 까지 간 것이다. `200 text/html` 이면 아직 S3 로 가고(CloudFront 동작), `403` 이면 ALB 규칙이 없다
+      ```bash
+      curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<auth_domain>/account/profile
+      ```
+   4. 인스턴스 역할에 인라인 정책 추가(계정 id·리전·도메인을 바꾸고, 켜는 회사의 파라미터만 적는다)
+      ```json
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "ses:SendEmail",
+            "Resource": "arn:aws:ses:<리전>:<계정>:identity/klmin.dev",
+            "Condition": { "StringEquals": { "ses:FromAddress": "no-reply@klmin.dev" } }
+          },
+          {
+            "Effect": "Allow",
+            "Action": "ssm:GetParameter",
+            "Resource": ["arn:aws:ssm:<리전>:<계정>:parameter/commerce-saga/ec2/google-client-secret"]
+          }
+        ]
+      }
+      ```
+   5. 사이트 설정 파라미터(`site-env`)에 줄을 더한다. 켜지 않는 회사의 줄은 뺀다
+      ```
+      EMAIL_VERIFICATION=true
+      MAIL_SENDER=ses
+      MAIL_SES_REGION=<SES 리전>
+      AUTH_GOOGLE_CLIENT_ID=....apps.googleusercontent.com
+      AUTH_GOOGLE_CLIENT_SECRET_PARAM=/commerce-saga/ec2/google-client-secret
+      AUTH_KAKAO_CLIENT_ID=...
+      AUTH_KAKAO_CLIENT_SECRET_PARAM=/commerce-saga/ec2/kakao-client-secret
+      AUTH_KAKAO_SCOPES=openid
+      AUTH_NAVER_CLIENT_ID=...
+      AUTH_NAVER_CLIENT_SECRET_PARAM=/commerce-saga/ec2/naver-client-secret
+      ```
+5. deploy-ec2 를 다시 돌린다. auth-service·gateway 를 다시 만드는 약 1분 동안 로그인·API 가 끊긴다. 설정이 일부만 있거나 켠 회사의 시크릿이 없으면 컨테이너를 바꾸기 전에 멈춘다(값은 출력하지 않는다)
+6. 확인: 가입 화면에서 코드 메일이 오는지, 회사마다 로그인 → 가입 마무리 → 내 계정에서 연결·해제
+
+- 회사 하나만 끄기: `social_providers`(콘솔 환경은 사이트 설정의 그 회사 줄)에서 빼고 → 다시 배포. 그 회사로만 가입한 회원은 로그인할 수 없게 된다
+- 모두 되돌리기: 두 변수(콘솔 환경은 위에서 더한 줄)를 지우고 → 다시 배포. 앞단 경로는 그대로 둬도 된다. 이미 인증한 이메일과 연결은 DB 에 남는다
+
 ## 운영
 
 ```bash
