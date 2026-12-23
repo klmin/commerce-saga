@@ -32,17 +32,20 @@ admin_put() { # path json
   curl -sf -X PUT "$GATEWAY_URL/api/admin/products/$PRODUCT_ID$1" -H "$(auth "$ADMIN")" \
     -H 'Content-Type: application/json' -d "$2" > /dev/null
 }
-order() { # key unitPrice → "status body". Gateway rate limit(429)은 서비스에 가기 전 거절이라 기다렸다 다시 보낸다
+order() { # key unitPrice [본문에 더할 필드] → "status body". Gateway rate limit(429)은 서비스에 가기 전 거절이라 기다렸다 다시 보낸다
   local out _
   for _ in $(seq 1 30); do
     out=$(curl -s -w '\n%{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$USER_ID")" \
       -H 'Content-Type: application/json' -H "Idempotency-Key: $1" \
-      -d "{\"lines\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1,\"unitPrice\":$2}],\"pointAmount\":0}")
+      -d "{\"lines\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1,\"unitPrice\":$2}],\"pointAmount\":0${3:-}}")
     [ "$(tail -n1 <<< "$out")" = 429 ] || break
     sleep 1
   done
   echo "$(tail -n1 <<< "$out") $(head -n -1 <<< "$out")"
 }
+
+# 조회라 다시 보내도 된다. curl --retry 는 429·5xx 를 다시 시도한다 (CI 는 사용자별 초당 5건이라 앞 단계의 요청에 걸릴 수 있다)
+get_cart() { curl -sf --retry 10 --retry-delay 1 "$GATEWAY_URL/api/cart" -H "$(auth "$USER_ID")"; }
 
 original=$(curl -sf "$GATEWAY_URL/api/products/$PRODUCT_ID" | field price)
 [ -n "$original" ] || fail "상품 $PRODUCT_ID 조회 실패 (product-service·Gateway 확인)"
@@ -79,16 +82,15 @@ ok "같은 키 재요청은 같은 주문 (200)"
 pay_order "$GATEWAY_URL/api" "$order_id" -H "$(auth "$USER_ID")" || fail "주문 …${order_id: -8} 결제 인증 실패"
 
 echo "== 14e. 장바구니: 가격 변경 표시, 장바구니 주문은 주문한 줄을 뺀다"
-cart=$(curl -sf "$GATEWAY_URL/api/cart" -H "$(auth "$USER_ID")")
+cart=$(get_cart) || fail "장바구니 조회 실패"
 grep -q "\"productId\":\"$PRODUCT_ID\",[^}]*\"addedPrice\":$original,\"currentPrice\":$changed,[^}]*\"priceChanged\":true" <<< "$cart" \
   || fail "장바구니에 가격 변경이 보이지 않음: $cart"
 ok "장바구니 담을 때 $original → 지금 $changed"
-out=$(curl -s -w '\n%{http_code}' -X POST "$GATEWAY_URL/api/orders" -H "$(auth "$USER_ID")" -H 'Content-Type: application/json' \
-  -d "{\"lines\":[{\"productId\":\"$PRODUCT_ID\",\"quantity\":1,\"unitPrice\":$changed}],\"pointAmount\":0,\"fromCart\":true}")
-[ "$(tail -n1 <<< "$out")" = 201 ] || fail "장바구니 주문 → $(tail -n1 <<< "$out")"
-cart_order=$(head -n -1 <<< "$out" | field orderId)
+read -r code body <<< "$(order "cart-$(date +%s%N)" "$changed" ',"fromCart":true')"
+[ "$code" = 201 ] || fail "장바구니 주문 → $code (기대 201): $body"
+cart_order=$(field orderId <<< "$body")
 pay_order "$GATEWAY_URL/api" "$cart_order" -H "$(auth "$USER_ID")" || fail "장바구니 주문 결제 인증 실패"
-cart=$(curl -sf "$GATEWAY_URL/api/cart" -H "$(auth "$USER_ID")")
+cart=$(get_cart) || fail "장바구니 조회 실패"
 grep -q "\"productId\":\"$PRODUCT_ID\"," <<< "$cart" && fail "주문한 상품이 장바구니에 남음: $cart"
 ok "장바구니 주문 201, 주문한 줄이 빠짐"
 
