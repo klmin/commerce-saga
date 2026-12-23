@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
  * 회원 애그리거트. 비밀번호는 해시만 가진다(원문 검증은 {@link PasswordPolicy}).
  *
  * @param id    가입할 때 앱이 만든 UUIDv7 (ADR 0018)
+ * @param loginId  로그인 아이디. 소셜로만 가입한 회원은 비밀번호와 함께 없다(null, ADR 0044)
  * @param nickname 화면에 보일 이름
  * @param email 코드로 인증한 이메일. 이메일 인증 전에 가입한 회원은 없다(null, ADR 0044)
  */
@@ -22,8 +23,9 @@ public record User(UserId id, String loginId, String passwordHash, Nickname nick
 
     public User {
         Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(loginId, "loginId");
-        Objects.requireNonNull(passwordHash, "passwordHash");
+        if ((loginId == null) != (passwordHash == null)) {
+            throw new IllegalArgumentException("아이디와 비밀번호는 함께 있거나 함께 없어야 한다");
+        }
         Objects.requireNonNull(nickname, "nickname");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(createdAt, "createdAt");
@@ -43,6 +45,12 @@ public record User(UserId id, String loginId, String passwordHash, Nickname nick
         return new User(id, normalized, passwordHash, nickname, null, EnumSet.of(Role.USER), UserStatus.ACTIVE, now, now);
     }
 
+    /** 소셜 로그인으로 가입한 새 회원. 아이디·비밀번호 대신 인증한 이메일이 늘 있다 */
+    public static User registerSocial(UserId id, Nickname nickname, VerifiedEmail email, Instant now) {
+        Objects.requireNonNull(email, "email");
+        return new User(id, null, null, nickname, email, EnumSet.of(Role.USER), UserStatus.ACTIVE, now, now);
+    }
+
     /** 아이디는 대소문자를 구분하지 않는다 (로그인할 때도 같은 규칙으로 바꿔 찾는다) */
     public static String normalizeLoginId(String loginId) {
         return loginId == null ? "" : loginId.strip().toLowerCase(java.util.Locale.ROOT);
@@ -55,6 +63,10 @@ public record User(UserId id, String loginId, String passwordHash, Nickname nick
     /** 새 비밀번호의 해시. 원문 규칙은 {@link PasswordPolicy} 가 먼저 본다 */
     public User withPasswordHash(String newHash, Instant now) {
         return new User(id, loginId, newHash, nickname, email, roles, status, createdAt, now);
+    }
+
+    public boolean hasPassword() {
+        return passwordHash != null;
     }
 
     public boolean isActive() {

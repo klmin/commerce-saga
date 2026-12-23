@@ -2,7 +2,9 @@ package com.klmin.commerce.authservice.auth.domain;
 
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
 
+import java.text.Normalizer;
 import java.util.List;
+import java.util.Locale;
 import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
 
@@ -13,6 +15,9 @@ import java.util.regex.Pattern;
 public record Nickname(String value) {
 
     private static final Pattern FORMAT = Pattern.compile("[가-힣A-Za-z0-9_ ]{2,20}");
+
+    /** 운영자로 보이는 이름. 띄어쓰기·밑줄·대소문자로 피해 가지 못하게 지우고 비교한다 */
+    private static final List<String> RESERVED = List.of("관리자", "운영자", "orderly");
 
     // V7__user_nickname.sql 의 기본값에도 같은 낱말이 있다. 여기를 바꿔도 머지된 마이그레이션은 고치지 않는다
     private static final List<String> ADJECTIVES = List.of("느긋한", "다정한", "씩씩한", "반가운", "상냥한", "포근한",
@@ -25,13 +30,24 @@ public record Nickname(String value) {
 
     public Nickname {
         if (value == null || !FORMAT.matcher(value).matches()) {
-            throw new DomainValidationException("닉네임은 한글·영문·숫자·밑줄 2~20자입니다.");
+            throw new DomainValidationException("닉네임은 한글·영문·숫자·공백·밑줄 2~20자입니다.");
         }
     }
 
     /** 예: {@code 느긋한 고래 4821} */
     public static Nickname random(RandomGenerator random) {
         return new Nickname("%s %s %04d".formatted(pick(ADJECTIVES, random), pick(ANIMALS, random), random.nextInt(10_000)));
+    }
+
+    /** 회원이 직접 정한 이름. 앞뒤 공백을 지우고 이어진 공백은 하나로 줄인다 */
+    public static Nickname chosen(String raw) {
+        // macOS 는 한글을 자모로 풀어 보내기도 한다(NFD)
+        String value = raw == null ? "" : Normalizer.normalize(raw, Normalizer.Form.NFC).strip().replaceAll("\\s+", " ");
+        String compact = value.replaceAll("[ _]", "").toLowerCase(Locale.ROOT);
+        if (RESERVED.stream().anyMatch(compact::contains)) {
+            throw new DomainValidationException("사용할 수 없는 닉네임입니다.");
+        }
+        return new Nickname(value);
     }
 
     private static String pick(List<String> words, RandomGenerator random) {

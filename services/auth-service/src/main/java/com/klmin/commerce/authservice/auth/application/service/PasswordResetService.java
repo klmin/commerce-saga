@@ -50,6 +50,16 @@ public class PasswordResetService implements ResetPasswordUseCase {
     public void sendResetCode(SendEmailCodeCommand command) {
         EmailAddress email = EmailAddress.of(command.email());
         Optional<User> found = users.findByEmail(email);
+        if (found.isPresent() && !found.get().hasPassword()) {
+            emailVerification.send(EmailCodePurpose.PASSWORD_RESET, email, command.clientIp(), (code, ttl) ->
+                    new Mail(email.value(), "[Orderly] 비밀번호 재설정 안내", """
+                            소셜 로그인으로 가입한 계정이라 비밀번호가 없습니다.
+
+                            로그인 화면에서 가입할 때 쓴 소셜 로그인 버튼을 눌러 주세요.
+                            직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다.
+                            """));
+            return;
+        }
         emailVerification.send(EmailCodePurpose.PASSWORD_RESET, email, command.clientIp(), (code, ttl) -> found
                 .map(user -> new Mail(email.value(), "[Orderly] 비밀번호 재설정 인증 코드 " + code, """
                         Orderly 비밀번호 재설정 인증 코드: %s
@@ -76,8 +86,8 @@ public class PasswordResetService implements ResetPasswordUseCase {
         PasswordPolicy.validate(command.newPassword());
         EmailAddress email = emailVerification
                 .verify(EmailCodePurpose.PASSWORD_RESET, command.email(), command.emailCode()).address();
-        // 가입되지 않은 이메일의 코드는 보낸 적이 없다. 우연히 맞혀도 틀린 코드와 같게 답한다
-        User user = users.findByEmail(email).orElseThrow(InvalidEmailCodeException::new);
+        // 가입되지 않았거나 비밀번호가 없는(소셜 전용) 이메일의 코드는 보낸 적이 없다. 우연히 맞혀도 틀린 코드와 같게 답한다
+        User user = users.findByEmail(email).filter(User::hasPassword).orElseThrow(InvalidEmailCodeException::new);
         users.save(user.withPasswordHash(passwordHasher.hash(command.newPassword()), clock.instant()));
         int ended = devices.logoutAll(user.id().value());
         // 옛 비밀번호를 틀린 횟수로 새 비밀번호의 로그인을 막지 않게

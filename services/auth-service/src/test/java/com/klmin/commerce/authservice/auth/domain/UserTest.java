@@ -32,6 +32,18 @@ class UserTest {
         assertThatThrownBy(() -> UserId.of(null)).isInstanceOf(NullPointerException.class);
     }
 
+    @Test
+    void 소셜로_가입한_회원은_아이디와_비밀번호가_없고_둘_중_하나만_있을_수는_없다() {
+        VerifiedEmail email = new VerifiedEmail(new EmailAddress("me@example.com"), NOW);
+        User user = User.registerSocial(ID, NICKNAME, email, NOW);
+
+        assertThat(user.loginId()).isNull();
+        assertThat(user.hasPassword()).isFalse();
+        assertThat(user.roles()).containsExactly(Role.USER);
+        assertThatThrownBy(() -> user.withPasswordHash("hash", NOW)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> User.registerSocial(ID, NICKNAME, null, NOW)).isInstanceOf(NullPointerException.class);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"abc", "has space", "한글아이디", "dash-not-allowed", "a234567890123456789012345678901"})
     void 아이디_규칙에_맞지_않으면_거부(String loginId) {

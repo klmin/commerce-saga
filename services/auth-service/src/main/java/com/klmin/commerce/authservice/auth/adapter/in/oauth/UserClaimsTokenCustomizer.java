@@ -67,7 +67,9 @@ class UserClaimsTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCont
         // List.of 계열(ImmutableCollections)은 없다
         context.getClaims().claim("roles", new ArrayList<>(user.roles().stream().sorted().toList()));
         if (idToken) {
-            context.getClaims().claim(StandardClaimNames.PREFERRED_USERNAME, user.loginId());
+            if (user.loginId() != null) {
+                context.getClaims().claim(StandardClaimNames.PREFERRED_USERNAME, user.loginId());
+            }
             context.getClaims().claim(StandardClaimNames.NICKNAME, user.nickname());
         }
         if (context.getAuthorization() != null) {

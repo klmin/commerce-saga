@@ -127,6 +127,18 @@ class PasswordResetServiceTest {
     }
 
     @Test
+    void 소셜로만_가입한_회원에게는_코드_없이_소셜_로그인을_안내한다() {
+        String email = "social@example.com";
+        users.save(User.registerSocial(UserId.of(UUID.randomUUID()), new Nickname("푸른 고래"),
+                new VerifiedEmail(new EmailAddress(email), NOW), NOW));
+        sendCode(email);
+
+        assertThat(mailbox.sent).singleElement().satisfies(mail ->
+                assertThat(mail.subject() + mail.text()).contains("소셜 로그인으로 가입한 계정").doesNotContainPattern("[0-9]"));
+        assertThatThrownBy(() -> reset(email, "123456", "new-password")).isInstanceOf(InvalidEmailCodeException.class);
+    }
+
+    @Test
     void 옛_비밀번호를_틀려_잠겼어도_바꾸면_로그인할_수_있다() {
         String client = AuthService.clientKey("alice", CLIENT);
         String account = AuthService.accountKey("alice");

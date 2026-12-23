@@ -32,10 +32,10 @@ class UserJpaEntity {
     @Id
     private UUID id;
 
-    @Column(name = "login_id", nullable = false, length = 30)
+    @Column(name = "login_id", length = 30)
     private String loginId;
 
-    @Column(name = "password_hash", nullable = false, length = 100)
+    @Column(name = "password_hash", length = 100)
     private String passwordHash;
 
     @Column(nullable = false, length = 20)
