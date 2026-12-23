@@ -5,6 +5,7 @@ import com.klmin.commerce.authservice.auth.application.port.out.EmailCodePort;
 import com.klmin.commerce.authservice.auth.application.port.out.RateLimitPort;
 import com.klmin.commerce.authservice.auth.application.port.out.UserPort;
 import com.klmin.commerce.authservice.auth.domain.EmailAddress;
+import com.klmin.commerce.authservice.auth.domain.Nickname;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
@@ -268,7 +269,7 @@ class EmailVerificationIntegrationTest {
 
     private static User user(String loginId, String email) {
         Instant now = Instant.parse("2026-12-23T00:00:00Z");
-        User user = User.register(UserId.of(UUID.randomUUID()), loginId, "hash", now);
+        User user = User.register(UserId.of(UUID.randomUUID()), loginId, "hash", new Nickname("느긋한 고래 4821"), now);
         return email == null ? user : user.withEmail(new VerifiedEmail(new EmailAddress(email), now));
     }
 }

@@ -10,6 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * 화면(SPA)이 지금 로그인한 사용자를 알 때 쓴다 (5-3, ADR 0017). SPA 는 토큰을 모르므로 BFF 세션의 사용자를 여기서 읽는다.
@@ -36,7 +37,8 @@ class MeController {
                 .distinct()
                 .sorted()
                 .toList();
-        return new Me(userId(authentication.getName()), loginId(authentication), roles, devicesUrl);
+        return new Me(userId(authentication.getName()), claim(authentication, OidcUser::getPreferredUsername),
+                claim(authentication, OidcUser::getNickName), roles, devicesUrl);
     }
 
     /** 토큰의 sub 는 auth-service 가 정한 userId(UUID) 다. 아니면 이 Gateway 가 받을 토큰이 아니므로 401 */
@@ -48,12 +50,12 @@ class MeController {
         }
     }
 
-    /** 화면에 보일 로그인 아이디 (ID 토큰). Bearer 토큰으로 부르거나 이 클레임이 생기기 전에 로그인한 세션이면 null */
-    private static String loginId(Authentication authentication) {
-        return authentication.getPrincipal() instanceof OidcUser user ? user.getPreferredUsername() : null;
+    /** ID 토큰의 값. Bearer 토큰으로 부르거나 이 클레임이 생기기 전에 로그인한 세션이면 null */
+    private static String claim(Authentication authentication, Function<OidcUser, String> claim) {
+        return authentication.getPrincipal() instanceof OidcUser user ? claim.apply(user) : null;
     }
 
-    /** devicesUrl: 로그인 기기 화면을 여는 주소. 화면은 SAS 주소를 모르므로 Gateway 가 알려 준다 */
-    record Me(UUID userId, String loginId, List<String> roles, String devicesUrl) {
+    /** nickname: 화면에 보일 이름. devicesUrl: 로그인 기기 화면을 여는 주소. 화면은 SAS 주소를 모르므로 Gateway 가 알려 준다 */
+    record Me(UUID userId, String loginId, String nickname, List<String> roles, String devicesUrl) {
     }
 }

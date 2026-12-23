@@ -5,6 +5,7 @@ import com.klmin.commerce.authservice.auth.application.InvalidEmailCodeException
 import com.klmin.commerce.authservice.auth.application.port.in.ResetPasswordCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.SendEmailCodeCommand;
 import com.klmin.commerce.authservice.auth.domain.EmailAddress;
+import com.klmin.commerce.authservice.auth.domain.Nickname;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
@@ -56,7 +57,7 @@ class PasswordResetServiceTest {
 
     @BeforeEach
     void setUp() {
-        users.save(User.register(USER, "alice", "hashed:old-password", NOW)
+        users.save(User.register(USER, "alice", "hashed:old-password", new Nickname("느긋한 고래 4821"), NOW)
                 .withEmail(new VerifiedEmail(new EmailAddress(EMAIL), NOW)));
     }
 
