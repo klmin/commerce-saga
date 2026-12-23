@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { submitPayment } from "@/api/orders";
+import type { Processing } from "@/components/processing-notice";
 import { paymentErrorMessage } from "@/lib/payments/payment-errors";
 import { parsePaymentSuccess, paymentFailureText } from "@/lib/payments/toss-return";
 
@@ -38,7 +39,11 @@ export function PaymentSuccessPage() {
     submitPayment(orderId, result)
       .then(async () => {
         await queryClient.invalidateQueries({ queryKey: ["order", orderId] });
-        navigate(`/orders/${encodeURIComponent(orderId)}`, { replace: true });
+        // 승인 결과가 날 때까지 주문 화면이 같은 안내를 이어서 보인다
+        navigate(`/orders/${encodeURIComponent(orderId)}`, {
+          replace: true,
+          state: { processing: "payment" satisfies Processing },
+        });
       })
       .catch((e: unknown) => setError(paymentErrorMessage(e)));
   }, [orderId, result, navigate, queryClient]);

@@ -1,8 +1,8 @@
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import {
   cancelOrder,
@@ -15,6 +15,7 @@ import {
 import { productNames } from "@/api/products";
 import { OrderStatusBadge } from "@/components/order-status-badge";
 import { CheckoutPanel } from "@/components/checkout-panel";
+import { ProcessingNotice, type Processing } from "@/components/processing-notice";
 import { LoadError, Page } from "@commerce/ui/page";
 import { SagaStepList, SagaTimeline } from "@/components/saga-progress";
 import { OrderDetailSkeleton } from "@commerce/ui/skeletons";
@@ -304,6 +305,19 @@ function Cancellations({
 function OrderDetail({ orderId }: { orderId: string }) {
   const queryClient = useQueryClient();
   const [done, setDone] = useState(false);
+  // 결제·취소를 냈으면 결과가 날 때까지 주문 화면 대신 안내를 보인다. 토스 결제창에서 돌아온 화면은 이 상태로 넘겨준다
+  const location = useLocation();
+  const [processing, setProcessing] = useState<Processing | null>(
+    (location.state as { processing?: Processing } | null)?.processing ?? null,
+  );
+  const showProgress = useCallback(() => setProcessing(null), []);
+  // 넘겨받은 상태는 한 번만 쓴다: 남겨 두면 나중에 새로고침할 때 끝난 결제를 또 확인 중이라고 보인다
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (location.state) {
+      void navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location, navigate]);
   const polling = usePolling(!done);
   const order = useQuery({
     queryKey: ["order", orderId],
@@ -339,6 +353,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
   if (finished && !done) {
     setDone(true);
   }
+  if (finished && processing) {
+    setProcessing(null);
+  }
   // 캐시된 완료 주문으로 멈춘 뒤 다시 읽어 보니 (다른 탭 등에서) 취소가 진행 중이면 갱신을 다시 시작한다
   if (cancelling && done) {
     setDone(false);
@@ -361,6 +378,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
       />
     );
   }
+  if (processing && !finished) {
+    return <ProcessingNotice kind={processing} onSkip={showProgress} />;
+  }
   if (!order.data || !saga.data) {
     return <OrderDetailSkeleton />;
   }
@@ -370,6 +390,14 @@ function OrderDetail({ orderId }: { orderId: string }) {
   // 취소가 접수되면 끝났던 주문도 다시 진행되므로 갱신을 다시 시작한다
   function onCancelRequested(updated: Order) {
     queryClient.setQueryData(["order", orderId], updated);
+    setProcessing("cancel");
+    refresh();
+  }
+
+  function onPaymentSettled(accepted: boolean) {
+    if (accepted) {
+      setProcessing("payment");
+    }
     refresh();
   }
 
@@ -457,7 +485,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
               orderId={order.data.orderId}
               orderName={orderTitle(order.data, names.data)}
               amount={order.data.paidAmount}
-              onSettled={refresh}
+              onSettled={onPaymentSettled}
             />
           )}
           {order.data.cancelReason && (

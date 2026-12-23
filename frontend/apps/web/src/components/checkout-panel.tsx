@@ -14,7 +14,7 @@ export function CheckoutPanel({
   orderId: string;
   orderName: string;
   amount: number;
-  onSettled: () => void;
+  onSettled: (accepted: boolean) => void;
 }) {
   // 설정은 서버가 떠 있는 동안 바뀌지 않는다
   const config = useQuery({

@@ -18,8 +18,8 @@ export function PaymentPanel({
 }: {
   orderId: string;
   amount: number;
-  /** 접수됐거나(200·202) 거절됐을 때(409) 부른다: 주문·Saga 를 다시 읽는다 */
-  onSettled: () => void;
+  /** 접수됐거나(200·202, true) 거절됐을 때(409, false) 부른다: 주문·Saga 를 다시 읽는다 */
+  onSettled: (accepted: boolean) => void;
 }) {
   const [pending, setPending] = useState(false);
   // 접수되면 Saga 가 결제로 넘어가 이 칸이 사라질 때까지 다시 누를 수 없다
@@ -32,11 +32,11 @@ export function PaymentPanel({
     try {
       await submitPayment(orderId, { paymentKey: `test-${uuid()}`, amount });
       setSubmitted(true);
-      onSettled();
+      onSettled(true);
     } catch (e) {
       setError(paymentErrorMessage(e));
       if (e instanceof ApiError && e.status === 409) {
-        onSettled();
+        onSettled(false);
       }
     } finally {
       setPending(false);
