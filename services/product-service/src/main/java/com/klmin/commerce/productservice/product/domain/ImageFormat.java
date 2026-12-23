@@ -4,7 +4,7 @@ import com.klmin.commerce.productservice.common.error.DomainValidationException;
 
 /**
  * 상품 이미지 형식 (ADR 0021). 관리자가 올릴 수 있는 것은 jpg·png·webp 뿐이고, 형식은 파일 이름·Content-Type 이 아니라
- * 파일 앞부분(시그니처)으로 정한다. SVG 는 저장소에 들어 있는 시드 이미지만 (스크립트를 담을 수 있어 업로드는 받지 않는다)
+ * 파일 앞부분(시그니처)으로 정한다. SVG 는 예전 시드 이미지(V6 전)로 저장소에 남아 있는 것만 읽어 준다 (스크립트를 담을 수 있어 업로드는 받지 않는다)
  */
 public enum ImageFormat {
 

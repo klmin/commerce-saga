@@ -176,7 +176,7 @@ scripts/dlt.sh list inventory.command.DLT                  # 처리 못 한 메�
 - 시드 데이터(로컬 개발용)
   - 로그인: `user1`~`user4`, `admin`(관리자), 비밀번호 `local-dev-pass`. 운영은 `AUTH_FLYWAY_LOCATIONS=classpath:db/migration` 으로 시드를 뺀다
   - 포인트: user1~3 10,000P, user4 0P, 새로 가입하면 1,000P (auth.events → point-service)
-  - 상품 12개(카테고리별, 시드 이미지 포함): 1~3 재고 100, 4 재고 1, 5 품절, 6~12 재고 50
+  - 상품 25개(카테고리별, 상품 사진 포함): 1~3 재고 100, 4 재고 1, 5 품절, 6~25 재고 50
 - 기존 환경에 후속 9 를 올렸다면 `scripts/resend-product-cdc.sh` 로 상품 행을 다시 보내야 검색에 카테고리·이미지가 나온다
 
 k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [docs/ci-cd.md](docs/ci-cd.md).

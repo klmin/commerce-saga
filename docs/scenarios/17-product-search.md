@@ -52,7 +52,7 @@ k8s(kind): `KAFKA_EXEC="kubectl -n commerce exec -i commerce-dual-role-0 --" KAF
   ok  검색 503, 상품 목록·가격 변경은 정상
   ok  재개 뒤 가격 25502 반영 (색인 소비자가 제자리 재시도로 기다렸다가 처리)
 == 17f. 카테고리 필터·이미지 경로
-  ok  category=digital 에만 나오고, 이미지 /products/01900000-0000-7000-8000-000000000002/images/seed.svg 읽기 200
+  ok  category=digital 에만 나오고, 이미지 /products/01900000-0000-7000-8000-000000000002/images/seed.jpg 읽기 200
 시나리오 17 통과
 ```
 
