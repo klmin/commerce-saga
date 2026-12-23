@@ -60,6 +60,10 @@ public record User(UserId id, String loginId, String passwordHash, Nickname nick
         return new User(id, loginId, passwordHash, nickname, verified, roles, status, createdAt, verified.verifiedAt());
     }
 
+    public User withNickname(Nickname chosen, Instant now) {
+        return new User(id, loginId, passwordHash, chosen, email, roles, status, createdAt, now);
+    }
+
     /** 새 비밀번호의 해시. 원문 규칙은 {@link PasswordPolicy} 가 먼저 본다 */
     public User withPasswordHash(String newHash, Instant now) {
         return new User(id, loginId, newHash, nickname, email, roles, status, createdAt, now);

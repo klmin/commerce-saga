@@ -82,7 +82,7 @@ let pending: Promise<CsrfToken> | null = null;
  * 동시에 부르면 요청 하나를 같이 쓴다. 세션이 없는 브라우저가 둘을 함께 보내면 세션도 둘이 생겨, 받은 토큰과 남은 쿠키가
  * 어긋날 수 있다(개발 모드의 StrictMode 는 effect 를 두 번 돌린다)
  */
-function fetchCsrfOnce(): Promise<CsrfToken> {
+export function fetchCsrfOnce(): Promise<CsrfToken> {
   pending ??= fetchCsrf().finally(() => {
     pending = null;
   });

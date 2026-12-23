@@ -135,6 +135,7 @@ public interface MailSenderPort { void send(Mail mail); }
 - 실제 Google·Kakao·Naver 로그인은 CI 에서 자동으로 검증하지 않는다(가짜 OIDC 서버로 흐름만)
 - Kakao 이메일은 비즈 앱 전환이 필요하고, Naver 는 검수 전 등록한 테스트 계정만 로그인된다
 - SES 샌드박스를 풀기 전에는 `@klmin.dev` 가 아닌 주소로 메일을 보내지 못한다
+- 등록한 이메일을 바꾸거나 소셜 전용 회원이 아이디·비밀번호를 더하는 화면은 아직 없다
 - 공개 경로 `/social/*` 가 서버 경로 목록 세 곳에 더해진다
 
 ## 구현 메모
@@ -147,7 +148,7 @@ public interface MailSenderPort { void send(Mail mail); }
 | 44-2b | `user_identities`, 소셜 로그인(Google 먼저)과 가입 마무리·이메일 겹침 연결, 가짜 OIDC 서버로 시나리오, `/social/*` 경로 세 곳 |
 | 44-3 | Kakao(OIDC)·Naver(OAuth2 변환) |
 | 44-4 | 내 계정 화면: 이메일 등록, 로그인 수단 연결·해제, 닉네임 변경 |
-| 44-5 | EC2: SES 어댑터, SES identity·DNS, 인스턴스 역할 발송 권한, 세 회사 앱 등록과 client secret(SSM), CloudFront `/account/*`·`/social/*` 동작, 이메일 인증 켜기 |
+| 44-5 | EC2: SES 어댑터, SES identity·DNS, 인스턴스 역할 발송 권한, 세 회사 앱 등록과 client secret(SSM), CloudFront `/account/*`·`/social/*` 동작, 이메일 인증·내 계정 메뉴 켜기 |
 
 - 이메일 인증은 `auth.email-verification.enabled` 로 켜고 끈다. 로컬·CI·compose 는 켜고, 메일을 보낼 수 없는 EC2·k8s 는 44-5 까지 끈다(그동안 이메일 없이 가입). 화면은 `GET /csrf` 의 `emailVerification` 으로 칸을 보일지 정한다
 - 코드는 아이디·비밀번호 확인이 끝난 뒤에 쓴다. 아이디가 겹쳐 거절되면 같은 코드로 다시 가입할 수 있다
@@ -169,6 +170,20 @@ public interface MailSenderPort { void send(Mail mail); }
   - `provider_subject` 는 255자(OIDC `sub` 의 상한). 회사의 토큰은 사용자를 확인한 뒤 버린다
   - 소셜로만 가입한 회원은 아이디·비밀번호가 함께 비어 있다(DB check). ID token 에 `preferred_username` 이 없고, 비밀번호 재설정은 거절하고 소셜로 로그인하라는 메일을 보낸다
   - `AUTH_GOOGLE_CLIENT_ID` 가 비었거나 이메일 인증을 끈 환경은 소셜 로그인이 꺼지고 버튼도 없다(`GET /csrf` 의 `socialProviders`). EC2·k8s 는 44-5 까지 꺼 둔다
+- Kakao·Naver(44-3)
+  - Kakao 는 Google 과 같은 OIDC 라 설정만 다르다. 클라이언트 시크릿은 본문(`client_secret_post`)으로만 받아 세 회사 모두 그렇게 보낸다. `scope` 는 쉼표로 나눈다
+  - Naver 는 토큰 요청에도 `state` 를 보내고, 사용자 정보 API(`/v1/nid/me`)의 `response.id`·`response.email` 로 확인한다. 앞에서 변환하므로 뒤의 가입·연결은 회사를 가리지 않는다
+  - Kakao 의 이메일(`account_email`)은 비즈 앱만 동의 항목으로 켤 수 있다. 전환 전에 켜려면 `AUTH_KAKAO_SCOPES=openid`(이메일을 직접 넣는다). 이메일은 어느 회사든 없을 수 있고, 그때도 가입 마무리 화면에서 넣어 인증한다
+  - Naver 의 받을 항목은 콘솔에서 정하므로 `scope` 를 보내지 않는다. 실제 Kakao·Naver 와의 확인(특히 PKCE 매개변수를 받는지)은 앱을 등록하는 44-5 에서 한다
+  - 켜고 끄기는 회사마다 따로다(`AUTH_<회사>_CLIENT_ID`). 버튼 색은 회사의 버튼 지침을 따른다
+- 내 계정(44-4)
+  - 화면은 `/my-account`, API 는 `/account/profile`·`nickname`·`email`·`identities/{회사}`. 사용자 화면의 메뉴는 `GET /account/login` 을 연다(로그인을 거쳐 돌아온다)
+  - 연결은 CSRF 토큰이 있는 `POST /account/identities/{회사}` 가 세션에 표시(회원·회사·10분, 한 번)를 남긴 뒤에만 된다. 회사로 보내는 주소는 GET 이라, 표시가 없으면 다른 사이트가 그 주소를 열게 해 공격자의 소셜 계정을 붙일 수 있다
+  - 같은 회사의 계정은 하나만 연결한다. 가입 마무리의 이메일 연결로 둘이 붙었으면 하나의 수단으로 세고 함께 해제한다
+  - 회원을 고칠 때는 행을 잠근다. 동시에 온 비밀번호 재설정을 옛 값으로 덮어쓰지 않고, 수단 둘을 동시에 해제해 하나도 남지 않는 일이 없다
+  - 이메일은 비어 있을 때만 등록한다. 바꾸기는 비밀번호 재설정의 수신처를 바꾸는 일이라 본인 재확인과 함께 정해야 하고, 지금은 없다
+  - 바꾼 닉네임은 새 ID token 부터 보인다. 다른 화면의 헤더는 다음 로그인이나 토큰 갱신(최대 15분) 뒤에 바뀐다
+  - EC2 는 CloudFront 에 `/account/*` 를 적용하는 44-5 까지 메뉴를 감춘다(`GATEWAY_ACCOUNT_PAGE=false`)
 - SES 어댑터는 실제로 쓰는 44-5 로 옮겼다(그 전에는 확인할 곳이 없다)
 - 순서는 후속 29(토스 결제, ADR 0043) 다음
 - AWS 권한: kyungmin 에 `klmin.dev` identity 한정 SES 설정 권한(요청함, 2026-12-21), 앱 서버 역할에 `ses:SendEmail`(`ses:FromAddress` = `no-reply@klmin.dev`)는 44-5 때

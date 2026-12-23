@@ -51,4 +51,9 @@ class UserPersistenceAdapter implements UserPort {
     public Optional<User> findById(UserId id) {
         return repository.findById(id.value()).map(UserJpaEntity::toDomain);
     }
+
+    @Override
+    public Optional<User> findByIdForUpdate(UserId id) {
+        return repository.findByIdForUpdate(id.value()).map(UserJpaEntity::toDomain);
+    }
 }

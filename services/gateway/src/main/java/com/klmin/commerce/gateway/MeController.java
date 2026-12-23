@@ -22,10 +22,13 @@ import java.util.function.Function;
 class MeController {
 
     private final String devicesUrl;
+    private final String accountUrl;
 
     MeController(BffProperties properties) {
         // 로그인 기기 화면 (인증 화면 /devices, 후속 5-6). SSO 로그인돼 있으면 바로, 아니면 로그인을 거쳐 연다
         this.devicesUrl = properties.issuer() + "/sessions/login";
+        // 내 계정 화면 (인증 화면 /my-account, ADR 0044)
+        this.accountUrl = properties.accountPage() ? properties.issuer() + "/account/login" : null;
     }
 
     @GetMapping("/api/me")
@@ -38,7 +41,7 @@ class MeController {
                 .sorted()
                 .toList();
         return new Me(userId(authentication.getName()), claim(authentication, OidcUser::getPreferredUsername),
-                claim(authentication, OidcUser::getNickName), roles, devicesUrl);
+                claim(authentication, OidcUser::getNickName), roles, devicesUrl, accountUrl);
     }
 
     /** 토큰의 sub 는 auth-service 가 정한 userId(UUID) 다. 아니면 이 Gateway 가 받을 토큰이 아니므로 401 */
@@ -55,7 +58,7 @@ class MeController {
         return authentication.getPrincipal() instanceof OidcUser user ? claim.apply(user) : null;
     }
 
-    /** nickname: 화면에 보일 이름. devicesUrl: 로그인 기기 화면을 여는 주소. 화면은 SAS 주소를 모르므로 Gateway 가 알려 준다 */
-    record Me(UUID userId, String loginId, String nickname, List<String> roles, String devicesUrl) {
+    /** nickname: 화면에 보일 이름. devicesUrl·accountUrl: 로그인 기기·내 계정 화면을 여는 주소(내 계정을 끈 환경은 null). 화면은 SAS 주소를 모르므로 Gateway 가 알려 준다 */
+    record Me(UUID userId, String loginId, String nickname, List<String> roles, String devicesUrl, String accountUrl) {
     }
 }

@@ -49,13 +49,25 @@ services:
       AUTH_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1,${CDN_TRUSTED_PROXIES:-}
       # 실제 메일(SES)을 붙일 때까지 이메일 없이 가입한다 (ADR 0044 의 44-5 에서 켠다)
       AUTH_EMAIL_VERIFICATION_ENABLED: "false"
-      # app.yml 의 가짜 구글을 모두 지운다(소셜 로그인 꺼짐, 주소는 application.yml 의 실제 구글). 실제 앱의 값은 44-5 에서 넣는다
+      # app.yml 의 가짜 구글·카카오·네이버를 모두 지운다(소셜 로그인 꺼짐, 주소는 application.yml 의 실제 회사). 실제 앱의 값은 44-5 에서 넣는다
       AUTH_GOOGLE_CLIENT_ID: !reset null
       AUTH_GOOGLE_CLIENT_SECRET: !reset null
       AUTH_GOOGLE_ISSUER: !reset null
       AUTH_GOOGLE_AUTHORIZATION_URI: !reset null
       AUTH_GOOGLE_TOKEN_URI: !reset null
       AUTH_GOOGLE_JWK_SET_URI: !reset null
+      AUTH_KAKAO_CLIENT_ID: !reset null
+      AUTH_KAKAO_CLIENT_SECRET: !reset null
+      AUTH_KAKAO_ISSUER: !reset null
+      AUTH_KAKAO_AUTHORIZATION_URI: !reset null
+      AUTH_KAKAO_TOKEN_URI: !reset null
+      AUTH_KAKAO_JWK_SET_URI: !reset null
+      AUTH_KAKAO_SCOPES: !reset null
+      AUTH_NAVER_CLIENT_ID: !reset null
+      AUTH_NAVER_CLIENT_SECRET: !reset null
+      AUTH_NAVER_AUTHORIZATION_URI: !reset null
+      AUTH_NAVER_TOKEN_URI: !reset null
+      AUTH_NAVER_USER_INFO_URI: !reset null
       # 호스트 방식이라 앞 경로가 없다. X-Forwarded-Prefix 는 CloudFront Function 이 지우지만 한 겹 더 읽지 않는다 (ADR 0042 3절)
       SERVER_REQUEST_HEADER_FORWARDED_USEPREFIX: "false"
     ports: !override
@@ -126,6 +138,8 @@ services:
     environment:
       <<: *otel
       GATEWAY_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # CloudFront 에 /account/* 동작을 적용하는 44-5 까지 "내 계정" 링크를 감춘다 (ADR 0044)
+      GATEWAY_ACCOUNT_PAGE: "false"
       # infra/docker-compose.app.yml 의 값 + CloudFront 원본 주소(사이트 설정, ADR 0039). rate limit 이 실제 사용자 IP 로 센다
       GATEWAY_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1,${CDN_TRUSTED_PROXIES:-}
 
@@ -161,7 +175,7 @@ services:
   mailpit:
     profiles: [tools]
     ports: !reset []
-  # 아무나 로그인되는 가짜 회사라 서버에서는 띄우지 않는다 (auth-service 의 AUTH_GOOGLE_* 도 지운다)
+  # 아무나 로그인되는 가짜 회사라 서버에서는 띄우지 않는다 (auth-service 의 AUTH_GOOGLE_*·AUTH_KAKAO_*·AUTH_NAVER_* 도 지운다)
   mock-oidc:
     profiles: [tools]
     ports: !reset []

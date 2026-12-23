@@ -12,6 +12,7 @@ import com.klmin.commerce.authservice.auth.application.port.out.SocialIdentityPo
 import com.klmin.commerce.authservice.auth.application.port.out.UserPort;
 import com.klmin.commerce.authservice.auth.domain.EmailAddress;
 import com.klmin.commerce.authservice.auth.domain.SocialIdentity;
+import com.klmin.commerce.authservice.auth.domain.SocialProvider;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 
@@ -85,10 +86,16 @@ final class InMemoryAuthPorts {
         public Optional<User> findById(UserId id) {
             return Optional.ofNullable(byId.get(id));
         }
+
+        @Override
+        public Optional<User> findByIdForUpdate(UserId id) {
+            return findById(id);
+        }
     }
 
     static final class SocialIdentities implements SocialIdentityPort {
         final Map<SocialIdentity, UserId> linked = new HashMap<>();
+        private final Map<SocialIdentity, Instant> linkedAts = new HashMap<>();
 
         @Override
         public Optional<UserId> findUser(SocialIdentity identity) {
@@ -100,6 +107,23 @@ final class InMemoryAuthPorts {
             if (linked.putIfAbsent(identity, userId) != null) {
                 throw new DuplicateSocialIdentityException();
             }
+            linkedAts.put(identity, linkedAt);
+        }
+
+        @Override
+        public Map<SocialProvider, Instant> findProviders(UserId userId) {
+            Map<SocialProvider, Instant> providers = new java.util.EnumMap<>(SocialProvider.class);
+            linked.forEach((identity, owner) -> {
+                if (owner.equals(userId)) {
+                    providers.put(identity.provider(), linkedAts.get(identity));
+                }
+            });
+            return providers;
+        }
+
+        @Override
+        public void unlink(UserId userId, SocialProvider provider) {
+            linked.entrySet().removeIf(e -> e.getValue().equals(userId) && e.getKey().provider() == provider);
         }
     }
 

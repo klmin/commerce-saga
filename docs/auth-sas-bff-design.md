@@ -165,9 +165,9 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
 | `/signup` | auth-service | 가입 폼 POST 처리 |
 | `/csrf` | auth-service | 인증 화면이 CSRF 토큰을 받음 |
 | `/sessions`, `/sessions/**` | auth-service | 로그인 기기 API (SSO 세션 쿠키로, 5-6) |
-| `/account/**` | auth-service | 계정 API: 가입 인증 코드 메일, 비밀번호 재설정 (ADR 0044) |
+| `/account/**` | auth-service | 계정 API: 가입 인증 코드 메일, 비밀번호 재설정, 내 계정(닉네임·이메일·로그인 수단) (ADR 0044) |
 | `/social/**` | auth-service | 소셜 로그인: 회사로 보내기·콜백, 가입 마무리·연결 API (ADR 0044) |
-| 그 외 (`/signin`, `/register`, `/password-reset`, `/social-signup`, `/devices`, 정적 파일) | 인증 화면(SPA) | 로그인·가입·비밀번호 재설정·소셜 가입 마무리·로그인 기기 화면. SPA fallback |
+| 그 외 (`/signin`, `/register`, `/password-reset`, `/social-signup`, `/my-account`, `/devices`, 정적 파일) | 인증 화면(SPA) | 로그인·가입·비밀번호 재설정·소셜 가입 마무리·내 계정·로그인 기기 화면. SPA fallback |
 
 화면 라우터는 위 서버 경로를 쓰지 않는다(경로 예약). 이 두 표가 원본이고, Caddyfile·Helm values·Vite 프록시는 이 표를 그대로 옮긴다(바꿀 때 같이 바꾼다).
 

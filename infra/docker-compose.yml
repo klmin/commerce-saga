@@ -16,7 +16,7 @@
 # - Redis      : localhost:6380 (auth-service 의 refresh token·로그인 실패 횟수. 6379 는 흔히 다른 Redis 가 써서 피함)
 # - RustFS     : S3 API http://localhost:9100, 콘솔 http://localhost:9101 (상품 이미지, ADR 0021. 9000 은 흔히 다른 저장소가 써서 피함)
 # - Mailpit    : 받은 메일 화면·API http://localhost:8025, SMTP localhost:1025 (가입 인증 코드. 밖으로 나가지 않는다, ADR 0044)
-# - mock-oidc  : 소셜 로그인 회사(구글) 자리의 가짜 OIDC 서버 http://localhost:8099 (아무 아이디나 넣으면 로그인된다, ADR 0044)
+# - mock-oidc  : 소셜 로그인 회사(구글·카카오·네이버) 자리의 가짜 OIDC 서버 http://localhost:8099 (아무 아이디나 넣으면 로그인된다, ADR 0044)
 # 포트는 infra/.env 로 바꿀 수 있다 (.env.example 참고). 계정·비밀번호는 로컬 개발용 값이다.
 name: commerce-saga
 
@@ -195,7 +195,7 @@ services:
       - "${MAILPIT_SMTP_PORT:-1025}:1025"
       - "${MAILPIT_PORT:-8025}:8025"
 
-  # 구글 자리에 두는 가짜 OIDC 서버 (ADR 0044). auth-service 를 infra/mock-oidc.env 로 띄우면 쓴다. 이미지에 healthcheck 를 둘 도구가 없다
+  # 구글·카카오·네이버 자리에 두는 가짜 OIDC 서버 (ADR 0044). auth-service 를 infra/mock-oidc.env 로 띄우면 쓴다. 이미지에 healthcheck 를 둘 도구가 없다
   mock-oidc:
     image: ghcr.io/navikt/mock-oauth2-server:8.1.0
     mem_limit: 256m

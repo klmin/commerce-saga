@@ -6,7 +6,6 @@ import com.klmin.commerce.authservice.auth.application.port.in.ManageDevicesUseC
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.CacheControl;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,12 +13,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 로그인 기기 API (후속 5-6). 인증 화면 SPA({@code /devices})가 SSO 세션 쿠키({@code AUTH_SESSION})로 부른다(토큰을 쓰지 않는다).
@@ -38,7 +35,7 @@ class DevicesController {
 
     @GetMapping
     ResponseEntity<List<DeviceResponse>> list(Authentication authentication, HttpServletRequest request) {
-        List<DeviceResponse> body = devices.devices(userId(authentication), DeviceSession.currentDeviceId(request))
+        List<DeviceResponse> body = devices.devices(UserPrincipal.require(authentication), DeviceSession.currentDeviceId(request))
                 .stream().map(DeviceResponse::of).toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
     }
@@ -46,14 +43,14 @@ class DevicesController {
     @DeleteMapping("/{deviceId}")
     ResponseEntity<Void> logout(@PathVariable String deviceId, Authentication authentication,
                                 HttpServletRequest request) {
-        devices.logout(userId(authentication), deviceId, DeviceSession.currentDeviceId(request));
+        devices.logout(UserPrincipal.require(authentication), deviceId, DeviceSession.currentDeviceId(request));
         return ResponseEntity.noContent().build();
     }
 
     /** 지금 기기를 뺀 모든 기기 로그아웃 */
     @DeleteMapping
     ResponseEntity<Void> logoutOthers(Authentication authentication, HttpServletRequest request) {
-        devices.logoutOthers(userId(authentication), DeviceSession.currentDeviceId(request));
+        devices.logoutOthers(UserPrincipal.require(authentication), DeviceSession.currentDeviceId(request));
         return ResponseEntity.noContent().build();
     }
 
@@ -64,12 +61,6 @@ class DevicesController {
     @GetMapping("/login")
     void openDevices(HttpServletRequest request, HttpServletResponse response) throws IOException {
         response.sendRedirect(request.getContextPath() + "/devices");
-    }
-
-    /** SSO 세션의 사용자는 우리 로그인 폼이 넣은 userId 다. 아니면 기기가 없는 사용자라 401 */
-    private static UUID userId(Authentication authentication) {
-        return UserPrincipal.userId(authentication.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "userId 로 로그인하지 않았습니다"));
     }
 
     record DeviceResponse(String id, boolean current, String userAgent, Instant loginAt, Instant lastSeenAt) {

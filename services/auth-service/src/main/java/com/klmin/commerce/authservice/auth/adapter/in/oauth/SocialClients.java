@@ -5,6 +5,8 @@ import com.klmin.commerce.authservice.auth.domain.SocialProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.oidc.IdTokenClaimNames;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -48,14 +50,16 @@ public class SocialClients {
         return ClientRegistration.withRegistrationId(provider.id())
                 .clientId(client.clientId())
                 .clientSecret(client.clientSecret())
+                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_POST) // Kakao 는 본문으로만 받는다
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .redirectUri(issuer + "/social/callback/" + provider.id())
-                .scope("openid", "email") // 이름·사진은 받지 않는다
+                .scope(client.scopes())
                 .authorizationUri(client.authorizationUri())
                 .tokenUri(client.tokenUri())
                 .jwkSetUri(client.jwkSetUri())
                 .issuerUri(client.issuer())
-                .userNameAttributeName("sub")
+                .userInfoUri(client.userInfoUri())
+                .userNameAttributeName(client.oidc() ? IdTokenClaimNames.SUB : NaverUserService.ID)
                 .build();
     }
 }

@@ -153,12 +153,12 @@ public class AuthorizationServerConfig {
         ExceptionMappingAuthenticationFailureHandler failure = new ExceptionMappingAuthenticationFailureHandler();
         failure.setDefaultFailureUrl("/signin?error");
         failure.setExceptionMappings(Map.of(LockedException.class.getName(), "/signin?error=locked"));
-        // 기기 API(/sessions, /sessions/{id})는 화면이 fetch 로 부른다: 로그인 화면 리다이렉트 대신 401.
-        // /sessions/login 은 브라우저가 여는 주소라 로그인 화면으로(로그인 뒤 돌아온다)
+        // 기기 API(/sessions, /sessions/{id})와 내 계정 API(/account/**)는 화면이 fetch 로 부른다: 로그인 화면 리다이렉트 대신 401.
+        // /sessions/login·/account/login 은 브라우저가 여는 주소라 로그인 화면으로(로그인 뒤 돌아온다)
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
-        RequestMatcher devicesApi = new AndRequestMatcher(
-                new OrRequestMatcher(paths.matcher("/sessions"), paths.matcher("/sessions/*")),
-                new NegatedRequestMatcher(paths.matcher("/sessions/login")));
+        RequestMatcher screenApi = new AndRequestMatcher(
+                new OrRequestMatcher(paths.matcher("/sessions"), paths.matcher("/sessions/*"), paths.matcher("/account/**")),
+                new NegatedRequestMatcher(new OrRequestMatcher(paths.matcher("/sessions/login"), paths.matcher("/account/login"))));
         return http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/csrf").permitAll()
@@ -181,7 +181,7 @@ public class AuthorizationServerConfig {
                         .failureHandler(failure)
                         .permitAll())
                 .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(
-                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), devicesApi))
+                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), screenApi))
                 // 로그인하면 세션 id 를 바꾸고(세션 고정 방지) 그 세션을 기기로 남긴다 (후속 5-6)
                 .sessionManagement(session -> session.sessionAuthenticationStrategy(
                         new CompositeSessionAuthenticationStrategy(

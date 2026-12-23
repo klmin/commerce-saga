@@ -143,6 +143,8 @@ gateway:
     # 로그인 뒤 return_to 가 없을 때·로그아웃 뒤 갈 곳. 절대 주소 또는 경로(경로 방식: / 와 /admin/)
     web-home: ${WEB_HOME:http://localhost:5173/}
     admin-home: ${ADMIN_HOME:http://localhost:5174/}
+    # 사용자 화면의 "내 계정" 링크 (ADR 0044). 앞단이 /account/* 를 auth-service 로 보내야 한다
+    account-page: ${GATEWAY_ACCOUNT_PAGE:true}
     # SAS 토큰 요청의 클라이언트 인증 키 (private_key_jwt, ADR 0033). 공개키는 /bff/jwks 로 내보내 auth-service 가 읽는다.
     # 1. 주입받은 키: private-key-location + key-id (k8s 는 Secret 을 파일로 마운트)
     # 2. 로컬 개발용 키 파일: 있으면 쓰고 없으면 만든다 (compose 는 볼륨)
