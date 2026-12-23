@@ -107,9 +107,9 @@ test("품절 상품은 주문 폼에서 수량을 넣을 수 없고 주문되지
   await signUpFresh(page);
   await page.goto(`/orders/new?productId=${SEED_PRODUCT.monitorArm}`);
 
-  const quantity = page.getByLabel("단종 모니터암");
+  const quantity = page.getByLabel("단종 모니터암 수량");
   await expect(quantity).toBeDisabled();
-  await expect(quantity).toHaveValue("");
+  await expect(quantity).toHaveValue("0");
   await expect(page.getByText("(품절)")).toBeVisible();
 
   await page.getByRole("button", { name: "주문하기" }).click();
@@ -179,14 +179,29 @@ test("장바구니에 담아 주문하면 주문한 상품이 장바구니에서
   const items = page.getByRole("list", { name: "장바구니 상품" }).getByRole("listitem");
   await expect(items).toHaveCount(1);
   await expect(items.first()).toContainText("무선 마우스");
-  await expect(page.getByText("25,000원").first()).toBeVisible();
+  await expect(page.getByTestId("cart-total")).toHaveText("25,000원");
 
-  await page.getByRole("button", { name: "주문하기" }).click();
+  // 고르지 않은 상품은 주문서에 나오지 않고 장바구니에 남는다. 수량은 − · + 로 바로 바뀐다
+  await page.goto("/");
+  await page.getByRole("button", { name: "무선 키보드 장바구니 담기" }).click();
+  await expect(items).toHaveCount(2);
+  await page.getByLabel("무선 키보드 선택").uncheck();
+  await page.getByRole("button", { name: "무선 마우스 하나 늘리기" }).click();
+  await expect(page.getByTestId("cart-total")).toHaveText("50,000원");
+  await page.getByRole("button", { name: "선택한 상품 1개 주문하기" }).click();
+  await expect(page).toHaveURL(/\/orders\/new[?]cart=/);
+  await expect(page.getByLabel("무선 마우스 수량")).toHaveValue("2");
+  await expect(page.getByRole("list", { name: "주문 상품" }).getByRole("listitem")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "주문하기", exact: true }).click();
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
   await payWithTestPayment(page);
   await expect(page.getByTestId("saga-state")).toHaveText("완료", { timeout: 20_000 });
 
   await page.goto("/cart");
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText("무선 키보드");
+  await page.getByRole("button", { name: "무선 키보드 삭제" }).click();
   await expect(page.getByText("장바구니가 비어 있습니다.")).toBeVisible();
 });
 
@@ -203,7 +218,8 @@ test("완료된 주문에서 상품 하나만 취소·반품하고, 나머지는
   await expect(page.getByRole("list", { name: "장바구니 상품" }).getByRole("listitem")).toHaveCount(
     2,
   );
-  await page.getByRole("button", { name: "주문하기" }).click();
+  await page.getByRole("button", { name: "선택한 상품 2개 주문하기" }).click();
+  await page.getByRole("button", { name: "주문하기", exact: true }).click();
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
   await payWithTestPayment(page);
   await expect(page.getByTestId("saga-state")).toHaveText("완료", { timeout: 20_000 });
