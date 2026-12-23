@@ -28,7 +28,7 @@ main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 �
 
 | 워크플로 | 체크 이름 | 도는 조건 (main push 경로 = PR 에서 `ci` 가 부르는 조건) | 하는 일 |
 |---|---|---|---|
-| `backend` | backend | `services/` `libs/` `tools/` `build-logic/` `gradle/` `*.gradle.kts` `gradlew` | 바뀐 서비스·도구만 빌드·테스트(Testcontainers 포함)·포맷 검사(Spotless, main 과 달라진 Java 파일만). `libs/`·`build-logic/`·Gradle 설정이 바뀌면 전체 |
+| `backend` | backend | `services/` `libs/` `tools/` `build-logic/` `gradle/` `*.gradle.kts` `gradlew` | 바뀐 서비스·도구만 빌드·테스트(Testcontainers 포함)·버그 검사(Error Prone, 컴파일 때 오류 등급만)·포맷 검사(Spotless, main 과 달라진 Java 파일만). `libs/`·`build-logic/`·Gradle 설정이 바뀌면 전체 |
 | `e2e` | saga (scheduler), saga (debezium) | `services/` `libs/` `tools/` `build-logic/` `infra/` `scripts/` | compose + 서비스 10개를 띄우고 시나리오 스모크. relay 두 모드(libs/outbox 스케줄러, Debezium) matrix |
 | `browser-e2e` | playwright | `frontend/` `services/` `libs/` `build-logic/` `infra/` | 인프라 + 서비스 + Next(production)를 띄우고 Playwright 화면 시나리오 |
 | `frontend` | frontend | `frontend/` | format·lint·typecheck·Vitest·`next build`·Docker 이미지 빌드 확인 |
