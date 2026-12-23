@@ -65,7 +65,7 @@ flowchart TB
 |---|---|---|---|---|---|
 | gateway | 8000 | BFF: 화면 로그인(세션에 토큰), `/api/<자원>/**` → 서비스(토큰 릴레이), JWT 1차 검증·역할·사용자별 rate limit | Redis(세션·rate limit) | 브라우저 HTTP | - |
 | auth-service | 8086 | Spring Authorization Server(OIDC): 로그인·가입·SSO 세션·JWT(RS256) 발급·JWKS·로그인 기기 | `auth_db`, Redis(SSO 세션) | 브라우저 폼, Gateway 토큰 요청 | `auth.events` |
-| order-service | 8081 | 주문 애그리거트, 주문 Saga 오케스트레이터(상태를 DB 에 저장), 장바구니, 주문 취소 | `order_db` | HTTP, `*.reply` | `inventory/point/payment.command`, `order.events` |
+| order-service | 8081 | 주문 애그리거트, 주문 Saga 오케스트레이터(상태를 DB 에 저장), 장바구니, 주문 취소 | `order_db` | HTTP, `*.reply`, `payment.events`(환불 상태 읽기 모델 `order_refunds`, ADR 0045) | `inventory/point/payment.command`, `order.events` |
 | inventory-service | 8082 | 재고 예약·해제·반환, 판매 확정, 관리자 입고·차감 | `inventory_db` | `inventory.command`, `order.events` | `inventory.reply`, `inventory.events`(살 수 있음 ↔ 품절 전환, ADR 0025) |
 | point-service | 8083 | 포인트 계정·차감·환불 | `point_db` | `point.command`, `auth.events` | `point.reply` |
 | payment-service | 8084 | PG 결제·취소(가짜 PG 기본, `payment.gateway=toss` 면 토스페이먼츠 테스트 결제, 화면 결제창 설정 `GET /payments/checkout`, ADR 0043), 서킷 브레이커, 결과 모름 보정, 장애 주입, 환불 상태 이벤트·거절된 환불의 관리자 재시도(ADR 0045) | `payment_db` | `payment.command` | `payment.reply`, `payment.events` |
@@ -84,7 +84,7 @@ flowchart TB
 |---|---|---|---|
 | 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock`·`ReturnStockLines` / `point.command`: `UsePoint`·`RefundPoint`·`RefundPointPartially` / `payment.command`: `Pay`·`CancelPayment`·`RefundPaymentPartially` |
 | 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`·`StockLinesReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`·`PointPartiallyRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled`·`PaymentPartiallyRefunded` |
-| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` / `inventory.events`: `StockAvailabilityChanged` / `payment.events`: `RefundStarted`·`RefundCompleted`·`RefundFailed`(ADR 0045, 아직 구독자 없음) |
+| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` / `inventory.events`: `StockAvailabilityChanged` / `payment.events`: `RefundStarted`·`RefundCompleted`·`RefundFailed`(ADR 0045, order 가 환불 상태 읽기 모델로) |
 | 테이블 CDC (읽기 모델 복제) | `<소유 서비스>.cdc.<테이블>` | 0~N | `product.cdc.products` (Debezium, 비즈니스 코드가 내지 않음) |
 | 처리 불가 | `<토픽>.DLT` | 운영 도구 | `scripts/dlt.sh` 로 조회·재처리 |
 

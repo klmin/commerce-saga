@@ -8,9 +8,11 @@ import com.klmin.commerce.orderservice.order.application.port.in.CancelOrderComm
 import com.klmin.commerce.orderservice.order.application.port.in.CancelOrderResult;
 import com.klmin.commerce.orderservice.order.application.port.in.CancelOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.GetOrderQuery;
+import com.klmin.commerce.orderservice.order.application.port.in.GetOrderRefundsUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.GetOrderUseCase;
 import com.klmin.commerce.orderservice.order.application.port.in.ListMyOrdersQuery;
 import com.klmin.commerce.orderservice.order.application.port.in.ListMyOrdersUseCase;
+import com.klmin.commerce.orderservice.order.application.port.in.OrderRefundResult;
 import com.klmin.commerce.orderservice.order.application.port.in.OrderSummaryResult;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderCommand;
 import com.klmin.commerce.orderservice.order.application.port.in.PlaceOrderResult;
@@ -24,6 +26,7 @@ import com.klmin.commerce.orderservice.order.domain.Order;
 import com.klmin.commerce.orderservice.order.domain.OrderLine;
 import com.klmin.commerce.orderservice.order.domain.Points;
 import com.klmin.commerce.orderservice.order.domain.ProductId;
+import com.klmin.commerce.orderservice.order.domain.RefundStatus;
 import com.klmin.commerce.orderservice.order.domain.UserId;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -67,6 +70,9 @@ class OrderControllerTest {
 
     @MockitoBean
     GetOrderUseCase getOrderUseCase;
+
+    @MockitoBean
+    GetOrderRefundsUseCase getOrderRefundsUseCase;
 
     @MockitoBean
     ListMyOrdersUseCase listMyOrdersUseCase;
@@ -240,6 +246,31 @@ class OrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orderId").value(order.id().toString()))
                 .andExpect(jsonPath("$.userId").value(uid(7).toString()));
+    }
+
+    // 환불 상태 (ADR 0045): 목록으로 싣고, 취소 건에는 그 취소 건의 상태를 붙인다. PG 거절 사유는 내보내지 않는다
+    @Test
+    void getOrder_returnsRefunds_andStatusPerCancellation() throws Exception {
+        Instant t0 = Instant.parse("2026-11-22T00:00:00Z");
+        Order order = Order.place(UUID.randomUUID(), UserId.of(uid(7)),
+                List.of(OrderLine.of(pid(10), 2, 1_000L), OrderLine.of(pid(11), 1, 500L)), Points.ZERO, t0);
+        order.complete(t0);
+        UUID cancellationId = UUID.randomUUID();
+        order.requestPartialCancel(cancellationId, List.of(ProductId.of(pid(10))), "변심", t0.plusSeconds(60),
+                Duration.ofDays(7));
+        GetOrderQuery query = new GetOrderQuery(order.id(), uid(7));
+        given(getOrderUseCase.getOrder(query)).willReturn(order);
+        given(getOrderRefundsUseCase.getRefunds(query)).willReturn(List.of(
+                new OrderRefundResult(cancellationId, 2_000L, RefundStatus.FAILED, t0.plusSeconds(90))));
+
+        mvc.perform(get("/orders/{id}", order.id()).with(jwt().jwt(j -> j.subject(uid(7).toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancellations[0].refundStatus").value("FAILED"))
+                .andExpect(jsonPath("$.refunds.length()").value(1))
+                .andExpect(jsonPath("$.refunds[0].cancellationId").value(cancellationId.toString()))
+                .andExpect(jsonPath("$.refunds[0].amount").value(2_000))
+                .andExpect(jsonPath("$.refunds[0].status").value("FAILED"))
+                .andExpect(jsonPath("$.refunds[0].reason").doesNotExist());
     }
 
     @Test
