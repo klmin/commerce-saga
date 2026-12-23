@@ -170,6 +170,10 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.images.result == 'success' || needs.images.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write   # release/eks 브랜치 push
+      packages: write   # GHCR 매니페스트
+      actions: write    # deploy-ec2 수동 실행 (아래 "EC2 배포 띄우기")
     env:
       BUILD: ${{ needs.plan.outputs.build }}
       PREV: ${{ needs.plan.outputs.prev }}
@@ -215,6 +219,7 @@ jobs:
       # → release/eks 는 force push 없이 앞으로만 간다. git log --first-parent 가 배포 이력이다
       # GITHUB_TOKEN 의 push 는 다른 워크플로를 띄우지 않는다
       - name: release/eks 에 release 커밋
+        id: release
         run: |
           set -euo pipefail
           export GIT_INDEX_FILE="$RUNNER_TEMP/release-index"
@@ -231,3 +236,18 @@ jobs:
             git commit-tree "$tree" $parents -m "$msg")
           git push origin "$commit:refs/heads/release/eks"
           echo "release/eks → $commit (main ${TAG:0:7}, 새로 빌드: ${BUILD:-없음})"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      # deploy-ec2 는 release 가 끝나면(workflow_run) 뜬다. 그런데 release-retry 가 GITHUB_TOKEN 으로 띄운 release 는
+      # (actor = github-actions[bot]) 끝나도 workflow_run 을 만들지 않는다(GitHub 는 GITHUB_TOKEN 이 시작한 실행의 연쇄를 막는다).
+      # 그때만 여기서 workflow_dispatch 로 띄운다(dispatch 는 GITHUB_TOKEN 으로도 된다). 사람·push 가 시작한 release 는
+      # workflow_run 이 뜨므로 띄우지 않는다(두 번 배포 방지). 다시 돌려도(Re-run) actor 는 처음 실행의 것이다
+      - name: EC2 배포 띄우기 (release-retry 가 띄운 release)
+        if: github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.release.outputs.commit }}
+        run: |
+          set -euo pipefail
+          gh workflow run deploy-ec2.yml --repo "$GITHUB_REPOSITORY" --ref main -f ref="$COMMIT"
+          echo "::notice::deploy-ec2 수동 실행 (release ${COMMIT:0:7})"
