@@ -1,5 +1,6 @@
 import { ApiError } from "@commerce/bff/api";
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -30,7 +31,7 @@ export function RestockButton({ productId }: { productId: ProductId }) {
         setMessage("그사이 입고되었습니다. 지금 주문할 수 있습니다.");
         await queryClient.invalidateQueries({ queryKey: ["stocks"] });
       } else {
-        setMessage(e instanceof ApiError ? e.message : "잠시 뒤 다시 시도해 주세요.");
+        showError(e instanceof ApiError ? e.message : "잠시 뒤 다시 시도해 주세요.");
       }
     } finally {
       await queryClient.invalidateQueries({ queryKey: ["restock-subscriptions"] });

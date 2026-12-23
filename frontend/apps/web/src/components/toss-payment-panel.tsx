@@ -1,4 +1,5 @@
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import {
   ANONYMOUS,
   loadTossPayments,
@@ -18,7 +19,7 @@ type TossCheckoutProps = {
   amount: number;
 };
 
-// 토스 결제 요청 오류 중 구매자가 결제창을 닫은 경우. 오류가 아니라 안내만 한다
+// 토스 결제 요청 오류 중 구매자가 결제창을 닫은 경우. 스스로 닫았으므로 알리지 않고 다시 누를 수 있게만 한다
 const USER_CANCEL = "USER_CANCEL";
 // 주문명은 토스 한도(100자)까지
 const ORDER_NAME_MAX_LENGTH = 100;
@@ -44,15 +45,15 @@ function paymentRequest(orderId: string, orderName: string) {
   };
 }
 
-function requestFailureText(e: unknown, fallback: string): string {
-  const code = (e as { code?: unknown } | null)?.code;
-  return code === USER_CANCEL ? "결제를 취소했습니다. 다시 결제할 수 있습니다." : fallback;
+function showRequestError(e: unknown, message: string) {
+  if ((e as { code?: unknown } | null)?.code !== USER_CANCEL) {
+    showError(message, "결제하지 못했습니다");
+  }
 }
 
 /** 결제창: 버튼을 누르면 토스 결제창(카드·간편결제)이 뜨고, 결제수단·약관은 그 안에서 고른다 */
 function TossWindowCheckout({ clientKey, orderId, orderName, amount }: TossCheckoutProps) {
   const [requesting, setRequesting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // 열린 결제창. 화면을 떠나면(뒤로 가기·결제 대기가 끝나 칸이 사라짐) 닫는다: SDK 가 띄운 창은 화면과 따로 남는다
   const payment = useRef<TossPaymentsPayment | null>(null);
   const mounted = useRef(true);
@@ -68,7 +69,6 @@ function TossWindowCheckout({ clientKey, orderId, orderName, amount }: TossCheck
 
   async function pay() {
     setRequesting(true);
-    setError(null);
     try {
       const toss = await loadTossPayments(clientKey);
       // SDK 를 불러오는 사이에 화면을 떠났으면 열지 않는다
@@ -86,13 +86,13 @@ function TossWindowCheckout({ clientKey, orderId, orderName, amount }: TossCheck
         return; // 떠나며 닫은 결제창(PaymentRequestAbortedError)
       }
       // 리다이렉트 전 오류(입력값·키 등) 또는 구매자가 결제창을 닫음
-      setError(requestFailureText(e, "결제창을 열지 못했습니다. 잠시 뒤 다시 시도해 주세요."));
+      showRequestError(e, "결제창을 열지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
       setRequesting(false);
     }
   }
 
   return (
-    <TossCheckoutSection amount={amount} error={error}>
+    <TossCheckoutSection amount={amount}>
       <Button size="sm" className="self-start" disabled={requesting} onClick={() => void pay()}>
         {requesting ? "결제창 여는 중..." : "카드·간편결제로 결제하기"}
       </Button>
@@ -107,8 +107,8 @@ function TossWidgetCheckout({ clientKey, orderId, orderName, amount }: TossCheck
   const methodsId = `toss-methods-${id}`;
   const agreementId = `toss-agreement-${id}`;
   const [widgets, setWidgets] = useState<TossPaymentsWidgets | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [requesting, setRequesting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     // 비동기 초기화 도중에 정리될 수 있다(StrictMode·금액 변경). 단계마다 확인하고, 정리 뒤에 그려진 위젯은 바로 없앤다
@@ -146,7 +146,7 @@ function TossWidgetCheckout({ clientKey, orderId, orderName, amount }: TossCheck
       setWidgets(w);
     })().catch(() => {
       if (!cancelled) {
-        setError("결제창을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+        setLoadFailed(true);
       }
     });
     return () => {
@@ -160,27 +160,31 @@ function TossWidgetCheckout({ clientKey, orderId, orderName, amount }: TossCheck
       return;
     }
     setRequesting(true);
-    setError(null);
     try {
       await widgets.requestPayment(paymentRequest(orderId, orderName));
     } catch (e) {
       // 리다이렉트 전 오류(입력값 등). 결제창을 닫은 경우도 여기로 온다
-      setError(requestFailureText(e, "결제를 시작하지 못했습니다. 결제수단을 확인해 주세요."));
+      showRequestError(e, "결제를 시작하지 못했습니다. 결제수단을 확인해 주세요.");
       setRequesting(false);
     }
   }
 
   return (
-    <TossCheckoutSection amount={amount} error={error}>
+    <TossCheckoutSection amount={amount}>
       <div id={methodsId} />
       <div id={agreementId} />
+      {loadFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          결제창을 불러오지 못했습니다. 잠시 뒤 새로고침해 주세요.
+        </p>
+      )}
       <Button
         size="sm"
         className="self-start"
         disabled={!widgets || requesting}
         onClick={() => void pay()}
       >
-        {!widgets && !error
+        {!widgets && !loadFailed
           ? "결제창 준비 중..."
           : requesting
             ? "결제창으로 이동 중..."
@@ -190,15 +194,7 @@ function TossWidgetCheckout({ clientKey, orderId, orderName, amount }: TossCheck
   );
 }
 
-function TossCheckoutSection({
-  amount,
-  error,
-  children,
-}: {
-  amount: number;
-  error: string | null;
-  children: ReactNode;
-}) {
+function TossCheckoutSection({ amount, children }: { amount: number; children: ReactNode }) {
   return (
     <section
       aria-label="결제하기"
@@ -213,11 +209,6 @@ function TossCheckoutSection({
         주문이 자동으로 취소됩니다.
       </p>
       {children}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
     </section>
   );
 }

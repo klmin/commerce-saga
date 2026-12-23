@@ -1,5 +1,6 @@
 import { routerBasename } from "@commerce/bff/base";
 import { createQueryClient, SessionGate, SessionReady } from "@commerce/bff/session";
+import { ErrorAlertHost } from "@commerce/ui/error-alert";
 import { createBrowserRouter, Outlet } from "react-router";
 
 import { SiteHeader } from "@/components/site-header";
@@ -36,6 +37,7 @@ function Layout() {
           </p>
         </footer>
       </div>
+      <ErrorAlertHost />
     </SessionReady>
   );
 }
