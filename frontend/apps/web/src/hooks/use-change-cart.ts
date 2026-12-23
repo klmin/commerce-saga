@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 
 import { type Cart, putCartItem, removeCartItem } from "@/api/cart";
 import { showCartError } from "@/lib/cart-errors";
@@ -25,7 +26,10 @@ function applied(cart: Cart, { productId, quantity }: Change): Cart {
 export function useChangeCart() {
   const queryClient = useQueryClient();
   const isLast = () => queryClient.isMutating({ mutationKey: CART }) === 1;
-  const { mutate } = useMutation({
+  // 하나씩 차례로 보내므로 마지막 것이 끝나면 앞의 것도 모두 끝났다
+  const last = useRef(Promise.resolve());
+  const failures = useRef(0);
+  const { mutateAsync } = useMutation({
     mutationKey: CART,
     scope: { id: "cart" },
     mutationFn: ({ productId, quantity }: Change) =>
@@ -45,9 +49,24 @@ export function useChangeCart() {
     },
   });
 
+  function change(next: Change) {
+    last.current = mutateAsync(next).then(
+      () => {},
+      () => {
+        failures.current += 1;
+      },
+    );
+  }
+
   return {
-    setQuantity: (productId: ProductId, quantity: number) => mutate({ productId, quantity }),
+    setQuantity: (productId: ProductId, quantity: number) => change({ productId, quantity }),
     remove: (productIds: readonly ProductId[]) =>
-      productIds.forEach((productId) => mutate({ productId, quantity: 0 })),
+      productIds.forEach((productId) => change({ productId, quantity: 0 })),
+    /** 보내는 중인 변경이 모두 끝나길 기다린다. 그사이 실패한 것이 있으면 false (이미 알렸다) */
+    async saved(): Promise<boolean> {
+      const before = failures.current;
+      await last.current;
+      return failures.current === before;
+    },
   };
 }

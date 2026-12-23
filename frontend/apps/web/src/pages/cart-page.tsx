@@ -97,7 +97,8 @@ function CartRow({
 /** 주문할 상품을 고르고 수량을 바꾼다. 쿠폰·포인트는 고른 상품만 담은 주문서에서 정한다 */
 function CartContent({ cart }: { cart: Cart }) {
   const navigate = useNavigate();
-  const { setQuantity, remove } = useChangeCart();
+  const { setQuantity, remove, saved } = useChangeCart();
+  const [opening, setOpening] = useState(false);
   // 처음에는 모두 고른 상태라 뺀 것만 기억한다
   const [unselected, setUnselected] = useState<ProductId[]>([]);
 
@@ -134,6 +135,16 @@ function CartContent({ cart }: { cart: Cart }) {
   const selectedIds = selected.map((i) => i.productId);
   const allSelected = orderable.length > 0 && selected.length === orderable.length;
   const total = selected.reduce((sum, i) => sum + cartPrice(i) * i.quantity, 0);
+
+  /** 바꾼 수량이 저장된 뒤에 연다. 먼저 열면 주문서가 예전 수량을 읽는다 */
+  async function openOrderSheet() {
+    setOpening(true);
+    if (await saved()) {
+      navigate(cartOrderUrl(selectedIds));
+    } else {
+      setOpening(false);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -190,8 +201,8 @@ function CartContent({ cart }: { cart: Cart }) {
       </div>
       <Button
         type="button"
-        disabled={selected.length === 0}
-        onClick={() => navigate(cartOrderUrl(selectedIds))}
+        disabled={selected.length === 0 || opening}
+        onClick={() => void openOrderSheet()}
       >
         {selected.length === 0
           ? "주문할 상품을 선택해 주세요"

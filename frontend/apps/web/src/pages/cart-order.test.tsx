@@ -154,6 +154,36 @@ describe("장바구니", () => {
     expect(screen.getByLabelText("키보드 수량")).toHaveValue("3");
   });
 
+  it("저장 중에 주문하기를 누르면 저장이 끝난 뒤 그 수량으로 주문서를 연다", async () => {
+    holdPuts = true;
+    const router = await open("/cart");
+    await screen.findByLabelText("키보드 수량");
+    click("키보드 하나 늘리기");
+    click("선택한 상품 2개 주문하기");
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(router.state.location.pathname).toBe("/cart");
+
+    await act(async () => puts[0].respond());
+    await screen.findByRole("list", { name: "주문 상품" });
+    expect(screen.getByLabelText("키보드 수량")).toHaveValue("2");
+  });
+
+  it("저장에 실패하면 주문서를 열지 않는다", async () => {
+    failPut = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const router = await open("/cart");
+    await screen.findByLabelText("키보드 수량");
+    click("키보드 하나 늘리기");
+    click("선택한 상품 2개 주문하기");
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/cart");
+    // 알림을 본 뒤 다시 누르면 서버 수량으로 연다
+    act(() => closeError());
+    await waitFor(() => expect(screen.getByLabelText("키보드 수량")).toHaveValue("1"));
+    click("선택한 상품 2개 주문하기");
+    await screen.findByRole("list", { name: "주문 상품" });
+  });
+
   it("직접 쓴 수량은 Enter 로 저장하고, 숫자가 아니면 원래 값으로 돌아간다", async () => {
     await open("/cart");
     const quantity = await screen.findByLabelText("키보드 수량");
