@@ -125,16 +125,21 @@ const FAILURE_IN_PROGRESS_MESSAGE: Record<string, string> = {
 /** order-service 가 사용자 취소에 남기는 사유 (OrderSaga.USER_CANCEL_REASON). 이것만 그대로 보인다 */
 const USER_CANCEL_REASON = "사용자 취소";
 
+/** 사용자가 주문 취소를 요청했는가 (ADR 0020) */
+function cancelRequestedByUser(saga: SagaLike & { failureReason?: string | null }): boolean {
+  return (
+    saga.failureReason === USER_CANCEL_REASON ||
+    saga.history.some((h) => h.event === "CANCEL_REQUESTED")
+  );
+}
+
 /**
  * 주문이 왜 끝났는지 사용자에게 보일 문장. 서버의 실패 원인(failureReason)은 운영자용 영문 문구라 보이지 않고,
  * 마지막 실패 기록으로 고른다. 사용자 취소(결제 전 취소 요청, 완료 뒤 전부 취소·반품)는 끝났을 때만 "취소했습니다",
  * 아직 되돌리는 중이면 처리 중 문구. 실패 기록이 없으면 null
  */
 export function failureMessage(saga: SagaLike & { failureReason?: string | null }): string | null {
-  const userCancelled =
-    saga.failureReason === USER_CANCEL_REASON ||
-    saga.history.some((h) => h.event === "CANCEL_REQUESTED");
-  if (userCancelled) {
+  if (cancelRequestedByUser(saga)) {
     return saga.state === "CANCELLED"
       ? "요청하신 대로 주문을 취소했습니다"
       : "취소 요청을 처리하는 중입니다";
@@ -218,7 +223,10 @@ type AmountsLike = { pointAmount: number; paidAmount: number; couponDiscount?: n
  * 기록(history)에 남은 응답으로만 판단한다. 포인트를 안 쓰거나 낼 돈이 없으면 그 단계는 건너뛴다(OrderSaga 와 같다).
  * 쿠폰 단계는 쿠폰을 쓴 주문에만 보인다(대부분의 주문은 쿠폰이 없어 늘 "건너뜀"이면 소음)
  */
-export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
+export function sagaSteps(
+  saga: SagaLike & { failureReason?: string | null },
+  order: AmountsLike,
+): SagaStep[] {
   const events = new Set(saga.history.map((h) => h.event));
   const state = saga.state;
 
@@ -359,19 +367,29 @@ export function sagaSteps(saga: SagaLike, order: AmountsLike): SagaStep[] {
   ];
 
   // 결제 응답이 끝내 없으면(TIMEOUT_GIVE_UP) 실패 응답 없이 결제 취소부터 되돌린다: 결제 단계는 "결제 취소"로 보인다
-  // 사용자가 취소를 요청했으면 마지막 단계는 "주문 취소"로 간다 (완료된 주문이라도)
-  const last: SagaStep = {
-    key: "done",
-    label: state === "CANCELLED" || events.has("CANCEL_REQUESTED") ? "주문 취소" : "주문 완료",
-    // 완료 후 취소·반품 중(PARTIAL_*)에도 주문은 아직 완료다. 마지막 줄까지 취소되면 CANCELLED 로 바뀐다
-    status:
-      state === "COMPLETED" || state.startsWith("PARTIAL_")
-        ? "done"
-        : state === "CANCELLED"
-          ? "failed"
-          : "pending",
+  return [...steps, lastStep(saga, events)];
+}
+
+/** 마지막 단계: 완료 또는 취소. 사용자가 요청한 취소는 요청대로 끝난 것이므로 실패로 보이지 않는다 */
+function lastStep(
+  saga: SagaLike & { failureReason?: string | null },
+  events: ReadonlySet<string>,
+): SagaStep {
+  const key = "done";
+  if (saga.state === "CANCELLED") {
+    // 상품을 골라 취소·반품하다 마지막 줄까지 취소된 주문도 사용자가 요청한 취소다 (ADR 0024)
+    return cancelRequestedByUser(saga) || events.has("PARTIAL_CANCEL_REQUESTED")
+      ? { key, label: "주문 취소", status: "done" }
+      : { key, label: "주문 취소", status: "failed", note: "취소됨" };
+  }
+  // 완료 후 취소·반품 중(PARTIAL_*)에도 주문은 아직 완료다
+  const completed = saga.state === "COMPLETED" || saga.state.startsWith("PARTIAL_");
+  return {
+    key,
+    // 취소를 요청했으면 마지막 단계는 "주문 취소"로 간다 (완료된 주문이라도)
+    label: events.has("CANCEL_REQUESTED") ? "주문 취소" : "주문 완료",
+    status: completed ? "done" : "pending",
   };
-  return [...steps, last];
 }
 
 export function isFinished(state: string): boolean {
