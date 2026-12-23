@@ -64,7 +64,7 @@ final class InMemoryAuthPorts {
 
         @Override
         public User save(User user) {
-            if (!byId.containsKey(user.id()) && user.loginId() != null && findByLoginId(user.loginId()).isPresent()) {
+            if (findByLoginId(user.loginId()).filter(owner -> !owner.id().equals(user.id())).isPresent()) {
                 throw new DuplicateLoginIdException();
             }
             byId.put(user.id(), user);
@@ -73,7 +73,7 @@ final class InMemoryAuthPorts {
 
         @Override
         public Optional<User> findByLoginId(String loginId) {
-            return byId.values().stream().filter(u -> loginId.equals(u.loginId())).findFirst();
+            return byId.values().stream().filter(u -> u.loginId() != null && u.loginId().equals(loginId)).findFirst();
         }
 
         @Override

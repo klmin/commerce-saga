@@ -61,8 +61,6 @@ class SocialLoginConfig {
                 .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
                 .sessionManagement(session -> session.sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-                // 위조 요청은 state 가 막는다
-                .csrf(csrf -> csrf.disable())
                 .logout(logout -> logout.disable())
                 .build();
     }

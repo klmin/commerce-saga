@@ -62,7 +62,7 @@ class SocialSignUpController {
     void sendCode(@RequestBody SendCodeRequest body, HttpServletRequest request) {
         PendingSocialLogin pending = find(request);
         socialLogin.sendCode(new SendEmailCodeCommand(body.email(), clientIps.resolve(request)));
-        pending.codeSent(new EmailAddress(body.email()), clock.instant()).save(request.getSession());
+        pending.codeSent(EmailAddress.of(body.email()), clock.instant()).save(request.getSession());
     }
 
     /** 코드를 확인한다. 이미 가입된 이메일인지는 이 응답(= 그 메일함 주인)부터 알린다 */

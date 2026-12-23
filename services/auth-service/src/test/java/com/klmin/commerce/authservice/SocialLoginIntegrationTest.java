@@ -164,7 +164,7 @@ class SocialLoginIntegrationTest {
         browser.google(subject, email);
         assertThat(browser.verifyEmail(email).get("verified").asBoolean()).isTrue();
 
-        assertThat(browser.post("/social/signup/codes", Map.of("email", "other-" + email)).getResponse().getStatus()).isEqualTo(202);
+        assertThat(browser.post("/social/signup/codes", Map.of("email", " Other-" + email + " ")).getResponse().getStatus()).isEqualTo(202);
         JsonNode pending = body(browser.perform(get("/social/signup")));
         assertThat(pending.get("verified").asBoolean()).isFalse();
         assertThat(pending.get("email").asString()).isEqualTo("other-" + email);
