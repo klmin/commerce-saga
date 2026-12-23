@@ -135,6 +135,10 @@ jobs:
       - name: 가입 이메일 인증 (시나리오 31)
         run: bash scripts/smoke-email-verification.sh
 
+      # 가입 여부와 상관없이 같은 답, 메일로 받은 코드로만 변경, 바꾸면 로그인해 둔 기기가 모두 끝난다 (ADR 0044 6절)
+      - name: 비밀번호 재설정 (시나리오 32)
+        run: bash scripts/smoke-password-reset.sh
+
       - name: 알림 서비스 기동 후 밀린 이벤트 처리 확인 (시나리오 8)
         run: |
           nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/notification-service/build/libs/notification-service-*.jar > logs/notification-service.log 2>&1 &

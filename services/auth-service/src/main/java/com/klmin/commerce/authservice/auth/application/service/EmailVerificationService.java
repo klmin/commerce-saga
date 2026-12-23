@@ -22,6 +22,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.function.BiFunction;
 
 /**
  * 이메일 6자리 코드 인증 (ADR 0044 3절). 코드를 받아 넣었다는 것이 그 메일함을 지금 가진 사람이라는 확인이다.
@@ -53,13 +54,21 @@ public class EmailVerificationService implements SendEmailCodeUseCase {
 
     @Override
     public void sendSignUpCode(SendEmailCodeCommand command) {
+        EmailAddress email = EmailAddress.of(command.email());
+        send(EmailCodePurpose.SIGNUP, email, command.clientIp(), (code, ttl) ->
+                new Mail(email.value(), "[Orderly] 인증 코드 " + code, """
+                        Orderly 가입 인증 코드: %s
+
+                        %d분 안에 가입 화면에 입력해 주세요.
+                        직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다.
+                        """.formatted(code, ttl.toMinutes())));
+    }
+
+    /** 코드를 만들어 저장하고 {@code compose}(코드, 수명)가 쓴 메일을 보낸다. 횟수 제한은 용도가 달라도 함께 센다 */
+    void send(EmailCodePurpose purpose, EmailAddress email, String clientIp, BiFunction<String, Duration, Mail> compose) {
         if (!policy.enabled()) {
             throw new EmailVerificationDisabledException();
         }
-        send(EmailCodePurpose.SIGNUP, EmailAddress.of(command.email()), command.clientIp());
-    }
-
-    private void send(EmailCodePurpose purpose, EmailAddress email, String clientIp) {
         String resend = "resend:" + purpose + ":" + email.value();
         // 다시 보내기 간격을 먼저 본다. 급하게 두 번 누른 것이 아래 횟수를 쓰지 않게
         acquire(resend, 1, policy.resendInterval());
@@ -69,12 +78,7 @@ public class EmailVerificationService implements SendEmailCodeUseCase {
         String code = "%06d".formatted(random.nextInt(1_000_000));
         codes.save(key(purpose, email), hash(purpose, email, code), policy.codeTtl());
         try {
-            mail.send(new Mail(email.value(), "[Orderly] 인증 코드 " + code, """
-                    Orderly 가입 인증 코드: %s
-
-                    %d분 안에 가입 화면에 입력해 주세요.
-                    직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다.
-                    """.formatted(code, policy.codeTtl().toMinutes())));
+            mail.send(compose.apply(code, policy.codeTtl()));
         } catch (MailNotSentException e) {
             limits.reset(resend); // 못 받았으니 기다리지 않고 다시 보낼 수 있게
             throw e;

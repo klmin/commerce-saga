@@ -4,7 +4,8 @@ import { Link, useSearchParams } from "react-router";
 import { isSignedIn } from "@/lib/devices";
 import { signInError } from "@/lib/messages";
 
-import { AuthForm, Field } from "./auth-form";
+import { AuthForm } from "./auth-form";
+import { Field, PasswordField } from "./fields";
 
 /** 화면 밖으로 이동 (기록을 남기지 않아 뒤로 가기로 로그인 화면에 돌아오지 않는다). 렌더마다 새로 만들지 않게 밖에 둔다 */
 const leave = (url: string) => window.location.replace(url);
@@ -34,6 +35,7 @@ export function SignInPage({
       action="login"
       submitLabel="로그인"
       error={signInError(params.get("error"))}
+      notice={params.has("reset") ? "비밀번호를 바꿨습니다. 새 비밀번호로 로그인해 주세요." : null}
       footer={
         <>
           계정이 없으면{" "}
@@ -43,14 +45,28 @@ export function SignInPage({
         </>
       }
     >
-      <Field id="username" name="username" label="아이디" autoComplete="username" autoFocus />
-      <Field
-        id="password"
-        name="password"
-        label="비밀번호"
-        type="password"
-        autoComplete="current-password"
-      />
+      {(csrf) => (
+        <>
+          <Field id="username" name="username" label="아이디" autoComplete="username" autoFocus />
+          <PasswordField
+            id="password"
+            name="password"
+            label="비밀번호"
+            autoComplete="current-password"
+            aside={
+              // 메일을 보낼 수 없는 환경이면 재설정도 할 수 없다
+              csrf?.emailVerification && (
+                <Link
+                  to="/password-reset"
+                  className="text-sm text-muted-foreground underline underline-offset-4"
+                >
+                  비밀번호 찾기
+                </Link>
+              )
+            }
+          />
+        </>
+      )}
     </AuthForm>
   );
 }

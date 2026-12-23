@@ -9,13 +9,13 @@ test("로그인하지 않으면 SAS 로그인 화면으로, 로그인하면 가�
   await expect(page).toHaveURL(/\/signin/);
 
   await page.getByLabel("아이디").fill("user1");
-  await page.getByLabel("비밀번호").fill("not-the-password");
+  await page.getByLabel("비밀번호", { exact: true }).fill("not-the-password");
   await page.getByRole("button", { name: "로그인" }).click();
   await expect(page).toHaveURL(/\/signin\?error/);
   await expect(page.getByText("아이디 또는 비밀번호가 맞지 않습니다.")).toBeVisible();
 
   await page.getByLabel("아이디").fill("user1");
-  await page.getByLabel("비밀번호").fill(DEV_PASSWORD);
+  await page.getByLabel("비밀번호", { exact: true }).fill(DEV_PASSWORD);
   await page.getByRole("button", { name: "로그인" }).click();
   await expect(page).toHaveURL(/:5173\/points$|\/points$/);
   await expect(page.getByText("포인트 내역")).toBeVisible();
@@ -37,7 +37,7 @@ test("인증 화면에 바로 오면 로그인 안 했으면 로그인 화면, �
   await page.goto(authHome);
   await expect(page).toHaveURL(/\/signin$/);
   await page.getByLabel("아이디").fill("user1");
-  await page.getByLabel("비밀번호").fill(DEV_PASSWORD);
+  await page.getByLabel("비밀번호", { exact: true }).fill(DEV_PASSWORD);
   await page.getByRole("button", { name: "로그인" }).click();
   await expect(page.getByText("user1님", { exact: true })).toBeVisible();
 
