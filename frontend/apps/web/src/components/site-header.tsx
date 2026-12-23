@@ -1,5 +1,5 @@
 import { LogoutForm, useMe } from "@commerce/bff/session";
-import { shortId } from "@commerce/bff/short-id";
+import { displayName } from "@commerce/bff/me";
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import {
@@ -50,7 +50,7 @@ function HeaderSearch() {
         name="q"
         type="search"
         maxLength={100}
-        placeholder="상품 검색 (예: 마우)"
+        placeholder="상품을 검색해 보세요"
         defaultValue={q}
       />
       <Button type="submit" variant="secondary">
@@ -174,7 +174,7 @@ export function SiteHeader() {
               className="hidden px-2 text-sm text-muted-foreground lg:inline"
               title={me.data.userId}
             >
-              사용자 #{shortId(me.data.userId)}
+              {displayName(me.data)}
             </span>
             <LogoutForm />
           </nav>

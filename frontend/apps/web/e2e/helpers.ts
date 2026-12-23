@@ -27,7 +27,7 @@ export async function login(page: Page, path = "/", loginId = "user1", password 
   await page.getByLabel("아이디").fill(loginId);
   await page.getByLabel("비밀번호").fill(password);
   await page.getByRole("button", { name: "로그인" }).click();
-  await expect(page.getByText(`사용자 #`)).toBeVisible();
+  await expect(page.getByText(`${loginId}님`, { exact: true })).toBeVisible();
 }
 
 /**
@@ -44,7 +44,7 @@ export async function signUpFresh(page: Page): Promise<string> {
   await page.getByLabel("아이디").fill(loginId);
   await page.getByLabel("비밀번호").fill("e2e-password");
   await page.getByRole("button", { name: "가입하고 로그인" }).click();
-  await expect(page.getByText(`사용자 #`)).toBeVisible();
+  await expect(page.getByText(`${loginId}님`, { exact: true })).toBeVisible();
   await expect(async () => {
     await page.reload();
     await expect(page.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });

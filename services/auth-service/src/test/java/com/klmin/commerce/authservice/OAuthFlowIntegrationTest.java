@@ -104,6 +104,9 @@ class OAuthFlowIntegrationTest {
         Jwt id = decode(tokens.idToken());
         assertThat(id.getSubject()).isEqualTo(userId.toString());
         assertThat(id.getAudience()).containsExactly(CLIENT);
+        // 화면에 보일 로그인 아이디는 ID token 에만
+        assertThat(id.getClaimAsString("preferred_username")).isEqualTo(loginId);
+        assertThat(access.hasClaim("preferred_username")).isFalse();
         // SSO 세션 식별자: 세션 id 의 SHA-256 base64url (ADR 0034). 쿠키 값(세션 id)은 아니다
         assertThat(id.getClaimAsString("sid")).hasSize(43).doesNotContain("=", "+", "/");
         // access token 에도 같은 sid: Gateway 가 로그아웃한 로그인의 Bearer 토큰을 거절한다 (ADR 0038)

@@ -1,16 +1,24 @@
 import { z } from "zod";
 
 import { api } from "./api";
+import { shortId } from "./short-id";
 
 const me = z.object({
   // 사용자 id: UUID(v7) 문자열 (ADR 0018)
   userId: z.string(),
+  // 로그인 아이디. 이 값이 생기기 전에 로그인한 세션이면 없다
+  loginId: z.string().nullish(),
   roles: z.array(z.string()),
   // 로그인 기기 화면 주소 (인증 화면, 후속 5-6). 옛 Gateway 는 보내지 않는다
   devicesUrl: z.string().optional(),
 });
 
 export type Me = z.infer<typeof me>;
+
+/** 헤더에 보일 이름: 로그인 아이디, 없으면 "사용자 #id 끝 8자" */
+export function displayName({ loginId, userId }: Pick<Me, "loginId" | "userId">): string {
+  return loginId ? `${loginId}님` : `사용자 #${shortId(userId)}`;
+}
 
 /** 지금 로그인한 사용자 (Gateway 가 BFF 세션으로 답한다). 로그인하지 않았으면 api() 가 로그인을 시작한다 */
 export async function getMe(): Promise<Me> {
