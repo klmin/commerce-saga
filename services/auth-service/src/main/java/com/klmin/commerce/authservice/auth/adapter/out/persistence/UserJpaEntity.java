@@ -1,6 +1,7 @@
 package com.klmin.commerce.authservice.auth.adapter.out.persistence;
 
 import com.klmin.commerce.authservice.auth.domain.EmailAddress;
+import com.klmin.commerce.authservice.auth.domain.Nickname;
 import com.klmin.commerce.authservice.auth.domain.Role;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
@@ -37,6 +38,9 @@ class UserJpaEntity {
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
+    @Column(nullable = false, length = 20)
+    private String nickname;
+
     @Column(length = 254)
     private String email;
 
@@ -68,6 +72,7 @@ class UserJpaEntity {
         entity.id = user.id().value();
         entity.loginId = user.loginId();
         entity.passwordHash = user.passwordHash();
+        entity.nickname = user.nickname().value();
         if (user.email() != null) {
             entity.email = user.email().address().value();
             entity.emailVerifiedAt = user.email().verifiedAt();
@@ -81,6 +86,6 @@ class UserJpaEntity {
 
     User toDomain() {
         VerifiedEmail verified = email == null ? null : new VerifiedEmail(new EmailAddress(email), emailVerifiedAt);
-        return new User(UserId.of(id), loginId, passwordHash, verified, EnumSet.copyOf(roles), status, createdAt, updatedAt);
+        return new User(UserId.of(id), loginId, passwordHash, new Nickname(nickname), verified, EnumSet.copyOf(roles), status, createdAt, updatedAt);
     }
 }

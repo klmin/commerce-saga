@@ -24,7 +24,7 @@ import java.util.UUID;
  * 역할은 로그인 때 값이 아니라 <b>토큰을 만들 때마다 DB 에서</b> 읽는다. refresh 로 새 토큰을 받을 때 역할 변경이 반영되고,
  * 정지·삭제된 사용자는 {@code invalid_grant} 로 갱신이 거절된다.
  * <p>
- * ID token 에는 화면에 보일 로그인 아이디를 {@code preferred_username} 으로 넣는다. access token 에는 넣지 않는다:
+ * ID token 에는 화면에 보일 닉네임을 {@code nickname}, 로그인 아이디를 {@code preferred_username} 으로 넣는다. access token 에는 넣지 않는다:
  * 서비스는 사용자를 {@code sub} 로만 안다.
  * <p>
  * {@code sid} 는 인가 기록의 기기({@code device_id})로 찾은 SSO 세션 id 의 해시로 늘 넣는다.
@@ -68,6 +68,7 @@ class UserClaimsTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCont
         context.getClaims().claim("roles", new ArrayList<>(user.roles().stream().sorted().toList()));
         if (idToken) {
             context.getClaims().claim(StandardClaimNames.PREFERRED_USERNAME, user.loginId());
+            context.getClaims().claim(StandardClaimNames.NICKNAME, user.nickname());
         }
         if (context.getAuthorization() != null) {
             String deviceId = context.getAuthorization().getAttribute(DeviceTaggingAuthorizationService.ATTRIBUTE);

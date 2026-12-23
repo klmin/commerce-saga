@@ -16,6 +16,7 @@ import com.klmin.commerce.authservice.auth.application.port.out.PasswordHasher;
 import com.klmin.commerce.authservice.auth.application.port.out.UserEventPort;
 import com.klmin.commerce.authservice.auth.application.port.out.UserPort;
 import com.klmin.commerce.authservice.auth.domain.EmailCodePurpose;
+import com.klmin.commerce.authservice.auth.domain.Nickname;
 import com.klmin.commerce.authservice.auth.domain.PasswordPolicy;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
@@ -26,6 +27,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 /**
@@ -60,7 +62,7 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
         PasswordPolicy.validate(command.password());
         // id 는 앱이 만든다(UUIDv7, ADR 0018). DB 시퀀스가 없어 저장 전에 정해진다
         User user = User.register(UserId.of(UuidCreator.getTimeOrderedEpoch()), command.loginId(),
-                passwordHasher.hash(command.password()), clock.instant());
+                passwordHasher.hash(command.password()), Nickname.random(ThreadLocalRandom.current()), clock.instant());
         if (users.findByLoginId(user.loginId()).isPresent()) {
             throw new DuplicateLoginIdException();
         }
@@ -101,7 +103,7 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
     }
 
     private static AuthenticatedUserResult claimsOf(User user) {
-        return new AuthenticatedUserResult(user.id().value(), user.loginId(),
+        return new AuthenticatedUserResult(user.id().value(), user.loginId(), user.nickname().value(),
                 user.roles().stream().map(Enum::name).collect(Collectors.toSet()));
     }
 

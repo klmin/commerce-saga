@@ -92,6 +92,8 @@ class AuthServiceTest {
 
         assertThat(user.userId()).isEqualTo(id);
         assertThat(user.roles()).containsExactly("USER");
+        // 화면에 보일 이름은 아이디가 아니라 가입할 때 만든 무작위 닉네임
+        assertThat(user.nickname()).matches("[가-힣]+ [가-힣]+ [0-9]{4}");
     }
 
     @Test
@@ -287,7 +289,7 @@ class AuthServiceTest {
 
     private void suspend(UUID id) {
         User user = users.findById(UserId.of(id)).orElseThrow();
-        users.save(new User(user.id(), user.loginId(), user.passwordHash(), user.email(), user.roles(), UserStatus.SUSPENDED,
+        users.save(new User(user.id(), user.loginId(), user.passwordHash(), user.nickname(), user.email(), user.roles(), UserStatus.SUSPENDED,
                 user.createdAt(), user.updatedAt()));
     }
 }
