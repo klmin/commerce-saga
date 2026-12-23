@@ -6,6 +6,7 @@ import io.lettuce.core.KeyValue;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.api.StatefulRedisConnection;
+import io.lettuce.core.api.reactive.RedisReactiveCommands;
 import io.lettuce.core.resource.ClientResources;
 import io.lettuce.core.resource.DefaultClientResources;
 import java.time.Duration;
@@ -70,7 +71,10 @@ class RedisAutoReadConfigTest {
                     received.completeExceptionally(error);
                 }
             };
-            connection.reactive().hgetall("large").subscribe(slow);
+            connection
+                    .commands(RedisReactiveCommands.factory())
+                    .hgetall("large")
+                    .subscribe(slow);
             assertThat(first.await(5, TimeUnit.SECONDS)).isTrue();
 
             assertThat(connection.async().ping().toCompletableFuture())
