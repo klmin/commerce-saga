@@ -177,7 +177,7 @@ Caddy·화면 nginx 가 없어서다: 화면은 S3, 서버 경로는 ALB 가 Hos
 |---|---|---|
 | 기본 | S3 버킷(비공개, OAC). Function(`terraform/spa-index.js`)이 Host 로 화면 폴더(`web/`·`admin/`·`auth/`)를 붙이고 SPA 경로는 그 화면의 `index.html`. 모르는 Host 는 404 | (가지 않음) |
 | Gateway `/api/*`·`/oauth2/authorization/*`·`/login/oauth2/code/*`·`/logout` | ALB (캐시 안 함, Host·쿠키 그대로, `X-Forwarded-Host`·`Prefix` 는 Function `strip-forwarded.js` 가 지움) | Host `shop.`·`admin.` → gateway :8000 |
-| SAS `/oauth2/*`·`/.well-known/*`·`/userinfo`·`/connect/logout`·`/login`·`/signup`·`/csrf`·`/sessions`·`/sessions/*`·`/account/*` | 위와 같음 | Host `auth.` → auth-service :8086 |
+| SAS `/oauth2/*`·`/.well-known/*`·`/userinfo`·`/connect/logout`·`/login`·`/signup`·`/csrf`·`/sessions`·`/sessions/*`·`/account/*`·`/social/*` | 위와 같음 | Host `auth.` → auth-service :8086 |
 | 그 밖(다른 도메인의 서버 경로, `/actuator` 등, CloudFront 를 거치지 않은 요청) | | 403 |
 
 경로 목록은 Terraform 한 곳(`terraform/cdn.tf` 의 `scg_paths`·`sas_paths`)에서 CloudFront 동작과 ALB 규칙이 같이 쓴다. 로컬 compose 의 `infra/caddy/Caddyfile.host` `@scg`·`@sas` 와 같게 둔다(한쪽을 고치면 다른 쪽도, EKS 는 Envoy `HTTPRoute`).

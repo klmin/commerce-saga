@@ -49,6 +49,8 @@ services:
       AUTH_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1,${CDN_TRUSTED_PROXIES:-}
       # 실제 메일(SES)을 붙일 때까지 이메일 없이 가입한다 (ADR 0044 의 44-5 에서 켠다)
       AUTH_EMAIL_VERIFICATION_ENABLED: "false"
+      # 로컬용 가짜 구글을 끈다. 실제 구글 앱의 값은 44-5 에서 SSM 으로 넣는다
+      AUTH_GOOGLE_CLIENT_ID: ""
       # 호스트 방식이라 앞 경로가 없다. X-Forwarded-Prefix 는 CloudFront Function 이 지우지만 한 겹 더 읽지 않는다 (ADR 0042 3절)
       SERVER_REQUEST_HEADER_FORWARDED_USEPREFIX: "false"
     ports: !override
@@ -152,5 +154,9 @@ services:
     profiles: [tools]
     ports: !reset []
   mailpit:
+    profiles: [tools]
+    ports: !reset []
+  # 아무나 로그인되는 가짜 회사라 서버에서는 띄우지 않는다 (auth-service 의 AUTH_GOOGLE_CLIENT_ID 도 비운다)
+  mock-oidc:
     profiles: [tools]
     ports: !reset []
