@@ -25,6 +25,7 @@ import static com.klmin.commerce.orderservice.TestProductIds.pid;
 import static com.klmin.commerce.orderservice.TestUserIds.uid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * 주문 Idempotency-Key (시나리오 10) 와 내 주문 목록을 실제 Postgres 로 확인한다.
@@ -111,5 +112,18 @@ class OrderQueryAndIdempotencyIntegrationTest {
         assertThat(page1.getFirst().totalAmount()).isEqualTo(3_000L);
         assertThat(page1.getFirst().status()).isNotBlank();
         assertThat(listMyOrdersUseCase.listMyOrders(new ListMyOrdersQuery(uid(45), null, 20))).isEmpty();
+    }
+
+    /** 결제를 기다리는 주문만 구분한다 (ADR 0043) */
+    @Test
+    void myOrders_marksOnlyOrdersAwaitingPayment() {
+        UUID userId = uid(46);
+        UUID awaiting = placeOrderUseCase.placeOrder(command(userId, 1, null)).order().id();
+        UUID reserving = placeOrderUseCase.placeOrder(command(userId, 1, null)).order().id();
+        jdbc.sql("update order_sagas set state = 'AWAITING_PAYMENT' where order_id = :id").param("id", awaiting).update();
+
+        assertThat(listMyOrdersUseCase.listMyOrders(new ListMyOrdersQuery(userId, null, 20)))
+                .extracting(OrderSummaryResult::orderId, OrderSummaryResult::awaitingPayment)
+                .containsExactly(tuple(reserving, false), tuple(awaiting, true));
     }
 }

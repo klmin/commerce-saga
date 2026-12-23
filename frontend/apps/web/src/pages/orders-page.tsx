@@ -70,7 +70,11 @@ function OrderList() {
                   {o.pointAmount > 0 && ` (포인트 ${o.pointAmount.toLocaleString("ko-KR")}P)`}
                 </span>
               </div>
-              <OrderStatusBadge status={o.status} cancelRequestedAt={o.cancelRequestedAt} />
+              <OrderStatusBadge
+                status={o.status}
+                cancelRequestedAt={o.cancelRequestedAt}
+                awaitingPayment={o.awaitingPayment}
+              />
             </Link>
           </li>
         ))}

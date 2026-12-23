@@ -442,6 +442,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
           <OrderStatusBadge
             status={order.data.status}
             cancelRequestedAt={order.data.cancelRequestedAt}
+            awaitingPayment={needsPayment}
           />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">

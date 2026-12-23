@@ -419,6 +419,7 @@ class OrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].orderId").value(summary.orderId().toString()))
                 .andExpect(jsonPath("$[0].paidAmount").value(1500))
+                .andExpect(jsonPath("$[0].awaitingPayment").value(false))
                 .andExpect(jsonPath("$[0].lines[0].productId").value(pid(10).toString()));
     }
 

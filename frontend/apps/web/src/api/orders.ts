@@ -58,6 +58,8 @@ const order = z.object({
   cancellations: z.array(cancellation).optional(),
   // 목록 응답·옛 응답에는 없다
   refunds: z.array(refund).optional(),
+  // 결제를 기다리는 중 (ADR 0043). 목록 응답에만 있다: 상세는 Saga 상태로 안다
+  awaitingPayment: z.boolean().optional(),
 });
 
 const sagaStep = z.object({
