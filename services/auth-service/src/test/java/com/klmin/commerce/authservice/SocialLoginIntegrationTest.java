@@ -1,5 +1,6 @@
 package com.klmin.commerce.authservice;
 
+import com.klmin.commerce.authservice.auth.application.port.in.ManageDevicesUseCase;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -84,6 +85,9 @@ class SocialLoginIntegrationTest {
     @Autowired
     JdbcClient jdbc;
 
+    @Autowired
+    ManageDevicesUseCase devices;
+
     private final JsonMapper json = JsonMapper.builder().build();
     private final String subject = UUID.randomUUID().toString();
     private final String email = "s" + subject.substring(0, 8) + "@example.com";
@@ -152,6 +156,36 @@ class SocialLoginIntegrationTest {
 
         assertThat(userIdOf(subject)).isEqualTo(member);
         assertThat(browser.perform(get("/sessions").accept(MediaType.APPLICATION_JSON)).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void 다른_이메일로_코드를_보내면_앞서_인증한_이메일로는_가입할_수_없다() throws Exception {
+        Browser browser = new Browser();
+        browser.google(subject, email);
+        assertThat(browser.verifyEmail(email).get("verified").asBoolean()).isTrue();
+
+        assertThat(browser.post("/social/signup/codes", Map.of("email", "other-" + email)).getResponse().getStatus()).isEqualTo(202);
+        JsonNode pending = body(browser.perform(get("/social/signup")));
+        assertThat(pending.get("verified").asBoolean()).isFalse();
+        assertThat(pending.get("email").asString()).isEqualTo("other-" + email);
+        assertThat(browser.post("/social/signup", Map.of("nickname", "푸른 고래")).getResponse().getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    void 이미_로그인한_브라우저에서_모르는_소셜_계정이_와도_로그인과_기기_기록은_그대로다() throws Exception {
+        Browser browser = new Browser();
+        browser.google(subject, email);
+        browser.verifyEmail(email);
+        assertThat(browser.post("/social/signup", Map.of("nickname", "푸른 고래")).getResponse().getStatus()).isEqualTo(200);
+        Cookie signedIn = browser.session;
+
+        assertThat(browser.google("unknown-" + subject, "unknown-" + email)).endsWith("/login");
+        assertThat(browser.perform(get("/social/signup")).getResponse().getStatus()).isEqualTo(404);
+        assertThat(browser.session.getValue()).isEqualTo(signedIn.getValue());
+
+        // 비밀번호 재설정이 쓰는 모든 기기 로그아웃이 이 세션에도 닿는다
+        devices.logoutOthers(userIdOf(subject), null);
+        assertThat(browser.perform(get("/sessions").accept(MediaType.APPLICATION_JSON)).getResponse().getStatus()).isEqualTo(401);
     }
 
     @Test

@@ -56,6 +56,11 @@ class SocialLoginSuccessHandler implements AuthenticationSuccessHandler {
             response.sendRedirect(ssoLogin.signIn(authenticated(member.get()), request, response));
             return;
         }
+        if (ssoLogin.isSignedIn(request)) {
+            // 가입은 로그아웃하고 한다. 로그인한 세션의 id 를 여기서 바꾸면 기기 기록과 어긋나 원격 로그아웃이 닿지 않는다
+            response.sendRedirect(request.getContextPath() + "/login");
+            return;
+        }
         // 남이 심어 둔 세션에 내 소셜 결과를 넣지 않게 세션 id 를 바꾼다
         request.getSession();
         request.changeSessionId();

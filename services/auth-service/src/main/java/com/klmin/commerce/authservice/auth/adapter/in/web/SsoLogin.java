@@ -53,6 +53,11 @@ public class SsoLogin {
         return resumable(saved, request).orElseGet(() -> roleHome.of(authentication));
     }
 
+    /** 이 브라우저가 이미 로그인돼 있는지 (소셜 체인은 세션의 로그인 정보를 읽지 않는다) */
+    public boolean isSignedIn(HttpServletRequest request) {
+        return contextRepository.containsContext(request);
+    }
+
     /** 같은 출처의 경로만 쓰고 저장된 요청의 호스트는 쓰지 않는다(요청 헤더에서 온 값이라 다른 사이트로 보내지 않게) */
     private static Optional<String> resumable(SavedRequest saved, HttpServletRequest request) {
         if (!(saved instanceof DefaultSavedRequest original)
