@@ -2,6 +2,7 @@ package com.klmin.commerce.authservice.auth.adapter.out.mail;
 
 import com.klmin.commerce.authservice.auth.application.MailNotSentException;
 import com.klmin.commerce.authservice.auth.application.port.out.MailSenderPort;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 /** SMTP 발송. 로컬·CI 는 Mailpit(밖으로 나가지 않고 화면·API 로 본다) */
 @Component
+@ConditionalOnProperty(name = "auth.mail.sender", havingValue = "smtp")
 class SmtpMailSender implements MailSenderPort {
 
     private final JavaMailSender sender;

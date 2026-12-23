@@ -1,6 +1,7 @@
 # 두 역할
 #   app   : EC2 가 쓰는 역할 (인스턴스 프로파일). SSM 에이전트 연결 + 사이트 설정(Parameter Store) 읽기,
 #           payment_gateway = toss 면 토스 비밀 키 파라미터 하나 (ADR 0043),
+#           email_verification 이면 SES 발송(보내는 주소 하나)과 켠 소셜 회사의 client secret 파라미터 (ADR 0044),
 #           observability_bucket 이 있으면 그 버킷의 loki/·tempo/ (ADR 0040)
 #   deploy: GitHub Actions 가 OIDC 로 빌려 쓰는 역할. 이 EC2 에만 SSM Run Command 를 보낼 수 있고,
 #           CloudFront 를 쓰면 화면 버킷에 파일을 올릴 수 있다(ADR 0039. 지우기는 없다)
@@ -188,4 +189,44 @@ resource "aws_iam_role_policy" "app_toss_secret" {
   name   = "read-toss-secret-key"
   role   = aws_iam_role.app.id
   policy = data.aws_iam_policy_document.app_toss_secret[0].json
+}
+
+# 이메일 인증·소셜 로그인 (ADR 0044). SES 는 보내는 도메인 하나, 보내는 주소 하나로만. client secret 은 켠 회사의 파라미터만 읽는다
+data "aws_iam_policy_document" "app_mail" {
+  count = var.email_verification ? 1 : 0
+
+  statement {
+    actions   = ["ses:SendEmail"]
+    resources = ["arn:aws:ses:${var.region}:${data.aws_caller_identity.current.account_id}:identity/${split("@", var.mail_from)[1]}"]
+    condition {
+      test     = "StringEquals"
+      variable = "ses:FromAddress"
+      values   = [var.mail_from]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "app_mail" {
+  count = var.email_verification ? 1 : 0
+
+  name   = "send-mail"
+  role   = aws_iam_role.app.id
+  policy = data.aws_iam_policy_document.app_mail[0].json
+}
+
+data "aws_iam_policy_document" "app_social_secrets" {
+  count = length(var.social_providers) > 0 ? 1 : 0
+
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = [for param in values(local.social_secret_params) : "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${param}"]
+  }
+}
+
+resource "aws_iam_role_policy" "app_social_secrets" {
+  count = length(var.social_providers) > 0 ? 1 : 0
+
+  name   = "read-social-client-secrets"
+  role   = aws_iam_role.app.id
+  policy = data.aws_iam_policy_document.app_social_secrets[0].json
 }

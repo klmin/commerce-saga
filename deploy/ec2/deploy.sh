@@ -4,7 +4,7 @@
 # release 커밋 = release/eks 브랜치의 커밋. 그 main 커밋의 파일 + 이미지별 태그(deploy/argocd/apps/release-tags.yaml)
 #
 # 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
-#    토스 비밀 키는 SecureString 파라미터에서 따로 (payment_gateway = toss 일 때, ADR 0043)
+#    토스 비밀 키(payment_gateway = toss 일 때, ADR 0043)와 소셜 로그인 client secret(ADR 0044)은 SecureString 파라미터에서 따로
 # 2. GHCR 에서 앱 이미지를 받는다 (public 패키지라 로그인 없음). 인프라 이미지는 버전 고정이라 받지 않는다
 # 3. 설정이 바뀐 앱 서비스만 바꾼다 (ADR 0042)
 #    - 안쪽 서비스: 롤링. 같은 서비스 컨테이너를 하나 더 띄워 healthy 가 되면 옛 것을 내린다.
@@ -39,6 +39,20 @@ cat "$STATE/release.env"
 # 사이트 설정의 값 하나 (없으면 빈 값)
 site() { sed -n "s/^$1=//p" "$STATE/site.env" | tail -1; }
 
+# 이메일 인증·소셜 로그인 (ADR 0044). 사이트 설정을 손으로 고칠 수 있어 컨테이너를 바꾸기 전에 짝이 맞는지 본다.
+# 일부만 넣으면 코드 메일이 가지 않아 가입이 막히거나, auth-service 가 뜨지 않아 로그인이 끊긴다
+social_apps=$(sed -n 's/^AUTH_\([A-Z]*\)_CLIENT_ID=..*/\1/p' "$STATE/site.env" | xargs)
+if [ "$(site EMAIL_VERIFICATION)" = true ]; then
+  [ "$(site MAIL_SENDER)" = ses ] || { echo "EMAIL_VERIFICATION=true 면 사이트 설정에 MAIL_SENDER=ses 가 있어야 한다" >&2; exit 1; }
+else
+  [ -z "$social_apps" ] || { echo "소셜 로그인($social_apps)은 EMAIL_VERIFICATION=true 가 있어야 켜진다" >&2; exit 1; }
+fi
+# 이메일 인증을 꺼도 MAIL_SENDER=ses 면 auth-service 가 SES 클라이언트를 만든다
+if [ "$(site MAIL_SENDER)" = ses ] && [ -z "$(site MAIL_SES_REGION)" ]; then
+  echo "MAIL_SENDER=ses 면 사이트 설정에 MAIL_SES_REGION 이 있어야 한다" >&2
+  exit 1
+fi
+
 # 토스 비밀 키 (ADR 0043). 사이트 설정에는 SecureString 파라미터 이름만 있다. 복호화한 값은 root 만 읽는 파일에 두고
 # compose 가 payment-service 환경 변수로만 넘긴다. 가짜 PG 면 빈 파일
 (
@@ -64,10 +78,24 @@ site() { sed -n "s/^$1=//p" "$STATE/site.env" | tail -1; }
     # 테스트 키만 (ADR 0043: 실결제 없음). 값은 출력하지 않는다
     [[ "$key" =~ ^test_${kind}sk_[A-Za-z0-9_]+$ ]] \
       || { echo "$param 이 클라이언트 키(test_${kind}ck_…)와 짝인 토스 테스트 비밀 키(test_${kind}sk_…)가 아니다" >&2; exit 1; }
-    echo "TOSS_SECRET_KEY=$key" > "$STATE/secret.env"
+    echo "TOSS_SECRET_KEY=$key" >> "$STATE/secret.env"
   fi
+  # 소셜 로그인 client secret (ADR 0044). client-id 가 있는 회사만, auth-service 로만 넘긴다
+  for provider in GOOGLE KAKAO NAVER; do
+    [ -n "$(site "AUTH_${provider}_CLIENT_ID")" ] || continue
+    param=$(site "AUTH_${provider}_CLIENT_SECRET_PARAM")
+    [ -n "$param" ] || { echo "site.env 에 AUTH_${provider}_CLIENT_SECRET_PARAM 이 없다" >&2; exit 1; }
+    key=$(aws ssm get-parameter --region "$AWS_REGION" --name "$param" \
+      --with-decryption --query Parameter.Value --output text) \
+      || { echo "소셜 로그인 시크릿 파라미터 $param 을 읽지 못했다: put-parameter 로 넣었는지 본다 (deploy/ec2/README.md)" >&2; exit 1; }
+    # compose 는 env 파일의 $·따옴표·# 을 해석한다. 붙여 넣다 섞인 공백·줄바꿈도 여기서 걸린다. 값은 출력하지 않는다
+    [[ "$key" =~ ^[A-Za-z0-9_.~+/=-]+$ ]] \
+      || { echo "$param 에 시크릿에 쓰이지 않는 글자(공백·줄바꿈 등)가 있다" >&2; exit 1; }
+    echo "AUTH_${provider}_CLIENT_SECRET=$key" >> "$STATE/secret.env"
+  done
 )
 log "결제 PG: $(site PAYMENT_GATEWAY | grep . || echo fake)"
+log "이메일 인증: $(site EMAIL_VERIFICATION | grep . || echo false), 소셜 로그인: ${social_apps:-없음}"
 
 COMPOSE_FILES=(-f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml)
 # 관측 버킷이 있으면 Loki·Tempo 를 S3 에 (ADR 0040). 없으면 서버 디스크
