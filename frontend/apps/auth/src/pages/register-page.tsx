@@ -30,6 +30,7 @@ export function RegisterPage() {
       title="회원가입"
       action="signup"
       submitLabel="가입하고 로그인"
+      social
       error={errors.form ?? null}
       onSubmit={saveDraft}
       footer={

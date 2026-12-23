@@ -34,6 +34,7 @@ export function SignInPage({
       title="로그인"
       action="login"
       submitLabel="로그인"
+      social
       error={signInError(params.get("error"))}
       notice={params.has("reset") ? "비밀번호를 바꿨습니다. 새 비밀번호로 로그인해 주세요." : null}
       footer={
