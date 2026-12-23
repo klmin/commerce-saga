@@ -131,6 +131,17 @@ auth:
     send-window: 1h
     max-sends-per-email: 5
     max-sends-per-client: ${AUTH_EMAIL_MAX_SENDS_PER_CLIENT:20}
+  # 소셜 로그인 (ADR 0044). client-id 가 빈 회사는 꺼지고 화면에 버튼도 없다. 이메일 인증을 끈 환경에서는 모두 꺼진다(가입을 마칠 수 없다).
+  # 로컬·CI 는 가짜 OIDC 서버를 구글 자리에 둔다 (infra/mock-oidc.env). 회사 콘솔에 등록할 주소는 <auth.issuer>/social/callback/<회사>
+  social:
+    providers:
+      google:
+        client-id: ${AUTH_GOOGLE_CLIENT_ID:}
+        client-secret: ${AUTH_GOOGLE_CLIENT_SECRET:}
+        issuer: ${AUTH_GOOGLE_ISSUER:https://accounts.google.com}
+        authorization-uri: ${AUTH_GOOGLE_AUTHORIZATION_URI:https://accounts.google.com/o/oauth2/v2/auth}
+        token-uri: ${AUTH_GOOGLE_TOKEN_URI:https://oauth2.googleapis.com/token}
+        jwk-set-uri: ${AUTH_GOOGLE_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}
   mail:
     from: ${MAIL_FROM:no-reply@klmin.dev}
     reply-to: ${MAIL_REPLY_TO:help@klmin.dev}

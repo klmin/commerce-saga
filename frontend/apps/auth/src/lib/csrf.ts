@@ -7,6 +7,8 @@ export type CsrfToken = {
   headerName: string;
   /** 가입할 때 이메일 인증을 하는 환경인지 (ADR 0044) */
   emailVerification: boolean;
+  /** 켜진 소셜 로그인 회사 (예: google) */
+  socialProviders: string[];
 };
 
 /** auth-service 가 세션 저장소(Redis)를 잠시 쓸 수 없다고 답한 503 의 type (ADR 0036) */
@@ -62,13 +64,15 @@ export async function fetchCsrf(fetcher: typeof fetch = fetch): Promise<CsrfToke
   ) {
     throw new Error("csrf 응답 형식");
   }
-  const { parameterName, token, headerName, emailVerification } = body as Partial<CsrfToken>;
+  const { parameterName, token, headerName, emailVerification, socialProviders } =
+    body as Partial<CsrfToken>;
   // 헤더 이름은 fetch 로 보내는 요청(기기 로그아웃)에 쓴다. 폼은 parameterName
   return {
     parameterName: parameterName!,
     token: token!,
     headerName: typeof headerName === "string" ? headerName : "X-CSRF-TOKEN",
     emailVerification: emailVerification === true,
+    socialProviders: Array.isArray(socialProviders) ? socialProviders : [],
   };
 }
 

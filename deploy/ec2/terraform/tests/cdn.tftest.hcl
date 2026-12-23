@@ -63,11 +63,11 @@ run "edge" {
     error_message = "화면 폴더는 Function 이 붙인다(origin_path 없음)"
   }
   assert {
-    condition = length(aws_cloudfront_distribution.screens[0].ordered_cache_behavior) == 14 && alltrue([
+    condition = length(aws_cloudfront_distribution.screens[0].ordered_cache_behavior) == 15 && alltrue([
       for b in aws_cloudfront_distribution.screens[0].ordered_cache_behavior :
       b.target_origin_id == "alb" && one(b.function_association).function_arn == aws_cloudfront_function.strip_forwarded[0].arn
     ])
-    error_message = "서버 경로 = Gateway 4개 ∪ SAS 9개, 모두 ALB + 앞단 헤더 지우기"
+    error_message = "서버 경로 = Gateway 경로 ∪ SAS 경로, 모두 ALB + 앞단 헤더 지우기"
   }
   assert {
     condition     = aws_lb_target_group.backend["gateway"].port == 8000 && aws_lb_target_group.backend["auth-service"].port == 8086 && alltrue([for t in aws_lb_target_group.backend : t.health_check[0].path == "/actuator/health"])

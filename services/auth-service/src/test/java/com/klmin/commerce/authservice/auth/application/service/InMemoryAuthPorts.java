@@ -1,14 +1,17 @@
 package com.klmin.commerce.authservice.auth.application.service;
 
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
+import com.klmin.commerce.authservice.auth.application.DuplicateSocialIdentityException;
 import com.klmin.commerce.authservice.auth.application.MailNotSentException;
 import com.klmin.commerce.authservice.auth.application.port.out.EmailCodePort;
 import com.klmin.commerce.authservice.auth.application.port.out.LoginAttemptPort;
 import com.klmin.commerce.authservice.auth.application.port.out.MailSenderPort;
 import com.klmin.commerce.authservice.auth.application.port.out.PasswordHasher;
 import com.klmin.commerce.authservice.auth.application.port.out.RateLimitPort;
+import com.klmin.commerce.authservice.auth.application.port.out.SocialIdentityPort;
 import com.klmin.commerce.authservice.auth.application.port.out.UserPort;
 import com.klmin.commerce.authservice.auth.domain.EmailAddress;
+import com.klmin.commerce.authservice.auth.domain.SocialIdentity;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 
@@ -61,7 +64,7 @@ final class InMemoryAuthPorts {
 
         @Override
         public User save(User user) {
-            if (!byId.containsKey(user.id()) && findByLoginId(user.loginId()).isPresent()) {
+            if (findByLoginId(user.loginId()).filter(owner -> !owner.id().equals(user.id())).isPresent()) {
                 throw new DuplicateLoginIdException();
             }
             byId.put(user.id(), user);
@@ -70,7 +73,7 @@ final class InMemoryAuthPorts {
 
         @Override
         public Optional<User> findByLoginId(String loginId) {
-            return byId.values().stream().filter(u -> u.loginId().equals(loginId)).findFirst();
+            return byId.values().stream().filter(u -> u.loginId() != null && u.loginId().equals(loginId)).findFirst();
         }
 
         @Override
@@ -81,6 +84,22 @@ final class InMemoryAuthPorts {
         @Override
         public Optional<User> findById(UserId id) {
             return Optional.ofNullable(byId.get(id));
+        }
+    }
+
+    static final class SocialIdentities implements SocialIdentityPort {
+        final Map<SocialIdentity, UserId> linked = new HashMap<>();
+
+        @Override
+        public Optional<UserId> findUser(SocialIdentity identity) {
+            return Optional.ofNullable(linked.get(identity));
+        }
+
+        @Override
+        public void link(SocialIdentity identity, UserId userId, Instant linkedAt) {
+            if (linked.putIfAbsent(identity, userId) != null) {
+                throw new DuplicateSocialIdentityException();
+            }
         }
     }
 

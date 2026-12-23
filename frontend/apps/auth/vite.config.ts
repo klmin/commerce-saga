@@ -22,6 +22,8 @@ const proxy = Object.fromEntries(
     "/csrf",
     "/sessions",
     "/account",
+    // 끝의 / 는 화면 경로 /social-signup 과 겹치지 않게
+    "/social/",
   ].map((path) => [path, sas]),
 );
 

@@ -47,7 +47,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * OIDC 인가 서버(Spring Authorization Server)와 로그인 화면의 보안 설정 (ADR 0017, 설계 문서 4·7절). 필터 체인 둘 (순서 1·3. 2번이던 기존 자체 JWT API 는 후속 5-3c 에서 지웠다):
+ * OIDC 인가 서버(Spring Authorization Server)와 로그인 화면의 보안 설정 (ADR 0017, 설계 문서 4·7절). 필터 체인 둘 (순서 1·3. 2번은 소셜 로그인, {@code SocialLoginConfig}):
  * <ol>
  *   <li><b>SAS 표준 엔드포인트</b> ({@code /oauth2/*}, {@code /.well-known/openid-configuration}, {@code /userinfo},
  *       {@code /connect/logout}). 로그인이 안 된 브라우저는 로그인 화면 {@code /signin} 으로</li>
@@ -169,6 +169,8 @@ public class AuthorizationServerConfig {
                         .requestMatchers(HttpMethod.POST, "/account/email-codes").permitAll()
                         // 비밀번호 재설정: 로그인하지 못하는 사람이 쓴다. 확인은 메일로 받은 코드로
                         .requestMatchers(HttpMethod.POST, "/account/password-resets", "/account/password-resets/codes").permitAll()
+                        // 소셜 첫 로그인의 가입 마무리: 대상은 이 세션에 둔 소셜 로그인 결과뿐이다. 끈 회사의 /social/authorization/* 은 404
+                        .requestMatchers("/social/**").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
