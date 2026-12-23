@@ -17,7 +17,7 @@ description: 이 저장소에서 작업을 PR 로 올리고 머지까지 가져�
 
 | 바뀐 곳 | 돌릴 것 |
 |---|---|
-| `services/<x>`, `libs/*` | `./gradlew :services:<x>:build` (libs 면 그것을 쓰는 서비스도) |
+| `services/<x>`, `libs/*` | `./gradlew spotlessApply`(포맷) 뒤 `./gradlew :services:<x>:build` (libs 면 그것을 쓰는 서비스도) |
 | `frontend/` | `pnpm -C frontend lint`, `typecheck`, `test`, `format:check` |
 | `deploy/ec2/terraform` | `terraform fmt -recursive -check`, `terraform -chdir=deploy/ec2/terraform test` |
 | `deploy/helm` | `helm lint deploy/helm/commerce-saga` |

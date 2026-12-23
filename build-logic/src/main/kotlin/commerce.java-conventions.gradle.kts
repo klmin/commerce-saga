@@ -1,6 +1,7 @@
-// 모든 모듈 공통: Java 25 툴체인, 테스트 설정
+// 모든 모듈 공통: Java 25 툴체인, 포맷 검사, 테스트 설정
 plugins {
     java
+    id("com.diffplug.spotless")
 }
 
 group = "com.klmin.commerce"
@@ -14,6 +15,16 @@ java {
 
 repositories {
     mavenCentral()
+}
+
+// 포맷은 기계가 정한다. main 과 비교해 바뀐 파일만 보므로 기존 코드는 고칠 때 함께 정리된다.
+// check 에 붙어 있어 build(CI)에서 막는다. 고치기: ./gradlew spotlessApply
+spotless {
+    ratchetFrom("origin/main")
+    java {
+        target("src/*/java/**/*.java")
+        palantirJavaFormat("2.103.0")
+    }
 }
 
 tasks.withType<JavaCompile>().configureEach {
