@@ -14,8 +14,8 @@ import java.io.IOException;
 import java.time.Duration;
 
 /**
- * 시드 상품 이미지를 저장소에 넣는다 (ADR 0021). classpath {@code seed-images/<상품 id>.svg} → key
- * {@code products/<상품 id>/seed.svg} (product V5 시드가 가리키는 key). 버킷이 없으면 만들고, 이미 있는 파일은 건너뛴다.
+ * 시드 상품 이미지를 저장소에 넣는다 (ADR 0021). classpath {@code seed-images/<상품 id>.jpg} → key
+ * {@code products/<상품 id>/seed.jpg} (product V6 시드가 가리키는 key). 버킷이 없으면 만들고, 이미 있는 파일은 건너뛴다.
  * <p>
  * 저장소가 아직 안 떴어도 서비스 시작을 막지 않는다: 백그라운드에서 될 때까지 다시 해 본다(상품·주문은 저장소와 무관).
  * 여러 인스턴스가 같이 해도 같은 key 에 같은 내용이라 결과가 같다
@@ -66,11 +66,11 @@ class ProductImageSeeder {
     int seed() throws IOException {
         store.ensureBucket();
         int uploaded = 0;
-        for (Resource resource : new PathMatchingResourcePatternResolver().getResources("classpath*:seed-images/*.svg")) {
-            String productId = resource.getFilename().replace(".svg", "");
-            ImageKey key = ImageKey.fromPath(productId, "seed.svg");
+        for (Resource resource : new PathMatchingResourcePatternResolver().getResources("classpath*:seed-images/*.jpg")) {
+            String productId = resource.getFilename().replace(".jpg", "");
+            ImageKey key = ImageKey.fromPath(productId, "seed.jpg");
             if (!store.exists(key)) {
-                store.put(key, resource.getContentAsByteArray(), ImageFormat.SVG.contentType());
+                store.put(key, resource.getContentAsByteArray(), ImageFormat.JPEG.contentType());
                 uploaded++;
             }
         }

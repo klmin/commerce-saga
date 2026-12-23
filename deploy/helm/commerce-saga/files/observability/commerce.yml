@@ -63,6 +63,17 @@ groups:
           summary: "PG 가 거절해 멈춘 환불 {{ $value }}건"
           description: "payment-service 로그에서 거절 사유 확인 → 원인을 고친 뒤 POST /api/admin/payments/{orderId}/refunds/retry"
 
+      # 브로커가 죽으면 lag·DLT 지표도 함께 사라져 아래 두 경보가 울리지 못한다. 그래서 '사라짐'을 본다.
+      # up{job="kafka"} 나 kafka_brokers 로는 부족하다: exporter 는 브로커가 죽어도 응답할 때가 있고 kafka_brokers 는 마지막 값(1)을 그대로 준다.
+      # Alloy 가 멈춰 지표가 통째로 끊긴 경우는 MetricsPipelineDown 이 맡으므로 뺀다
+      - alert: KafkaDown
+        expr: absent(kafka_topic_partition_current_offset) and on() (up{job="alloy"} == 1)
+        for: ${ALERT_SERVICE_DOWN_FOR}
+        labels: {severity: critical}
+        annotations:
+          summary: "Kafka 지표가 들어오지 않음 (브로커나 kafka-exporter 중단)"
+          description: "브로커부터 확인한다. 브로커가 죽었으면 Saga·알림·검색 반영이 멈춘다. exporter 만 죽었으면 처리는 되지만 lag·DLT 경보가 울리지 않는다"
+
       - alert: DeadLetterMessage
         expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~".+[.]DLT"}[5m])) > 0
         labels: {severity: warning}

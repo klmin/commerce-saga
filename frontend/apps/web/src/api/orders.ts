@@ -58,6 +58,8 @@ const order = z.object({
   cancellations: z.array(cancellation).optional(),
   // 목록 응답·옛 응답에는 없다
   refunds: z.array(refund).optional(),
+  // 결제를 기다리는 중 (ADR 0043). 목록 응답에만 있다: 상세는 Saga 상태로 안다
+  awaitingPayment: z.boolean().optional(),
 });
 
 const sagaStep = z.object({
@@ -75,6 +77,8 @@ const saga = z.object({
   pointUsed: z.boolean(),
   failureReason: z.string().nullable(),
   history: z.array(sagaStep),
+  // 이때까지 결제하지 않으면 자동으로 취소된다 (ADR 0043). 결제 대기가 아니거나 옛 응답이면 없다
+  paymentDueAt: z.string().nullish(),
 });
 
 export type Order = z.infer<typeof order>;

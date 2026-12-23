@@ -18,17 +18,18 @@ import java.util.UUID;
 
 /**
  * 주문 목록은 DTO 로 바로 읽는다 (조회는 애그리거트를 거치지 않음). 주문 한 쪽 + 그 주문들의 줄을 한 번에 = 쿼리 2개.
- * 인덱스 (user_id, id) (V6) 로 사용자 주문을 id 내림차순으로 읽는다.
+ * 인덱스 (user_id, id) (V6) 로 사용자 주문을 id 내림차순으로 읽는다. 결제 대기인지는 Saga 상태(order_sagas, 기본 키가 order_id)로 안다.
  */
 @Component
 class OrderSummaryPersistenceAdapter implements LoadOrderSummariesPort {
 
     private static final String ORDERS = """
-            select id, status, total_amount, point_amount, coupon_discount, cancel_reason, created_at, updated_at,
-                   cancel_requested_at
-            from orders
-            where user_id = :userId and (cast(:before as uuid) is null or id < :before)
-            order by id desc
+            select o.id, o.status, o.total_amount, o.point_amount, o.coupon_discount, o.cancel_reason, o.created_at,
+                   o.updated_at, o.cancel_requested_at, s.state = 'AWAITING_PAYMENT' as awaiting_payment
+            from orders o
+            left join order_sagas s on s.order_id = o.id
+            where o.user_id = :userId and (cast(:before as uuid) is null or o.id < :before)
+            order by o.id desc
             limit :size
             """;
 
@@ -68,7 +69,7 @@ class OrderSummaryPersistenceAdapter implements LoadOrderSummariesPort {
         return rows.stream()
                 .map(r -> new OrderSummaryResult(r.id(), r.status(), r.totalAmount(), r.pointAmount(), r.cancelReason(),
                         lines.getOrDefault(r.id(), List.of()), r.createdAt(), r.updatedAt(), r.cancelRequestedAt(),
-                        r.couponDiscount()))
+                        r.couponDiscount(), r.awaitingPayment()))
                 .toList();
     }
 
@@ -76,11 +77,13 @@ class OrderSummaryPersistenceAdapter implements LoadOrderSummariesPort {
         return new Row(rs.getObject("id", UUID.class), rs.getString("status"), rs.getLong("total_amount"),
                 rs.getLong("point_amount"), rs.getLong("coupon_discount"), rs.getString("cancel_reason"),
                 rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
-                Optional.ofNullable(rs.getTimestamp("cancel_requested_at")).map(Timestamp::toInstant).orElse(null));
+                Optional.ofNullable(rs.getTimestamp("cancel_requested_at")).map(Timestamp::toInstant).orElse(null),
+                rs.getBoolean("awaiting_payment"));
     }
 
     private record Row(UUID id, String status, long totalAmount, long pointAmount, long couponDiscount,
                        String cancelReason,
-                       Instant createdAt, Instant updatedAt, Instant cancelRequestedAt) {
+                       Instant createdAt, Instant updatedAt, Instant cancelRequestedAt,
+                       boolean awaitingPayment) {
     }
 }

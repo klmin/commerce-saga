@@ -371,7 +371,7 @@ public final class OrderSaga {
     }
 
     private SagaAction expirePaymentWait(Instant now, Duration awaitingPayment) {
-        if (now.isBefore(updatedAt.plus(awaitingPayment))) {
+        if (now.isBefore(paymentDueAt(awaitingPayment).orElseThrow())) {
             return ignore();
         }
         String reason = "timeout: no payment in " + SagaState.AWAITING_PAYMENT + " for " + awaitingPayment.toSeconds() + "s";
@@ -538,6 +538,11 @@ public final class OrderSaga {
             }
         }
         return Optional.empty();
+    }
+
+    /** 결제 인증을 기다리는 마지막 시각. 지나면 자동으로 취소한다 (ADR 0043). 결제 대기가 아니면 empty */
+    public Optional<Instant> paymentDueAt(Duration awaitingPayment) {
+        return state == SagaState.AWAITING_PAYMENT ? Optional.of(updatedAt.plus(awaitingPayment)) : Optional.empty();
     }
 
     public boolean isOwnedBy(UserId userId) {

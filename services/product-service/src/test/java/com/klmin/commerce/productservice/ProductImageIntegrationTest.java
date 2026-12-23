@@ -8,6 +8,7 @@ import com.klmin.commerce.productservice.product.application.port.in.ProductImag
 import com.klmin.commerce.productservice.product.application.port.in.ProductResult;
 import com.klmin.commerce.productservice.product.application.port.in.RegisterProductCommand;
 import com.klmin.commerce.productservice.product.application.ProductImageNotFoundException;
+import com.klmin.commerce.productservice.product.domain.ImageFormat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -74,18 +75,18 @@ class ProductImageIntegrationTest {
                 .isInstanceOf(ProductImageNotFoundException.class);
     }
 
-    // 시작할 때 시드 이미지를 백그라운드로 넣는다 (product V5 의 image_key 가 가리키는 파일)
+    // 시작할 때 시드 이미지를 백그라운드로 넣는다 (product V6 의 image_key 가 가리키는 파일)
     @Test
     void seedImages_areUploadedOnStartup() throws InterruptedException {
         String keyboard = "01900000-0000-7000-8000-000000000001";
-        assertThat(query.get(UUID.fromString(keyboard)).imageKey()).isEqualTo("products/" + keyboard + "/seed.svg");
+        assertThat(query.get(UUID.fromString(keyboard)).imageKey()).isEqualTo("products/" + keyboard + "/seed.jpg");
 
         Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
         while (true) {
             try {
-                ProductImageResult seed = images.image(keyboard, "seed.svg");
-                assertThat(seed.contentType()).isEqualTo("image/svg+xml");
-                assertThat(new String(seed.data())).startsWith("<svg");
+                ProductImageResult seed = images.image(keyboard, "seed.jpg");
+                assertThat(seed.contentType()).isEqualTo("image/jpeg");
+                assertThat(ImageFormat.detectUpload(seed.data())).isEqualTo(ImageFormat.JPEG);
                 return;
             } catch (ProductImageNotFoundException e) {
                 if (Instant.now().isAfter(deadline)) {

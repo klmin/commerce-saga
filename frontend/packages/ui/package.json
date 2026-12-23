@@ -11,6 +11,7 @@
     "./error-alert": "./src/error-alert.tsx",
     "./input": "./src/input.tsx",
     "./label": "./src/label.tsx",
+    "./sheet": "./src/sheet.tsx",
     "./skeleton": "./src/skeleton.tsx",
     "./styles.css": "./src/styles.css",
     "./page": "./src/page.tsx",

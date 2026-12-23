@@ -16,17 +16,19 @@ public record OrderSummaryResult(
         Instant updatedAt,
         Instant cancelRequestedAt,
         // 쿠폰 할인액 (ADR 0028, 없으면 0)
-        long couponDiscount) {
+        long couponDiscount,
+        // 사용자의 결제를 기다리는 중 (ADR 0043)
+        boolean awaitingPayment) {
 
     public OrderSummaryResult {
         lines = List.copyOf(lines);
     }
 
-    /** 쿠폰 없는 주문 */
+    /** 쿠폰이 없고 결제를 기다리지 않는 주문 */
     public OrderSummaryResult(UUID orderId, String status, long totalAmount, long pointAmount, String cancelReason,
                               List<Line> lines, Instant createdAt, Instant updatedAt, Instant cancelRequestedAt) {
         this(orderId, status, totalAmount, pointAmount, cancelReason, lines, createdAt, updatedAt, cancelRequestedAt,
-                0L);
+                0L, false);
     }
 
     /** 취소 요청이 없는 주문 */

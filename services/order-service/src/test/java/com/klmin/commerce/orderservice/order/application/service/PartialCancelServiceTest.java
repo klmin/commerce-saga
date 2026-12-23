@@ -46,7 +46,7 @@ class PartialCancelServiceTest {
     private final InMemorySagaOutcomes outcomes = new InMemorySagaOutcomes();
     private final OrderService service = new OrderService(orders, orders, sagas, sent, sent,
             new InMemoryProcessedMessages(), new InMemoryIdempotencyKeys(), new InMemoryCart(), outcomes,
-            OrderServiceTest.CANCEL, clock);
+            OrderServiceTest.CANCEL, OrderServiceTest.TIMEOUT, clock);
     private final SagaTimeoutService timeouts = new SagaTimeoutService(orders, orders, sagas, sent, sent, outcomes,
             new SagaTimeoutProperties(STEP, 1, 2, Duration.ofMinutes(10), 100), clock);
 

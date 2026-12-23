@@ -52,8 +52,7 @@ export function PaymentPanel({
         결제할 금액 <span className="font-medium">{won(amount)}</span>
       </p>
       <p className="text-xs text-muted-foreground">
-        테스트 결제입니다. 실제로 돈이 나가지 않습니다. 결제하지 않고 시간이 지나면 주문이 자동으로
-        취소됩니다.
+        테스트 결제입니다. 실제로 돈이 나가지 않습니다.
       </p>
       <Button
         size="sm"

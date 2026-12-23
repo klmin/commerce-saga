@@ -73,13 +73,15 @@ class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderS
     private final OrderIdempotencyPort idempotencyPort;
     private final CartPort cartPort;
     private final OrderCancelProperties cancelProperties;
+    private final SagaTimeoutProperties timeoutProperties;
     private final Clock clock;
 
     OrderService(LoadOrderPort loadOrderPort, SaveOrderPort saveOrderPort, OrderSagaPort sagaPort,
                  SagaCommandPort commandPort, OrderEventPort eventPort, ProcessedMessagePort processedMessagePort,
                  OrderIdempotencyPort idempotencyPort, CartPort cartPort, SagaOutcomePort outcomePort,
-                 OrderCancelProperties cancelProperties, Clock clock) {
+                 OrderCancelProperties cancelProperties, SagaTimeoutProperties timeoutProperties, Clock clock) {
         this.cancelProperties = cancelProperties;
+        this.timeoutProperties = timeoutProperties;
         this.loadOrderPort = loadOrderPort;
         this.saveOrderPort = saveOrderPort;
         this.sagaPort = sagaPort;
@@ -294,5 +296,10 @@ class OrderService implements GetOrderUseCase, HandleSagaReplyUseCase, GetOrderS
         return sagaPort.findByOrderId(query.orderId())
                 .filter(saga -> saga.isOwnedBy(UserId.of(query.userId())))
                 .orElseThrow(() -> new SagaNotFoundException(query.orderId()));
+    }
+
+    @Override
+    public Duration awaitingPayment() {
+        return timeoutProperties.awaitingPayment();
     }
 }
