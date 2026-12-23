@@ -243,6 +243,15 @@ describe("사용자 취소 (ADR 0020)", () => {
     expect(
       orderBadge({ status: "CANCELLED", cancelRequestedAt: "2026-11-28T00:00:00Z" }).label,
     ).toBe("취소됨");
+    expect(orderBadge({ status: "PENDING", awaitingPayment: true }).label).toBe("결제 대기");
+    expect(orderBadge({ status: "PENDING", awaitingPayment: false }).label).not.toBe("결제 대기");
+    expect(
+      orderBadge({
+        status: "PENDING",
+        awaitingPayment: true,
+        cancelRequestedAt: "2026-11-28T00:00:00Z",
+      }).label,
+    ).toBe("취소 요청됨");
     expect(canCancel({ status: "PENDING" })).toBe(true);
     expect(canCancel({ status: "COMPLETED", cancelRequestedAt: null })).toBe(true);
     expect(canCancel({ status: "COMPLETED", cancelRequestedAt: "2026-11-28T00:00:00Z" })).toBe(

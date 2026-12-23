@@ -16,10 +16,19 @@ export const ORDER_STATUS_LABEL: Record<string, { label: string; tone: StatusTon
 
 const CANCEL_REQUESTED_LABEL = { label: "취소 요청됨", tone: "progress" as const };
 
-/** 주문 배지: 취소를 요청했고 아직 끝나지 않았으면 "취소 요청됨" */
-export function orderBadge(order: { status: string; cancelRequestedAt?: string | null }) {
+const AWAITING_PAYMENT_LABEL = { label: "결제 대기", tone: "progress" as const };
+
+/** 주문 배지: 취소를 요청했고 아직 끝나지 않았으면 "취소 요청됨", 사용자가 결제할 차례면 "결제 대기" */
+export function orderBadge(order: {
+  status: string;
+  cancelRequestedAt?: string | null;
+  awaitingPayment?: boolean;
+}) {
   if (order.cancelRequestedAt && order.status !== "CANCELLED") {
     return CANCEL_REQUESTED_LABEL;
+  }
+  if (order.awaitingPayment && order.status === "PENDING") {
+    return AWAITING_PAYMENT_LABEL;
   }
   return orderStatusLabel(order.status);
 }
