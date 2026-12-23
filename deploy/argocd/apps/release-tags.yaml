@@ -1,6 +1,6 @@
 # release 워크플로가 쓴다 (release/eks 에만 있다, scripts/release-plan.sh). 손으로 고치지 않는다
 # 이미지마다 마지막으로 다시 빌드된 main 커밋. 이번에 안 바뀐 이미지는 이전 태그 그대로 → 그 Deployment 는 롤링하지 않는다
-releasedCommit: 572bdf6decd663c03a504c62c0be6573795988e5
+releasedCommit: 1d82558a1e71bfa8d43f3ba239425662ade81fc9
 commerceValues:
   image:
     tags:
@@ -14,7 +14,7 @@ commerceValues:
       payment-service: b3fdecec15c2d48e089e7aa2e23443fa381ed1ec
       notification-service: b3fdecec15c2d48e089e7aa2e23443fa381ed1ec
       gateway: b3fdecec15c2d48e089e7aa2e23443fa381ed1ec
-      web: b3fdecec15c2d48e089e7aa2e23443fa381ed1ec
+      web: 1d82558a1e71bfa8d43f3ba239425662ade81fc9
       admin: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
       auth: 56aa8d561594cf47797b9dd1f8a3355424d7eea1
       connect: 56aa8d561594cf47797b9dd1f8a3355424d7eea1

@@ -23,6 +23,16 @@ const cancellation = z.object({
   status: z.enum(["REQUESTED", "COMPLETED"]),
   createdAt: z.string(),
   completedAt: z.string().nullable(),
+  // 이 취소 건의 현금 환불 상태 (ADR 0045). 돌려줄 현금이 없거나 옛 취소면 없다
+  refundStatus: z.string().nullish(),
+});
+
+// 환불 (ADR 0045): PENDING·REFUNDED·FAILED. cancellationId 가 없으면 주문 전체 환불
+const refund = z.object({
+  cancellationId: z.string().nullish(),
+  amount: z.number().int(),
+  status: z.string(),
+  updatedAt: z.string(),
 });
 
 const orderStatus = z.enum(["PENDING", "COMPLETED", "CANCELLED"]);
@@ -46,6 +56,8 @@ const order = z.object({
   completedAt: z.string().nullish(),
   returnableUntil: z.string().nullish(),
   cancellations: z.array(cancellation).optional(),
+  // 목록 응답·옛 응답에는 없다
+  refunds: z.array(refund).optional(),
 });
 
 const sagaStep = z.object({
@@ -68,6 +80,7 @@ const saga = z.object({
 export type Order = z.infer<typeof order>;
 export type OrderLine = z.infer<typeof line>;
 export type OrderCancellation = z.infer<typeof cancellation>;
+export type OrderRefund = z.infer<typeof refund>;
 export type OrderSaga = z.infer<typeof saga>;
 
 export type PlaceOrderInput = {

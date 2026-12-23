@@ -217,10 +217,13 @@ test("완료된 주문에서 상품 하나만 취소·반품하고, 나머지는
   await picker.getByRole("button", { name: "취소·반품하기" }).click();
 
   const history = page.getByRole("region", { name: "취소·반품 내역" });
-  await expect(history.getByRole("listitem")).toHaveCount(1);
+  // 환불이 끝날 때까지 처리 중 안내가 보인다
+  await expect(history.getByRole("listitem")).toHaveCount(1, { timeout: 30_000 });
   await expect(history.getByRole("listitem").first()).toContainText("무선 마우스");
   await expect(history.getByRole("listitem").first()).toContainText("환불 25,000원");
-  await expect(history.getByRole("listitem").first()).toContainText("완료", { timeout: 30_000 });
+  await expect(history.getByRole("listitem").first()).toContainText("환불 완료", {
+    timeout: 30_000,
+  });
   // 주문은 완료 그대로, 마우스 줄만 취소·반품으로 표시
   await expect(page.getByTestId("saga-state")).toHaveText("완료");
   await expect(page.locator("li[data-cancelled]")).toContainText("무선 마우스");
@@ -235,5 +238,8 @@ test("완료된 주문에서 상품 하나만 취소·반품하고, 나머지는
   await expect(page.getByTestId("saga-state")).toHaveText("취소", { timeout: 30_000 });
   await expect(history.getByRole("listitem")).toHaveCount(2);
   await expect(history.getByRole("listitem").nth(1)).toContainText("환불 39,000원");
+  await expect(history.getByRole("listitem").nth(1)).toContainText("환불 완료", {
+    timeout: 30_000,
+  });
   await expect(page.getByRole("button", { name: "주문 취소" })).toHaveCount(0);
 });
