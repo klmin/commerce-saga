@@ -116,6 +116,57 @@ describe("결제·취소 결과가 날 때까지 안내", () => {
     expect(screen.queryByText("취소를 처리하고 있습니다")).not.toBeInTheDocument();
   });
 
+  it("취소: 환불이 끝나야 결과가 보인다 (ADR 0045)", async () => {
+    sagaState = "CANCELLED";
+    const refund = { cancellationId: null, amount: 39_000, updatedAt: "2026-12-23T00:02:00Z" };
+    order = { ...order, status: "CANCELLED", refunds: [{ ...refund, status: "PENDING" }] };
+    renderPage({ processing: "cancel" });
+    await tick(2_000);
+    expect(screen.getByText("취소를 처리하고 있습니다")).toBeInTheDocument();
+
+    order = { ...order, refunds: [{ ...refund, status: "REFUNDED" }] };
+    await tick(2_000);
+    expect(screen.getByRole("region", { name: "환불" })).toHaveTextContent(
+      "환불 39,000원환불 완료",
+    );
+  });
+
+  it("환불 지연은 기다리지 않고 안내한다", async () => {
+    sagaState = "COMPLETED";
+    order = {
+      ...order,
+      status: "COMPLETED",
+      cancellations: [
+        {
+          cancellationId: "c1",
+          productIds: [PRODUCT],
+          refundAmount: 10_000,
+          refundPoint: 0,
+          reason: null,
+          status: "COMPLETED",
+          createdAt: "2026-12-23T00:01:00Z",
+          completedAt: "2026-12-23T00:01:05Z",
+          refundStatus: "FAILED",
+        },
+      ],
+      refunds: [
+        {
+          cancellationId: "c1",
+          amount: 10_000,
+          status: "FAILED",
+          updatedAt: "2026-12-23T00:02:00Z",
+        },
+      ],
+    };
+    renderPage({ processing: "cancel" });
+    await tick(2_000);
+    const history = screen.getByRole("region", { name: "취소·반품 내역" });
+    expect(history).toHaveTextContent("환불 지연");
+    expect(history).toHaveTextContent("확인 후 처리해 드릴게요");
+    // 상품별 환불은 취소 건에만 보인다
+    expect(screen.queryByRole("region", { name: "환불" })).not.toBeInTheDocument();
+  });
+
   it("진행 상황 보기를 누르면 기다리지 않고 주문 화면을 본다", async () => {
     renderPage({ processing: "payment" });
     await tick(1_000);

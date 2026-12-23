@@ -11,6 +11,7 @@ import {
   requestCancellation,
   type Order,
   type OrderCancellation,
+  type OrderRefund,
 } from "@/api/orders";
 import { productNames } from "@/api/products";
 import { OrderStatusBadge } from "@/components/order-status-badge";
@@ -18,6 +19,7 @@ import { CheckoutPanel } from "@/components/checkout-panel";
 import { ProcessingNotice, type Processing } from "@/components/processing-notice";
 import { LoadError, Page } from "@commerce/ui/page";
 import { SagaStepList, SagaTimeline } from "@/components/saga-progress";
+import { ToneBadge } from "@/components/tone-badge";
 import { OrderDetailSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
 import { formatTime, orderTitle } from "@/lib/orders/format";
@@ -29,6 +31,7 @@ import {
   refundPreview,
   remainingLines,
 } from "@/lib/orders/cancellation";
+import { cancellationView, isRefunding, refundView, wholeRefund } from "@/lib/orders/refund";
 import {
   awaitingPayment,
   canCancel,
@@ -272,7 +275,7 @@ function ReturnItems({
   );
 }
 
-/** 취소·반품 내역 (취소 건마다 상품·돌려받는 금액·진행 상태) */
+/** 취소·반품 내역 (취소 건마다 상품·돌려받는 금액·환불 상태) */
 function Cancellations({
   cancellations,
   names,
@@ -287,17 +290,37 @@ function Cancellations({
     <section className="flex flex-col gap-2 border-t pt-3" aria-label="취소·반품 내역">
       <h3 className="text-sm font-medium">취소·반품 내역</h3>
       <ul className="flex flex-col gap-2 text-sm">
-        {cancellations.map((c) => (
-          <li key={c.cancellationId} className="flex flex-col gap-0.5 rounded-md border p-2">
-            <span>{c.productIds.map((id) => productName(id, names)).join(", ")}</span>
-            <span className="text-muted-foreground">
-              환불 {won(c.refundAmount)}
-              {c.refundPoint > 0 && ` · 포인트 ${c.refundPoint.toLocaleString("ko-KR")}P`} ·{" "}
-              {c.status === "COMPLETED" ? "완료" : "처리 중"}
-            </span>
-          </li>
-        ))}
+        {cancellations.map((c) => {
+          const view = cancellationView(c);
+          return (
+            <li key={c.cancellationId} className="flex flex-col gap-0.5 rounded-md border p-2">
+              <span className="flex items-start justify-between gap-2">
+                {c.productIds.map((id) => productName(id, names)).join(", ")}
+                <ToneBadge label={view.label} tone={view.tone} />
+              </span>
+              <span className="text-muted-foreground">
+                환불 {won(c.refundAmount)}
+                {c.refundPoint > 0 && ` · 포인트 ${c.refundPoint.toLocaleString("ko-KR")}P`}
+              </span>
+              {view.note && <span className="text-xs text-muted-foreground">{view.note}</span>}
+            </li>
+          );
+        })}
       </ul>
+    </section>
+  );
+}
+
+/** 주문 전체 환불의 상태 (ADR 0045). 상품별 취소·반품의 환불은 취소·반품 내역에 보인다 */
+function WholeRefund({ refund }: { refund: OrderRefund }) {
+  const view = refundView(refund.status);
+  return (
+    <section className="flex flex-col gap-0.5 border-t pt-3 text-sm" aria-label="환불">
+      <span className="flex items-start justify-between gap-2">
+        환불 {won(refund.amount)}
+        <ToneBadge label={view.label} tone={view.tone} />
+      </span>
+      {view.note && <span className="text-xs text-muted-foreground">{view.note}</span>}
     </section>
   );
 }
@@ -344,20 +367,23 @@ function OrderDetail({ orderId }: { orderId: string }) {
     order.data !== undefined &&
     order.data.status !== "CANCELLED" &&
     (Boolean(order.data.cancelRequestedAt) || hasCancellationInProgress(order.data));
+  // 되돌리기가 끝나도 PG 환불은 조금 뒤에 끝난다. 환불 결과까지 읽는다 (ADR 0045)
+  const refunding = order.data !== undefined && isRefunding(order.data);
   const finished =
     saga.data !== undefined &&
     order.data !== undefined &&
     isFinished(saga.data.state) &&
     order.data.status !== "PENDING" &&
-    !cancelling;
+    !cancelling &&
+    !refunding;
   if (finished && !done) {
     setDone(true);
   }
   if (finished && processing) {
     setProcessing(null);
   }
-  // 캐시된 완료 주문으로 멈춘 뒤 다시 읽어 보니 (다른 탭 등에서) 취소가 진행 중이면 갱신을 다시 시작한다
-  if (cancelling && done) {
+  // 캐시된 완료 주문으로 멈춘 뒤 다시 읽어 보니 (다른 탭 등에서) 취소·환불이 진행 중이면 갱신을 다시 시작한다
+  if ((cancelling || refunding) && done) {
     setDone(false);
     polling.restart();
   }
@@ -386,6 +412,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
   }
   const steps = sagaSteps(saga.data, order.data);
   const needsPayment = awaitingPayment(saga.data, order.data);
+  const refund = wholeRefund(order.data);
 
   // 취소가 접수되면 끝났던 주문도 다시 진행되므로 갱신을 다시 시작한다
   function onCancelRequested(updated: Order) {
@@ -504,6 +531,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
               바뀝니다.
             </p>
           )}
+          {refund && <WholeRefund refund={refund} />}
           <Cancellations cancellations={order.data.cancellations ?? []} names={names.data} />
           <ReturnItems order={order.data} names={names.data} onRequested={onCancelRequested} />
           <CancelOrder
@@ -528,7 +556,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
               <p role="status" className="text-sm text-muted-foreground">
                 {needsPayment
                   ? "결제를 기다리는 중... 자동으로 갱신합니다"
-                  : "진행 중... 자동으로 갱신합니다"}
+                  : refunding && !cancelling
+                    ? "환불 결과를 기다리는 중... 자동으로 갱신합니다"
+                    : "진행 중... 자동으로 갱신합니다"}
               </p>
             ))}
         </CardHeader>
