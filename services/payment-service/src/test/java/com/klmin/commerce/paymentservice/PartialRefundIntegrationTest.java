@@ -152,8 +152,8 @@ class PartialRefundIntegrationTest {
         awaitMessages(orderId, Topics.PAYMENT_COMMAND + ".DLT", RefundPaymentPartially.TYPE, 1);
         assertThat(jdbc.sql("select count(*) from payment_refunds where cancellation_id = ?")
                 .param(cancellationId).query(Long.class).single()).isZero();
-        assertThat(received).noneMatch(r -> Topics.PAYMENT_REPLY.equals(r.topic())
-                && PaymentPartiallyRefunded.TYPE.equals(type(r)));
+        // 토픽을 처음부터 읽어 다른 테스트의 응답도 보인다. 이 주문의 응답만 확인한다
+        assertThat(matching(orderId, Topics.PAYMENT_REPLY, PaymentPartiallyRefunded.TYPE)).isEmpty();
     }
 
     private void send(String type, UUID orderId, Object command) {
