@@ -6,7 +6,7 @@ import {
   SessionReady,
   useMe,
 } from "@commerce/bff/session";
-import { shortId } from "@commerce/bff/short-id";
+import { displayName } from "@commerce/bff/me";
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { ErrorAlertHost } from "@commerce/ui/error-alert";
@@ -49,7 +49,7 @@ function SiteHeader() {
               </NavLink>
             </Button>
             <span className="hidden px-2 text-sm text-zinc-400 sm:inline" title={me.data.userId}>
-              관리자 #{shortId(me.data.userId)}
+              {displayName(me.data)}
             </span>
             {/* 로그아웃 버튼(outline)은 배경만 bg-background 라 어두운 헤더의 흰 글자를 물려받지 않게 글자색을 되돌린다 */}
             <div className="text-foreground">

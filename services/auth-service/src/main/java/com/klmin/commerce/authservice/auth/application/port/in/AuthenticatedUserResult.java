@@ -4,7 +4,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /** @param roles 역할 이름 ({@code USER}, {@code ADMIN}) */
-public record AuthenticatedUserResult(UUID userId, Set<String> roles) {
+public record AuthenticatedUserResult(UUID userId, String loginId, Set<String> roles) {
 
     public AuthenticatedUserResult {
         roles = Set.copyOf(roles);
