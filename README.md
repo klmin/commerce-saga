@@ -216,6 +216,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 28 | [기기를 로그아웃하면 그 로그인의 Bearer 토큰도 바로 401, 화면 세션도 401, 다른 기기 토큰은 그대로](docs/scenarios/28-bearer-revocation.md) | `scripts/smoke-bearer-revocation.sh` (compose CI) |
 | 30 | [환불 상태: PG 가 환불을 거절해도 취소·포인트·재고는 끝나고 환불만 `FAILED` → 관리자 재시도 → `REFUNDED`, 결제 중 취소의 통째 환불](docs/scenarios/30-refund-status.md) | 통과 (로컬), CI `e2e` |
 | 31 | [가입 이메일 인증: 메일로 받은 6자리 코드로만 가입, 재요청 제한, 틀린 코드·다른 이메일·쓴 코드 거절](docs/scenarios/31-email-verification.md) | 통과 (CI `e2e`) |
+| 32 | [비밀번호 재설정: 메일로 받은 코드로만 변경, 가입 여부를 알리지 않음, 바꾸면 모든 기기 로그아웃](docs/scenarios/32-password-reset.md) | 통과 (CI `e2e`) |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 

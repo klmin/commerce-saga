@@ -25,7 +25,7 @@ export async function login(page: Page, path = "/", loginId = "user1", password 
   await page.goto(path);
   await expect(page).toHaveURL(/\/signin/);
   await page.getByLabel("아이디").fill(loginId);
-  await page.getByLabel("비밀번호").fill(password);
+  await page.getByLabel("비밀번호", { exact: true }).fill(password);
   await page.getByRole("button", { name: "로그인" }).click();
   await expect(page.getByText(`${loginId}님`, { exact: true })).toBeVisible();
 }
@@ -46,7 +46,7 @@ export async function signUpFresh(page: Page): Promise<string> {
   // 로그인·가입 화면 모두 "아이디" 칸이 있어, 가입 화면으로 바뀌기 전에 입력하면 로그인 화면 칸에 들어간다
   await expect(page.getByRole("heading", { name: "회원가입" })).toBeVisible();
   await page.getByLabel("아이디").fill(loginId);
-  await page.getByLabel("비밀번호").fill("e2e-password");
+  await page.getByLabel("비밀번호", { exact: true }).fill("e2e-password");
   await page.getByLabel("이메일").fill(email);
   await page.getByRole("button", { name: "코드 받기" }).click();
   await expect(page.getByRole("status")).toContainText("코드를 보냈습니다");

@@ -1,36 +1,43 @@
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
-import { Input } from "@commerce/ui/input";
-import { Label } from "@commerce/ui/label";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { type CsrfToken, useCsrf } from "@/lib/csrf";
 
 /**
- * auth-service 로 그대로 보내는 폼 (설계 문서 4절). fetch 가 아니라 브라우저의 폼 POST 다: auth-service 가 주는 302
+ * 계정 화면의 폼. action 이 있으면 auth-service 로 그대로 보낸다 (설계 문서 4절). fetch 가 아니라 브라우저의 폼 POST 다: auth-service 가 주는 302
  * (저장된 인가 요청 → 인가 코드 → 화면)를 브라우저가 화면 이동으로 따라가야 로그인이 이어진다.
- * action 은 앞 `/` 없는 상대 경로라 `<base href>` 기준으로 맞는다(경로 방식이면 /auth/login). CSRF 토큰을 받기 전에는 보내지 않는다
+ * action 은 앞 `/` 없는 상대 경로라 `<base href>` 기준으로 맞는다(경로 방식이면 /auth/login). CSRF 토큰을 받기 전에는 보내지 않는다.
+ * action 이 없으면 onSubmit 이 fetch 로 보낸다(화면 이동이 필요 없는 비밀번호 재설정)
  */
 export function AuthForm({
   title,
   action,
   submitLabel,
   error,
+  notice,
+  busy = false,
   children,
   onSubmit,
   footer,
 }: {
   title: string;
-  action: "login" | "signup";
-  submitLabel: string;
+  action?: "login" | "signup";
+  /** 함수가 null 을 주면 보내는 버튼이 없다 */
+  submitLabel: string | ((csrf: CsrfToken | null) => string | null);
   error: string | null;
+  /** 오류가 아닌 안내 (비밀번호를 바꾼 뒤 등) */
+  notice?: string | null;
+  busy?: boolean;
   /** 함수면 CSRF 응답을 받아 그린다 (받기 전에는 null) */
   children: ReactNode | ((csrf: CsrfToken | null) => ReactNode);
-  onSubmit?: (form: HTMLFormElement) => void;
+  onSubmit?: (form: HTMLFormElement, csrf: CsrfToken) => void;
   footer: ReactNode;
 }) {
   const csrf = useCsrf();
+  const token = csrf.status === "ready" ? csrf.csrf : null;
+  const submit = typeof submitLabel === "function" ? submitLabel(token) : submitLabel;
   return (
     // 사용자(남색)·관리자(주황) 화면과 구분되는 보라 계정 화면. 넓은 화면은 왼쪽에 안내 패널, 좁으면 폼만
     <div className="flex min-h-svh flex-1">
@@ -47,6 +54,11 @@ export function AuthForm({
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
+              {notice && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {notice}
+                </p>
+              )}
               {error && (
                 <p role="alert" className="text-sm text-destructive">
                   {error}
@@ -72,17 +84,24 @@ export function AuthForm({
                 method="post"
                 action={action}
                 className="flex flex-col gap-4"
-                onSubmit={(event) => onSubmit?.(event.currentTarget)}
+                onSubmit={(event) => {
+                  if (!action) {
+                    event.preventDefault();
+                  }
+                  if (token) {
+                    onSubmit?.(event.currentTarget, token);
+                  }
+                }}
               >
                 {csrf.status === "ready" && (
                   <input type="hidden" name={csrf.csrf.parameterName} value={csrf.csrf.token} />
                 )}
-                {typeof children === "function"
-                  ? children(csrf.status === "ready" ? csrf.csrf : null)
-                  : children}
-                <Button type="submit" disabled={csrf.status !== "ready"}>
-                  {submitLabel}
-                </Button>
+                {typeof children === "function" ? children(token) : children}
+                {submit !== null && (
+                  <Button type="submit" disabled={csrf.status !== "ready" || busy}>
+                    {submit}
+                  </Button>
+                )}
               </form>
               <div className="text-sm text-muted-foreground">{footer}</div>
             </CardContent>
@@ -135,19 +154,5 @@ function AuthAside() {
         className="pointer-events-none absolute -right-24 -bottom-24 size-80 rounded-full bg-white/10"
       />
     </aside>
-  );
-}
-
-/** 라벨 + 입력 한 줄 */
-export function Field({
-  id,
-  label,
-  ...props
-}: { id: string; label: string } & ComponentProps<"input">) {
-  return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} required {...props} />
-    </div>
   );
 }

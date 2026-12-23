@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { registerError } from "@/lib/messages";
+import { sendSignUpCode } from "@/lib/email-code";
+import { registerErrors } from "@/lib/messages";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/register-draft";
 
-import { AuthForm, Field } from "./auth-form";
+import { AuthForm } from "./auth-form";
 import { EmailCodeFields } from "./email-code-fields";
+import { Field, NewPasswordField } from "./fields";
 
 /**
  * 회원가입. auth-service 의 POST signup 이 회원 + UserRegistered(포인트 계정) 를 만들고 바로 로그인한 뒤,
@@ -15,6 +17,8 @@ import { EmailCodeFields } from "./email-code-fields";
 export function RegisterPage() {
   const [params] = useSearchParams();
   const error = params.get("error");
+  const errors = registerErrors(error);
+  const [codeSent, setCodeSent] = useState(false);
   const [draft] = useState(() => (error === null ? null : loadDraft()));
   useEffect(() => {
     if (error === null) {
@@ -26,7 +30,7 @@ export function RegisterPage() {
       title="회원가입"
       action="signup"
       submitLabel="가입하고 로그인"
-      error={registerError(error)}
+      error={errors.form ?? null}
       onSubmit={saveDraft}
       footer={
         <>
@@ -48,18 +52,18 @@ export function RegisterPage() {
             defaultValue={draft?.loginId}
             pattern="[a-z0-9_]{4,30}"
             title="영문 소문자·숫자·밑줄 4~30자"
+            hint="영문 소문자·숫자·밑줄(_) 4~30자"
+            error={errors.loginId}
           />
-          <Field
-            id="password"
-            name="password"
-            label="비밀번호"
-            type="password"
-            autoComplete="new-password"
-            minLength={8}
-            maxLength={64}
-          />
+          <NewPasswordField id="password" name="password" label="비밀번호" />
           {csrf?.emailVerification && (
-            <EmailCodeFields csrf={csrf} defaultEmail={draft?.email ?? ""} />
+            <EmailCodeFields
+              sendCode={(email) => sendSignUpCode(csrf, email)}
+              defaultEmail={draft?.email}
+              emailError={errors.email}
+              codeError={codeSent ? null : errors.emailCode}
+              onSent={() => setCodeSent(true)}
+            />
           )}
         </>
       )}

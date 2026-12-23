@@ -3,10 +3,11 @@ import { createBrowserRouter } from "react-router";
 
 import { routerBasename } from "@/lib/base";
 import { DevicesPage } from "@/pages/devices-page";
+import { PasswordResetPage } from "@/pages/password-reset-page";
 import { RegisterPage } from "@/pages/register-page";
 import { SignInPage } from "@/pages/signin-page";
 
-// 화면 경로는 /signin·/register·/devices. 서버 경로(login·signup·csrf·sessions·oauth2 …)는 쓰지 않는다(설계 문서 7-1 경로 예약).
+// 화면 경로는 /signin·/register·/password-reset·/devices. 서버 경로(login·signup·csrf·sessions·oauth2 …)는 쓰지 않는다(설계 문서 7-1 경로 예약).
 // 그 밖(/ 등 돌아갈 곳 없이 바로 온 주소)은 auth-service 의 GET login 이 정한다: 로그인했으면 역할로 고른 앱, 아니면 /signin
 
 /** auth-service 의 GET login 으로 (상대 경로라 경로 방식이면 /auth/login). 기록을 남기지 않는다 */
@@ -19,6 +20,7 @@ export const router = createBrowserRouter(
   [
     { path: "/signin", element: <SignInPage /> },
     { path: "/register", element: <RegisterPage /> },
+    { path: "/password-reset", element: <PasswordResetPage /> },
     { path: "/devices", element: <DevicesPage /> },
     { path: "*", element: <DirectVisit /> },
   ],
