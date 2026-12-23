@@ -17,6 +17,11 @@ export function sendResetCode(csrf: CsrfToken, email: string): Promise<SendCodeR
   return sendCode("account/password-resets/codes", csrf, email);
 }
 
+/** 소셜 첫 로그인의 가입 마무리 코드. 가입된 이메일이어도 서버의 답은 같다 */
+export function sendSocialCode(csrf: CsrfToken, email: string): Promise<SendCodeResult> {
+  return sendCode("social/signup/codes", csrf, email);
+}
+
 /** path 는 `<base href>` 기준 상대 경로 */
 async function sendCode(path: string, csrf: CsrfToken, email: string): Promise<SendCodeResult> {
   const failed = (message: string, retryAfter = 0): SendCodeResult => ({
@@ -49,6 +54,9 @@ async function sendCode(path: string, csrf: CsrfToken, email: string): Promise<S
   }
   if (res.status === 400) {
     return failed("이메일 형식을 확인해 주세요.");
+  }
+  if (res.status === 404) {
+    return failed("시간이 지나 이어서 할 수 없습니다. 소셜 로그인을 다시 해 주세요.");
   }
   if (res.status === 403) {
     return failed("화면을 연 지 오래되었습니다. 새로고침한 뒤 다시 시도해 주세요.");

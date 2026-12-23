@@ -73,6 +73,14 @@ services:
       REDIS_PORT: 6379
       # 가입 인증 코드 메일은 Mailpit 으로 (http://localhost:8025, ADR 0044)
       MAIL_SMTP_HOST: mailpit
+      # 구글 자리에 가짜 OIDC 서버 (ADR 0044). 로그인 화면은 브라우저가, 토큰·공개키는 auth-service 가 부른다.
+      # issuer 는 토큰을 요청한 주소로 정해져 컨테이너 주소다
+      AUTH_GOOGLE_CLIENT_ID: mock-google
+      AUTH_GOOGLE_CLIENT_SECRET: mock-google-secret
+      AUTH_GOOGLE_ISSUER: http://mock-oidc:8080/google
+      AUTH_GOOGLE_AUTHORIZATION_URI: http://localhost:${MOCK_OIDC_PORT:-8099}/google/authorize
+      AUTH_GOOGLE_TOKEN_URI: http://mock-oidc:8080/google/token
+      AUTH_GOOGLE_JWK_SET_URI: http://mock-oidc:8080/google/jwks
       # Gateway 클라이언트 인증 공개키 (private_key_jwt, ADR 0033)
       GATEWAY_CLIENT_JWKS_URL: http://gateway:8000/bff/jwks
       # 기기 로그아웃을 알릴 Gateway 내부 주소 (OIDC Back-Channel Logout, ADR 0034)

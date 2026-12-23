@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 import { type CsrfToken, useCsrf } from "@/lib/csrf";
 
+import { SocialButtons } from "./social-buttons";
+
 /**
  * 계정 화면의 폼. action 이 있으면 auth-service 로 그대로 보낸다 (설계 문서 4절). fetch 가 아니라 브라우저의 폼 POST 다: auth-service 가 주는 302
  * (저장된 인가 요청 → 인가 코드 → 화면)를 브라우저가 화면 이동으로 따라가야 로그인이 이어진다.
@@ -18,6 +20,7 @@ export function AuthForm({
   error,
   notice,
   busy = false,
+  social = false,
   children,
   onSubmit,
   footer,
@@ -30,6 +33,8 @@ export function AuthForm({
   /** 오류가 아닌 안내 (비밀번호를 바꾼 뒤 등) */
   notice?: string | null;
   busy?: boolean;
+  /** 폼 아래에 소셜 로그인 버튼을 보인다 (켜진 회사가 있을 때) */
+  social?: boolean;
   /** 함수면 CSRF 응답을 받아 그린다 (받기 전에는 null) */
   children: ReactNode | ((csrf: CsrfToken | null) => ReactNode);
   onSubmit?: (form: HTMLFormElement, csrf: CsrfToken) => void;
@@ -103,6 +108,7 @@ export function AuthForm({
                   </Button>
                 )}
               </form>
+              {social && token && <SocialButtons providers={token.socialProviders} />}
               <div className="text-sm text-muted-foreground">{footer}</div>
             </CardContent>
           </Card>

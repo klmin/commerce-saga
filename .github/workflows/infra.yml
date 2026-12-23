@@ -124,6 +124,8 @@ jobs:
             [ "$built" = '["connect"]' ]
             [ "$ports" = '{"auth-service":["*:8086"],"gateway":["*:8000"],"grafana":["127.0.0.1:3030"]}' ]
             jq -e '.services["auth-service"].environment.SERVER_REQUEST_HEADER_FORWARDED_USEPREFIX == "false"' <<< "$config" > /dev/null
+            # 아무나 로그인되는 가짜 구글(mock-oidc)의 설정이 서버로 가지 않는다 (ADR 0044)
+            jq -e '(.services | has("mock-oidc") | not) and ([.services[].environment // {} | tostring | contains("mock-oidc") or contains("mock-google")] | any | not)' <<< "$config" > /dev/null
           done
 
       # 결제 PG (ADR 0043): 사이트 설정·secret.env 의 값이 payment-service 에만 가는지. 없으면 가짜 PG

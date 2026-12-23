@@ -102,7 +102,7 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
                 .orElseThrow(InvalidCredentialsException::new));
     }
 
-    private static AuthenticatedUserResult claimsOf(User user) {
+    static AuthenticatedUserResult claimsOf(User user) {
         return new AuthenticatedUserResult(user.id().value(), user.loginId(), user.nickname().value(),
                 user.roles().stream().map(Enum::name).collect(Collectors.toSet()));
     }

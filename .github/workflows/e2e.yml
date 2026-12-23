@@ -64,6 +64,7 @@ jobs:
       - name: 서비스 기동
         run: |
           mkdir -p logs
+          set -a; . infra/mock-oidc.env; set +a # 구글 자리에 가짜 OIDC 서버 (시나리오 33)
           for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service gateway; do
             nohup java -javaagent:build/otel/opentelemetry-javaagent.jar -Dotel.javaagent.configuration-file=deploy/otel/agent.properties -jar services/$svc/build/libs/$svc-*.jar > logs/$svc.log 2>&1 &
           done
@@ -138,6 +139,10 @@ jobs:
       # 가입 여부와 상관없이 같은 답, 메일로 받은 코드로만 변경, 바꾸면 로그인해 둔 기기가 모두 끝난다 (ADR 0044 6절)
       - name: 비밀번호 재설정 (시나리오 32)
         run: bash scripts/smoke-password-reset.sh
+
+      # 가짜 OIDC 서버를 구글 자리에: 이메일 코드·닉네임으로 가입, 다음부터 바로 로그인, 가입된 이메일은 코드 확인 뒤 연결 (ADR 0044)
+      - name: 소셜 로그인 (시나리오 33)
+        run: bash scripts/smoke-social-login.sh
 
       - name: 알림 서비스 기동 후 밀린 이벤트 처리 확인 (시나리오 8)
         run: |

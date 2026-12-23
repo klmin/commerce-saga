@@ -55,9 +55,14 @@ public class PasswordAuthenticationProvider implements AuthenticationProvider {
      * ({@link FactorGrantedAuthority#PASSWORD_AUTHORITY})을 넣는다. SAS 가 ID 토큰의 {@code auth_time} 을 여기서 읽는다
      */
     public static Authentication authenticated(AuthenticatedUserResult user) {
+        return authenticated(user, FactorGrantedAuthority.PASSWORD_AUTHORITY);
+    }
+
+    /** @param factor 무엇으로 인증했는지 ({@link FactorGrantedAuthority} 의 {@code *_AUTHORITY}) */
+    static Authentication authenticated(AuthenticatedUserResult user, String factor) {
         List<GrantedAuthority> authorities = new ArrayList<>();
         user.roles().stream().sorted().map(role -> new SimpleGrantedAuthority("ROLE_" + role)).forEach(authorities::add);
-        authorities.add(FactorGrantedAuthority.fromAuthority(FactorGrantedAuthority.PASSWORD_AUTHORITY));
+        authorities.add(FactorGrantedAuthority.fromAuthority(factor));
         return UsernamePasswordAuthenticationToken.authenticated(UserPrincipal.name(user.userId()), null, authorities);
     }
 
