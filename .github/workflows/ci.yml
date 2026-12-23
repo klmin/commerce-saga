@@ -51,7 +51,7 @@ jobs:
             if [ "$all" = true ] || grep -qE "$2" <<< "$files"; then v=true; else v=false; fi
             echo "$1=$v" | tee -a "$GITHUB_OUTPUT"
           }
-          pick backend '^(services/|libs/|tools/|build-logic/|gradle/|[^/]+\.gradle\.kts$|gradlew$|\.github/workflows/backend\.yml$)'
+          pick backend '^(services/|libs/|tools/|build-logic/|gradle/|[^/]+\.gradle\.kts$|gradle\.properties$|gradlew$|scripts/check-gradle-retry\.sh$|\.github/workflows/backend\.yml$)'
           pick frontend '^(frontend/|\.github/workflows/frontend\.yml$)'
           pick e2e '^(services/|libs/|tools/|build-logic/|infra/|scripts/|\.github/workflows/e2e\.yml$)'
           pick browser-e2e '^(frontend/|services/|libs/|build-logic/|infra/|\.github/workflows/browser-e2e\.yml$)'

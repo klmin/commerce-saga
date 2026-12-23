@@ -327,7 +327,7 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
         ]
       }
       ```
-   5. 사이트 설정 파라미터(`site-env`)에 줄을 더한다. 켜지 않는 회사의 줄은 뺀다
+   5. 사이트 설정 파라미터에 줄을 더한다. 켜지 않는 회사의 줄은 뺀다. 이름은 서버의 `/etc/commerce-saga/bootstrap.env` 에 있는 `SITE_ENV_PARAM` 이다: 실제 사이트는 `app_parameter`, Terraform 으로 만들면 `/<name>/ec2/site-env`
       ```
       EMAIL_VERIFICATION=true
       MAIL_SENDER=ses
