@@ -89,7 +89,7 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
     }
 
     private static AuthenticatedUserResult claimsOf(User user) {
-        return new AuthenticatedUserResult(user.id().value(),
+        return new AuthenticatedUserResult(user.id().value(), user.loginId(),
                 user.roles().stream().map(Enum::name).collect(Collectors.toSet()));
     }
 
