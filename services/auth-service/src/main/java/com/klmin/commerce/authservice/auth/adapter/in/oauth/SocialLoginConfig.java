@@ -1,5 +1,6 @@
 package com.klmin.commerce.authservice.auth.adapter.in.oauth;
 
+import com.klmin.commerce.authservice.auth.domain.SocialProvider;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
@@ -16,7 +17,10 @@ import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResp
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
 import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
@@ -24,6 +28,8 @@ import org.springframework.security.web.context.RequestAttributeSecurityContextR
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatchers;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
 import java.net.http.HttpClient;
@@ -54,9 +60,9 @@ class SocialLoginConfig {
                         .clientRegistrationRepository(clients::find)
                         .authorizedClientRepository(new DiscardTokens())
                         .loginPage("/signin")
-                        .authorizationEndpoint(endpoint -> endpoint.baseUri("/social/authorization"))
+                        .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(authorizationRequests(clients)))
                         .redirectionEndpoint(endpoint -> endpoint.baseUri("/social/callback/*"))
-                        .tokenEndpoint(endpoint -> endpoint.accessTokenResponseClient(tokenClient()))
+                        .tokenEndpoint(endpoint -> endpoint.accessTokenResponseClient(tokenClient(requestFactory())))
                         .userInfoEndpoint(endpoint -> endpoint.userService(new NaverUserService(requestFactory())))
                         .successHandler(success)
                         .failureHandler(success::onFailure))
@@ -75,11 +81,34 @@ class SocialLoginConfig {
         return requests;
     }
 
-    private static OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenClient() {
+    /** 회사 로그인 화면으로 보내는 요청. Kakao 는 scope 를 공백이 아니라 쉼표로 나눈다 */
+    private static OAuth2AuthorizationRequestResolver authorizationRequests(SocialClients clients) {
+        DefaultOAuth2AuthorizationRequestResolver resolver =
+                new DefaultOAuth2AuthorizationRequestResolver(clients::find, "/social/authorization");
+        resolver.setAuthorizationRequestCustomizer(request -> request.attributes(attributes -> {
+            if (SocialProvider.KAKAO.id().equals(attributes.get(OAuth2ParameterNames.REGISTRATION_ID))) {
+                request.parameters(query -> query.computeIfPresent(OAuth2ParameterNames.SCOPE,
+                        (name, scope) -> scope.toString().replace(' ', ',')));
+            }
+        }));
+        return resolver;
+    }
+
+    /** Naver 는 토큰 요청에도 인가 때의 state 를 받는다 */
+    private static MultiValueMap<String, String> naverState(OAuth2AuthorizationCodeGrantRequest grant) {
+        MultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        if (SocialProvider.NAVER.id().equals(grant.getClientRegistration().getRegistrationId())) {
+            parameters.add(OAuth2ParameterNames.STATE, grant.getAuthorizationExchange().getAuthorizationRequest().getState());
+        }
+        return parameters;
+    }
+
+    static OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenClient(ClientHttpRequestFactory requests) {
         OAuth2ErrorResponseErrorHandler errors = new OAuth2ErrorResponseErrorHandler();
         RestClientAuthorizationCodeTokenResponseClient client = new RestClientAuthorizationCodeTokenResponseClient();
+        client.addParametersConverter(SocialLoginConfig::naverState);
         client.setRestClient(RestClient.builder()
-                .requestFactory(requestFactory())
+                .requestFactory(requests)
                 .configureMessageConverters(converters -> converters
                         .addCustomConverter(new FormHttpMessageConverter())
                         .addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))

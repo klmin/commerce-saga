@@ -258,8 +258,10 @@ class SocialLoginIntegrationTest {
         assertThat(query.getFirst("nonce")).isNotBlank();
         assertThat(query.getFirst("scope")).isEqualTo("openid%20email");
 
-        assertThat(UriComponentsBuilder.fromUriString(new Browser().start("kakao")).build().getQueryParams().getFirst("scope"))
-                .isEqualTo("openid%20account_email");
+        // Kakao 는 쉼표로 나눈다. OIDC(nonce)인 것은 그대로다
+        var kakao = UriComponentsBuilder.fromUriString(new Browser().start("kakao")).build().getQueryParams();
+        assertThat(kakao.getFirst("scope")).isIn("openid,account_email", "openid%2Caccount_email");
+        assertThat(kakao.getFirst("nonce")).isNotBlank();
         // Naver 는 받을 항목을 콘솔에서 정한다
         assertThat(UriComponentsBuilder.fromUriString(new Browser().start("naver")).build().getQueryParams())
                 .doesNotContainKey("scope").containsKeys("state", "code_challenge");
@@ -336,8 +338,10 @@ class SocialLoginIntegrationTest {
         /** 회사에서 로그인하고 돌아올 주소 (path + query) */
         String callback(String provider, String subject, String claims) throws Exception {
             String form = "username=" + subject + "&claims=" + URLEncoder.encode(claims, StandardCharsets.UTF_8);
+            // 가짜 서버는 Kakao 처럼 쉼표로 나눈 scope 에서 openid 를 알아보지 못해 ID token 을 주지 않는다
+            String consent = start(provider).replaceFirst("(scope=openid)(,|%2C)", "$1%20");
             try (HttpClient http = HttpClient.newHttpClient()) {
-                String back = http.send(HttpRequest.newBuilder(URI.create(start(provider)))
+                String back = http.send(HttpRequest.newBuilder(URI.create(consent))
                                 .header("Content-Type", "application/x-www-form-urlencoded")
                                 .POST(HttpRequest.BodyPublishers.ofString(form)).build(), HttpResponse.BodyHandlers.discarding())
                         .headers().firstValue("Location").orElseThrow();

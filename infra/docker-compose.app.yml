@@ -87,6 +87,7 @@ services:
       AUTH_KAKAO_AUTHORIZATION_URI: http://localhost:${MOCK_OIDC_PORT:-8099}/kakao/authorize
       AUTH_KAKAO_TOKEN_URI: http://mock-oidc:8080/kakao/token
       AUTH_KAKAO_JWK_SET_URI: http://mock-oidc:8080/kakao/jwks
+      AUTH_KAKAO_SCOPES: openid # 가짜 서버는 쉼표로 나눈 scope 를 모른다
       AUTH_NAVER_CLIENT_ID: mock-naver
       AUTH_NAVER_CLIENT_SECRET: mock-naver-secret
       AUTH_NAVER_AUTHORIZATION_URI: http://localhost:${MOCK_OIDC_PORT:-8099}/naver/authorize

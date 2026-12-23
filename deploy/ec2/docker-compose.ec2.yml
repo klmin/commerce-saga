@@ -62,6 +62,7 @@ services:
       AUTH_KAKAO_AUTHORIZATION_URI: !reset null
       AUTH_KAKAO_TOKEN_URI: !reset null
       AUTH_KAKAO_JWK_SET_URI: !reset null
+      AUTH_KAKAO_SCOPES: !reset null
       AUTH_NAVER_CLIENT_ID: !reset null
       AUTH_NAVER_CLIENT_SECRET: !reset null
       AUTH_NAVER_AUTHORIZATION_URI: !reset null
