@@ -7,3 +7,7 @@ import { afterEach } from "vitest";
 afterEach(() => {
   cleanup();
 });
+
+// jsdom 에는 matchMedia 가 없다. 기본은 넓은 화면, 좁은 화면은 테스트가 바꿔 끼운다
+window.matchMedia = (query: string) =>
+  Object.assign(new EventTarget(), { matches: true, media: query }) as MediaQueryList;

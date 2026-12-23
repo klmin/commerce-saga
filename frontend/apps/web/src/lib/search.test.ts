@@ -61,6 +61,7 @@ describe("searchQuery", () => {
     expect(searchQuery({ minPrice: 0, maxPrice: 100, sort: "newest" }, 10)).toBe(
       "minPrice=0&maxPrice=100&sort=newest&size=10",
     );
+    expect(searchQuery(null, 24, 2)).toBe("sort=relevance&size=24&page=2");
   });
 });
 

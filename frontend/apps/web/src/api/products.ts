@@ -49,8 +49,10 @@ export async function listCategories(): Promise<Category[]> {
 const LIST_SIZE = 100;
 /** 여러 건 조회 한 번의 최대 id 수 (product-service GetProductUseCase.MAX_IDS) */
 const MAX_IDS = 50;
-/** 한 번에 보여 줄 검색 결과 수 (search-service size 최대 100). 첫 목록도 검색이라 product 목록과 같게 */
-const SEARCH_SIZE = 100;
+/** 검색 결과 한 쪽의 상품 수. 2·3·4 칸 그리드가 모두 채워지는 수 */
+const SEARCH_SIZE = 24;
+/** 검색이 앞에서부터 보여 줄 수 있는 결과 수 (search-service SearchCriteria.MAX_WINDOW) */
+const SEARCH_WINDOW = 10_000;
 
 /** 판매 중인 상품 (id 순) */
 export async function listProducts(): Promise<Product[]> {
@@ -103,14 +105,18 @@ const searchResult = z.object({ items: z.array(searchItem), total: z.number().in
 
 /**
  * 상품 검색 (search-service, ADR 0010). 판매 중인 상품만. 결과는 CDC·재고 이벤트로 받은 읽기 모델이라 수 초 늦을 수 있고,
- * 가격·재고는 주문 때 다시 확인한다. 조건이 없으면(null) 전체 목록(ADR 0025). 검색 저장소 장애면 ApiError(503)
+ * 가격·재고는 주문 때 다시 확인한다. 조건이 없으면(null) 전체 목록(ADR 0025). nextPage 는 다음 쪽이 있을 때만. 검색 저장소 장애면 ApiError(503)
  */
 export async function searchProducts(
   criteria: SearchCriteria | null,
-): Promise<{ items: Product[]; total: number }> {
-  return searchResult.parse(
-    await api<unknown>(`/api/search/products?${searchQuery(criteria, SEARCH_SIZE)}`),
+  page = 0,
+): Promise<{ items: Product[]; total: number; nextPage?: number }> {
+  const result = searchResult.parse(
+    await api<unknown>(`/api/search/products?${searchQuery(criteria, SEARCH_SIZE, page)}`),
   );
+  const shown = (page + 1) * SEARCH_SIZE;
+  const hasNext = shown < result.total && shown + SEARCH_SIZE <= SEARCH_WINDOW;
+  return { ...result, nextPage: hasNext ? page + 1 : undefined };
 }
 
 const stock = z.object({
