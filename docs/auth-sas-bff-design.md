@@ -26,7 +26,7 @@ ADR 0008 이 SAS 를 쓰지 않은 이유(클라이언트 하나, password grant
 | 구성 요소 | 역할 | 저장 |
 |---|---|---|
 | **사용자·관리자 SPA** (`frontend/apps/web`, `apps/admin`) | 화면만. 토큰을 모른다. 같은 출처의 `/api/**` 를 쿠키로 부른다 | 없음 |
-| **인증 화면** (`frontend/apps/auth`) | 로그인·회원가입(·비밀번호 재설정은 나중). SAS 의 로그인 페이지 | 없음 |
+| **인증 화면** (`frontend/apps/auth`) | 로그인·회원가입·비밀번호 재설정·로그인 기기. SAS 의 로그인 페이지 | 없음 |
 | **SCG** (`services/gateway`) | **BFF + OAuth2 클라이언트**(`oauth2Login`). 세션에 토큰을 보관하고 `TokenRelay` 로 `Authorization: Bearer` 를 붙인다. 토큰 만료 시 refresh 로 자동 갱신. 지금처럼 JWT 검증·역할·rate limit 도 한다 | Redis 세션 ② |
 | **auth-service** (`services/auth-service`) | **SAS(인가 서버, OIDC)**. 로그인 화면은 인증 화면이 그리고, 자격 확인·SSO 세션·토큰 발급은 SAS | Postgres `auth_db`(JDBC) + Redis 세션 ① |
 | **각 서비스** | 리소스 서버. JWKS 로 검증, `@CurrentUserId`, 소유권 검사. **바꾸지 않는다**(주소만) | 그대로 |
@@ -165,8 +165,8 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
 | `/signup` | auth-service | 가입 폼 POST 처리 |
 | `/csrf` | auth-service | 인증 화면이 CSRF 토큰을 받음 |
 | `/sessions`, `/sessions/**` | auth-service | 로그인 기기 API (SSO 세션 쿠키로, 5-6) |
-| `/account/**` | auth-service | 계정 API: 가입 인증 코드 메일 (ADR 0044) |
-| 그 외 (`/signin`, `/register`, `/devices`, 정적 파일) | 인증 화면(SPA) | 로그인·가입·로그인 기기 화면. SPA fallback |
+| `/account/**` | auth-service | 계정 API: 가입 인증 코드 메일, 비밀번호 재설정 (ADR 0044) |
+| 그 외 (`/signin`, `/register`, `/password-reset`, `/devices`, 정적 파일) | 인증 화면(SPA) | 로그인·가입·비밀번호 재설정·로그인 기기 화면. SPA fallback |
 
 화면 라우터는 위 서버 경로를 쓰지 않는다(경로 예약). 이 두 표가 원본이고, Caddyfile·Helm values·Vite 프록시는 이 표를 그대로 옮긴다(바꿀 때 같이 바꾼다).
 

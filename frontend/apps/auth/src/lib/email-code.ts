@@ -7,11 +7,18 @@ export type SendCodeResult =
 /** 서버의 다시 보내기 간격 (auth.email-verification.resend-interval, ADR 0044) */
 const RESEND_SECONDS = 60;
 
-/**
- * 가입 인증 코드를 메일로 보내 달라고 한다 (POST account/email-codes, 상대 경로).
- * 이미 가입된 이메일이어도 서버의 답은 같다. 가입 여부는 코드를 맞힌 뒤에만 알 수 있다
- */
-export async function sendSignUpCode(csrf: CsrfToken, email: string): Promise<SendCodeResult> {
+/** 가입 인증 코드를 메일로 보내 달라고 한다. 이미 가입된 이메일이어도 서버의 답은 같다. 가입 여부는 코드를 맞힌 뒤에만 알 수 있다 */
+export function sendSignUpCode(csrf: CsrfToken, email: string): Promise<SendCodeResult> {
+  return sendCode("account/email-codes", csrf, email);
+}
+
+/** 비밀번호 재설정 코드. 가입되지 않은 이메일이어도 서버의 답은 같다 */
+export function sendResetCode(csrf: CsrfToken, email: string): Promise<SendCodeResult> {
+  return sendCode("account/password-resets/codes", csrf, email);
+}
+
+/** path 는 `<base href>` 기준 상대 경로 */
+async function sendCode(path: string, csrf: CsrfToken, email: string): Promise<SendCodeResult> {
   const failed = (message: string, retryAfter = 0): SendCodeResult => ({
     sent: false,
     message,
@@ -19,7 +26,7 @@ export async function sendSignUpCode(csrf: CsrfToken, email: string): Promise<Se
   });
   let res: Response;
   try {
-    res = await fetch("account/email-codes", {
+    res = await fetch(path, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", [csrf.headerName]: csrf.token },

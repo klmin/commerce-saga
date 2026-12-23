@@ -34,6 +34,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -96,15 +97,41 @@ class EmailVerificationIntegrationTest {
         MvcResult result = mvc.perform(get("/csrf")).andReturn();
         JsonNode body = json.readTree(result.getResponse().getContentAsString());
         assertThat(body.get("emailVerification").asBoolean()).isTrue();
-        String cookie = result.getResponse().getHeader("Set-Cookie");
-        return new Session(new Cookie("AUTH_SESSION", cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';'))),
-                body.get("token").asString());
+        return new Session(sessionOf(result), body.get("token").asString());
     }
 
     private MvcResult requestCode(Session session, String email) throws Exception {
-        return mvc.perform(post("/account/email-codes").cookie(session.cookie()).header("X-CSRF-TOKEN", session.csrf())
-                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(java.util.Map.of("email", email))))
-                .andReturn();
+        return postJson(session, "/account/email-codes", Map.of("email", email));
+    }
+
+    private MvcResult reset(Session session, String code) throws Exception {
+        return postJson(session, "/account/password-resets",
+                Map.of("email", email, "emailCode", code, "newPassword", "password2"));
+    }
+
+    private MvcResult postJson(Session session, String path, Map<String, String> body) throws Exception {
+        return mvc.perform(post(path).cookie(session.cookie()).header("X-CSRF-TOKEN", session.csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn();
+    }
+
+    private int sessions(Cookie cookie) throws Exception {
+        return mvc.perform(get("/sessions").cookie(cookie)).andReturn().getResponse().getStatus();
+    }
+
+    /** 새 브라우저에서 로그인 폼을 보내고 돌아온 주소 */
+    private String login(String password) throws Exception {
+        Session session = open();
+        return mvc.perform(post("/login").cookie(session.cookie()).param("_csrf", session.csrf())
+                .param("username", loginId).param("password", password)).andReturn().getResponse().getHeader("Location");
+    }
+
+    private String lastCode(String to) throws Exception {
+        return lastMail(to).get("Subject").asString().replaceAll("\\D", "");
+    }
+
+    private static Cookie sessionOf(MvcResult result) {
+        String cookie = result.getResponse().getHeader("Set-Cookie");
+        return new Cookie("AUTH_SESSION", cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';')));
     }
 
     private String signUp(Session session, String loginId, String email, String code) throws Exception {
@@ -160,6 +187,44 @@ class EmailVerificationIntegrationTest {
         assertThat(requestCode(session, "not-an-email").getResponse().getStatus()).isEqualTo(400);
         assertThat(requestCode(new Session(session.cookie(), "forged"), "b" + email).getResponse().getStatus())
                 .isEqualTo(403);
+    }
+
+    @Test
+    void 비밀번호를_재설정하면_로그인해_있던_브라우저도_끝나고_새_비밀번호로만_로그인된다() throws Exception {
+        Session signedUp = open();
+        requestCode(signedUp, email);
+        MvcResult signUp = mvc.perform(post("/signup").cookie(signedUp.cookie()).param("_csrf", signedUp.csrf())
+                .param("loginId", loginId).param("password", "password1").param("email", email)
+                .param("emailCode", lastCode(email))).andReturn();
+        Cookie signedIn = sessionOf(signUp); // 로그인하면 세션 id 가 바뀐다
+        assertThat(sessions(signedIn)).isEqualTo(200);
+
+        // 로그인한 바로 그 브라우저에서 바꾼다
+        String csrf = json.readTree(mvc.perform(get("/csrf").cookie(signedIn)).andReturn().getResponse().getContentAsString())
+                .get("token").asString();
+        Session browser = new Session(signedIn, csrf);
+        assertThat(postJson(browser, "/account/password-resets/codes", Map.of("email", email)).getResponse().getStatus())
+                .isEqualTo(202);
+        String code = lastCode(email);
+
+        MvcResult wrong = reset(browser, code.equals("000000") ? "111111" : "000000");
+        assertThat(wrong.getResponse().getStatus()).isEqualTo(400);
+        assertThat(json.readTree(wrong.getResponse().getContentAsString()).get("type").asString())
+                .isEqualTo("urn:commerce-saga:problem:invalid-email-code");
+        assertThat(reset(browser, code).getResponse().getStatus()).isEqualTo(204);
+
+        assertThat(sessions(signedIn)).isEqualTo(401);
+        assertThat(login("password1")).isEqualTo("/signin?error");
+        assertThat(login("password2")).doesNotContain("error");
+    }
+
+    @Test
+    void 가입되지_않은_이메일의_재설정_요청도_202_이고_CSRF_가_없으면_403() throws Exception {
+        Session session = open();
+        assertThat(postJson(session, "/account/password-resets/codes", Map.of("email", email)).getResponse().getStatus())
+                .isEqualTo(202);
+        assertThat(lastMail(email).get("Subject").asString()).isEqualTo("[Orderly] 비밀번호 재설정 안내");
+        assertThat(reset(new Session(session.cookie(), "forged"), "123456").getResponse().getStatus()).isEqualTo(403);
     }
 
     @Test

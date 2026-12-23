@@ -167,6 +167,8 @@ public class AuthorizationServerConfig {
                         .requestMatchers(HttpMethod.POST, "/signup").permitAll()
                         // 가입 화면의 인증 코드 메일 (ADR 0044). CSRF 토큰은 필요하다
                         .requestMatchers(HttpMethod.POST, "/account/email-codes").permitAll()
+                        // 비밀번호 재설정: 로그인하지 못하는 사람이 쓴다. 확인은 메일로 받은 코드로
+                        .requestMatchers(HttpMethod.POST, "/account/password-resets", "/account/password-resets/codes").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())

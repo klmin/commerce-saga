@@ -101,6 +101,11 @@ public class DeviceService implements ManageDevicesUseCase {
         return count;
     }
 
+    /** 모든 기기를 로그아웃한다 (비밀번호 재설정, ADR 0044 6절) @return 로그아웃한 기기 수 */
+    int logoutAll(UUID userId) {
+        return logoutOthers(userId, null);
+    }
+
     @Override
     public void loggedOut(UUID userId, String deviceId) {
         Optional<DeviceRecord> device = find(userId, deviceId);

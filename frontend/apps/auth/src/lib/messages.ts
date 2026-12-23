@@ -10,19 +10,24 @@ export function signInError(error: string | null): string | null {
     : "아이디 또는 비밀번호가 맞지 않습니다.";
 }
 
+/** 가입 오류. 어느 칸의 문제인지 알면 그 칸 아래에, 모르면(form) 폼 위에 보인다 */
+export type RegisterErrors = Partial<Record<"loginId" | "email" | "emailCode" | "form", string>>;
+
 /** 가입 실패면 register?error=duplicate|email|code|invalid. email 은 코드를 맞힌 뒤에만 온다 (ADR 0044) */
-export function registerError(error: string | null): string | null {
-  if (error === null) {
-    return null;
-  }
+export function registerErrors(error: string | null): RegisterErrors {
   switch (error) {
+    case null:
+      return {};
     case "duplicate":
-      return "이미 사용 중인 아이디입니다.";
+      return { loginId: "이미 사용 중인 아이디입니다." };
     case "email":
-      return "이미 가입된 이메일입니다. 로그인해 주세요.";
+      return { email: "이미 가입된 이메일입니다. 로그인하거나 비밀번호를 재설정해 주세요." };
     case "code":
-      return "인증 코드가 맞지 않거나 만료되었습니다. 다시 확인하거나 코드를 새로 받아 주세요.";
+      return {
+        emailCode:
+          "인증 코드가 맞지 않거나 만료되었습니다. 다시 확인하거나 코드를 새로 받아 주세요.",
+      };
     default:
-      return "아이디는 영문 소문자·숫자·밑줄 4~30자, 비밀번호는 8~64자입니다.";
+      return { form: "아이디와 비밀번호가 규칙에 맞는지 확인해 주세요." };
   }
 }

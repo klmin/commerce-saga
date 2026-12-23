@@ -50,6 +50,11 @@ public record User(UserId id, String loginId, String passwordHash, VerifiedEmail
         return new User(id, loginId, passwordHash, verified, roles, status, createdAt, verified.verifiedAt());
     }
 
+    /** 새 비밀번호의 해시. 원문 규칙은 {@link PasswordPolicy} 가 먼저 본다 */
+    public User withPasswordHash(String newHash, Instant now) {
+        return new User(id, loginId, newHash, email, roles, status, createdAt, now);
+    }
+
     public boolean isActive() {
         return status == UserStatus.ACTIVE;
     }
