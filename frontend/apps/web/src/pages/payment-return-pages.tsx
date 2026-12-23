@@ -40,7 +40,7 @@ export function PaymentSuccessPage() {
       .then(async () => {
         await queryClient.invalidateQueries({ queryKey: ["order", orderId] });
         // 승인 결과가 날 때까지 주문 화면이 같은 안내를 이어서 보인다
-        navigate(`/orders/${encodeURIComponent(orderId)}`, {
+        void navigate(`/orders/${encodeURIComponent(orderId)}`, {
           replace: true,
           state: { processing: "payment" satisfies Processing },
         });

@@ -107,7 +107,7 @@ export function OrderForm({
         idempotencyKey,
       );
       // 먼저 옮긴다: 장바구니를 다시 읽으면 주문한 상품이 빠져 이 폼이 "주문할 상품이 없습니다"로 바뀐다
-      navigate(`/orders/${order.orderId}`);
+      void navigate(`/orders/${order.orderId}`);
       void queryClient.invalidateQueries();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.problem?.insufficientStock?.length) {

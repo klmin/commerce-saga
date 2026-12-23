@@ -25,7 +25,7 @@ export function useAddToCart() {
         ["cart"],
         await putCartItem(productId, Math.min(current + quantity, MAX_QUANTITY)),
       );
-      navigate("/cart");
+      void navigate("/cart");
     } catch (e) {
       showCartError(e);
     } finally {

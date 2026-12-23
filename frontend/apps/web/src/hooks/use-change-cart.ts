@@ -63,7 +63,7 @@ export function useChangeCart() {
     remove: (productIds: readonly ProductId[]) =>
       productIds.forEach((productId) => change({ productId, quantity: 0 })),
     /** 보내는 중인 변경이 모두 끝나길 기다린다. 그사이 실패한 것이 있으면 false (이미 알렸다) */
-    async saved(): Promise<boolean> {
+    saved: async (): Promise<boolean> => {
       const before = failures.current;
       await last.current;
       return failures.current === before;

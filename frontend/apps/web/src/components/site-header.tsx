@@ -37,7 +37,9 @@ function HeaderSearch() {
       className="order-last flex w-full gap-2 md:order-none md:max-w-md md:flex-1"
       onSubmit={(e) => {
         e.preventDefault();
-        navigate(headerSearchUrl(String(new FormData(e.currentTarget).get("q") ?? ""), params));
+        void navigate(
+          headerSearchUrl(String(new FormData(e.currentTarget).get("q") ?? ""), params),
+        );
       }}
     >
       <label htmlFor="header-q" className="sr-only">
