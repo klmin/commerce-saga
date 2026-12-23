@@ -51,7 +51,7 @@ docs/scenarios/            시나리오별 재현 방법·결과
 ```bash
 ./gradlew build                              # 전체 (JDK 25는 툴체인이 자동으로 받음)
 ./gradlew :services:order-service:build      # 서비스 하나
-./gradlew spotlessApply                      # main 과 달라진 Java 파일의 포맷 정리 (build 가 검사한다)
+./gradlew spotlessApply                      # main 과 달라진 Java 파일의 포맷 정리 (build 가 포맷과 Error Prone 오류를 검사한다)
 git config core.hooksPath .githooks          # 클론마다 한 번: push 전 포맷·화면 lint·타입 검사
 docker compose -f infra/docker-compose.yml up -d
 ```
