@@ -107,3 +107,24 @@ export function categoryUrl(code: string | undefined, current: URLSearchParams):
   const query = next.toString();
   return query ? `/?${query}` : "/";
 }
+
+/** 조건 하나만 바꾼다(값이 없으면 뺀다). 검색어·카테고리와 다른 조건은 그대로 둔다 */
+export function withFilter(
+  current: URLSearchParams,
+  name: "minPrice" | "maxPrice" | "sort" | "inStockOnly",
+  value: string | undefined,
+): URLSearchParams {
+  const next = new URLSearchParams(current);
+  // 거꾸로 쓴 가격 범위는 화면에 바로잡아 보이므로(parseSearch) URL 도 맞춘 뒤 바꾼다
+  const [min, max] = [next.get("minPrice"), next.get("maxPrice")];
+  if (min && max && Number(min) > Number(max)) {
+    next.set("minPrice", max);
+    next.set("maxPrice", min);
+  }
+  if (value) {
+    next.set(name, value);
+  } else {
+    next.delete(name);
+  }
+  return next;
+}

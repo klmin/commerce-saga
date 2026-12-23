@@ -1,6 +1,4 @@
 import { Button } from "@commerce/ui/button";
-import { Input } from "@commerce/ui/input";
-import { Label } from "@commerce/ui/label";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 
@@ -9,11 +7,12 @@ import { listProducts, searchProducts, stocksByProduct } from "@/api/products";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
+import { ProductFilters } from "@/components/product-filters";
 import { ProductImage } from "@/components/product-image";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
 import { type Product, won } from "@/lib/products";
-import { parseSearch, type SearchCriteria, SORTS } from "@/lib/search";
+import { parseSearch, type SearchCriteria } from "@/lib/search";
 import { stockLabel, stockState, stockStateOf } from "@/lib/stock";
 
 type Listing = { products: Product[]; total?: number; notice?: string };
@@ -64,89 +63,6 @@ export function PointBalance() {
     );
   }
   return <p className="text-2xl font-semibold">{balance.data.toLocaleString("ko-KR")}P</p>;
-}
-
-/**
- * 검색 조건 폼 (가격 범위·정렬). 검색어는 헤더 검색창, 카테고리는 헤더 메뉴가 정하고 여기서는 그대로 넘긴다.
- * 조건을 URL 에 남겨 새로고침·공유가 된다. 조건마다 key 를 달리해 입력을 다시 채운다
- */
-function ProductSearchForm({ criteria }: { criteria: SearchCriteria | null }) {
-  const [, setParams] = useSearchParams();
-  return (
-    <form
-      key={JSON.stringify(criteria)}
-      role="search"
-      aria-label="검색 조건"
-      className="flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const data = new FormData(e.currentTarget);
-        const next = new URLSearchParams();
-        for (const name of ["q", "category", "minPrice", "maxPrice", "sort", "inStockOnly"]) {
-          const value = String(data.get(name) ?? "").trim();
-          if (value) {
-            next.set(name, value);
-          }
-        }
-        setParams(next);
-      }}
-    >
-      <input type="hidden" name="q" value={criteria?.q ?? ""} />
-      <input type="hidden" name="category" value={criteria?.category ?? ""} />
-      <div className="flex w-28 flex-col gap-1">
-        <Label htmlFor="search-min">최소 가격</Label>
-        <Input
-          id="search-min"
-          name="minPrice"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          defaultValue={criteria?.minPrice ?? ""}
-        />
-      </div>
-      <div className="flex w-28 flex-col gap-1">
-        <Label htmlFor="search-max">최대 가격</Label>
-        <Input
-          id="search-max"
-          name="maxPrice"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          defaultValue={criteria?.maxPrice ?? ""}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="search-sort">정렬</Label>
-        <select
-          id="search-sort"
-          name="sort"
-          defaultValue={criteria?.sort ?? "relevance"}
-          className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
-        >
-          {Object.entries(SORTS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="flex h-9 items-center gap-2">
-        <input
-          id="search-in-stock"
-          type="checkbox"
-          name="inStockOnly"
-          value="true"
-          defaultChecked={criteria?.inStockOnly ?? false}
-          className="size-4"
-        />
-        <Label htmlFor="search-in-stock">품절 제외</Label>
-      </div>
-      <Button type="submit">적용</Button>
-      {criteria && (
-        <Button variant="ghost" asChild>
-          <Link to="/">전체 보기</Link>
-        </Button>
-      )}
-    </form>
-  );
 }
 
 function ProductList({ products }: { products: Product[] }) {
@@ -240,7 +156,7 @@ function ProductSection() {
   });
   return (
     <>
-      <ProductSearchForm criteria={criteria} />
+      <ProductFilters criteria={criteria} />
       {listing.isPending ? (
         <ListSkeleton rows={4} />
       ) : listing.isError ? (
