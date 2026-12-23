@@ -103,6 +103,10 @@ jobs:
       - name: 주문 취소 (시나리오 20)
         run: bash scripts/smoke-order-cancel.sh
 
+      # PG 가 환불을 거절해도 취소는 끝나고 환불만 FAILED → 관리자 재시도 → REFUNDED, 통째 환불 (ADR 0045)
+      - name: 환불 상태 (시나리오 30)
+        run: bash scripts/smoke-refund-status.sh
+
       # 쿠폰 사용 단계(ADR 0028): 재고 → 쿠폰 → 포인트 → 결제, 할인액 불일치·결제 실패 보상의 쿠폰 복원, 같은 쿠폰 동시 주문, 선착순, 부분 취소 후 나머지 취소의 쿠폰 복원
       - name: 쿠폰 (시나리오 24)
         run: bash scripts/smoke-coupon.sh
