@@ -122,6 +122,9 @@ StatefulSet 만 쓴다. EC2 는 Docker 볼륨이 루트 EBS 에 있고 그 디�
   세션을 끝내고 401 로 답하는 것은 거절(`invalid_grant`·`invalid_token` 등)뿐이다(`RefreshFailureFilter`, 시나리오 27 "되살린 직후 가끔 로그아웃")
 - Redis 가 돌아오면 Gateway·auth-service 모두 1초 안에 다시 붙는다(`RedisReconnectConfig`, `REDIS_RECONNECT_MAX_DELAY`). Lettuce 기본은 1ms 부터
   두 배씩 최대 30초를 기다려, Redis 가 수십 초 멈추면 돌아와도 한쪽이 몇 초~30초 더 503 이었다(시나리오 27)
+- Redis 가 멀쩡해도 Gateway 가 드물게 2초 멈췄다가 503 을 냈다. Lettuce 가 나눠 온 응답을 읽다 소켓 읽기를 끈 채로 두는 경쟁
+  ([redis/lettuce#3982](https://github.com/redis/lettuce/issues/3982), 7.9.0 에도 있음)이라, 읽기를 마칠 때마다 다시 켠다(`RedisAutoReadConfig`).
+  리액티브 명령에만 있어 auth-service(서블릿)는 해당하지 않는다. Lettuce 가 고치면 지운다
 - 지표 `gateway_session_store_unavailable_total`·`auth_session_store_unavailable_total`, 경보 `SessionStoreUnavailable`(1분 동안 늘고 1분 더 이어지면, critical)
 
 ## 결과
