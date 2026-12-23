@@ -29,6 +29,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 // 로컬 개발용 키 파일(사용자 홈)을 만들지 않게 임시 키로
 // Back-Channel Logout 다시 보내기 스케줄러는 끈다 (목록 행을 직접 확인한다)
 @SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
+        // 이메일 인증은 EmailVerificationIntegrationTest 에서 본다
+        "auth.email-verification.enabled=false",
         "auth.oauth.backchannel-logout.retry.enabled=false"})
 @Import(TestcontainersConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
@@ -108,9 +110,9 @@ class AuthIntegrationTest {
 
     @Test
     void 가입하면_같은_트랜잭션에서_UserRegistered_가_outbox_에_남고_중복_가입은_남기지_않는다() {
-        UUID userId = signUp.signUp(new SignUpCommand(loginId, "password1"));
+        UUID userId = signUp.signUp(new SignUpCommand(loginId, "password1", null, null));
         assertThat(userId.version()).isEqualTo(7);
-        assertThatThrownBy(() -> signUp.signUp(new SignUpCommand(loginId, "password2")))
+        assertThatThrownBy(() -> signUp.signUp(new SignUpCommand(loginId, "password2", null, null)))
                 .isInstanceOf(DuplicateLoginIdException.class);
 
         var rows = jdbc.sql("""

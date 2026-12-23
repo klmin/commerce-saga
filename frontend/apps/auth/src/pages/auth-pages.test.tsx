@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,13 +29,18 @@ afterEach(() => {
 });
 
 /** csrf 는 토큰, sessions(로그인 확인)는 signedIn 이면 200 아니면 401 */
-function csrfOk({ signedIn = false } = {}) {
+function csrfOk({ signedIn = false, emailVerification = false } = {}) {
   fetchMock.mockImplementation((url: string) =>
     Promise.resolve(
       url === "sessions"
         ? new Response(signedIn ? "[]" : "", { status: signedIn ? 200 : 401 })
         : new Response(
-            JSON.stringify({ parameterName: "_csrf", headerName: "X-CSRF-TOKEN", token: "t-1" }),
+            JSON.stringify({
+              parameterName: "_csrf",
+              headerName: "X-CSRF-TOKEN",
+              token: "t-1",
+              emailVerification,
+            }),
             {
               status: 200,
               headers: { "Content-Type": "application/json" },
@@ -141,6 +146,80 @@ describe("회원가입 화면", () => {
     expect(container.querySelector("form")!.getAttribute("action")).toBe("signup");
     expect(screen.getByLabelText("아이디")).toHaveAttribute("name", "loginId");
     expect(screen.getByRole("link", { name: "로그인" })).toHaveAttribute("href", "/signin");
+    // 이메일 인증을 끈 환경이면 칸이 없다
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "가입하고 로그인" })).toBeEnabled(),
+    );
+    expect(screen.queryByLabelText("이메일")).not.toBeInTheDocument();
+  });
+
+  it("이메일로 코드를 받고, 다시 보내기까지 기다리게 한다 (ADR 0044)", async () => {
+    csrfOk({ emailVerification: true });
+    renderAt("/register");
+    fireEvent.change(await screen.findByLabelText("이메일"), {
+      target: { value: "me@example.com" },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }));
+    fireEvent.click(screen.getByRole("button", { name: "코드 받기" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("코드를 보냈습니다");
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "account/email-codes",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ "X-CSRF-TOKEN": "t-1" }) as unknown,
+        body: JSON.stringify({ email: "me@example.com" }),
+      }),
+    );
+    expect(screen.getByRole("button", { name: "다시 보내기 (60초)" })).toBeDisabled();
+    expect(screen.getByLabelText("인증 코드")).toHaveAttribute("name", "emailCode");
+
+    // 주소를 고치면 기다리지 않고 새 주소로 받는다
+    fireEvent.change(screen.getByLabelText("이메일"), { target: { value: "me2@example.com" } });
+    expect(screen.getByRole("button", { name: "코드 받기" })).toBeEnabled();
+  });
+
+  it("이메일 형식이 아니면 보내지 않는다", async () => {
+    csrfOk({ emailVerification: true });
+    renderAt("/register");
+    fireEvent.change(await screen.findByLabelText("이메일"), { target: { value: "me" } });
+    fireEvent.click(screen.getByRole("button", { name: "코드 받기" }));
+    expect(fetchMock).not.toHaveBeenCalledWith("account/email-codes", expect.anything());
+  });
+
+  it("메일을 못 보냈으면 바로 다시 보낼 수 있고, 너무 잦으면 기다린다", async () => {
+    csrfOk({ emailVerification: true });
+    renderAt("/register");
+    fireEvent.change(await screen.findByLabelText("이메일"), {
+      target: { value: "me@example.com" },
+    });
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    fireEvent.click(screen.getByRole("button", { name: "코드 받기" }));
+    expect(await screen.findByText(/메일을 보내지 못했습니다/)).toBeInTheDocument();
+
+    fetchMock.mockResolvedValueOnce(
+      new Response("{}", { status: 429, headers: { "Retry-After": "1800" } }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "다시 보내기" }));
+    expect(await screen.findByText(/30분 뒤에/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /다시 보내기 \(\d+초\)/ })).toBeDisabled();
+  });
+
+  it("코드가 틀려 돌아오면 아이디·이메일을 되살리고, 오류 없이 열면 지운다", async () => {
+    csrfOk({ emailVerification: true });
+    sessionStorage.setItem(
+      "register-draft",
+      JSON.stringify({ loginId: "alice", email: "me@example.com" }),
+    );
+    const first = renderAt("/register?error=code");
+    expect(await screen.findByLabelText("이메일")).toHaveValue("me@example.com");
+    expect(screen.getByLabelText("아이디")).toHaveValue("alice");
+    expect(screen.getByRole("alert")).toHaveTextContent("인증 코드가 맞지 않거나 만료");
+    first.unmount();
+
+    renderAt("/register");
+    expect(await screen.findByLabelText("이메일")).toHaveValue("");
+    expect(sessionStorage.getItem("register-draft")).toBeNull();
   });
 });
 

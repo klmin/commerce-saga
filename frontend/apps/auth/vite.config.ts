@@ -21,6 +21,7 @@ const proxy = Object.fromEntries(
     "/signup",
     "/csrf",
     "/sessions",
+    "/account",
   ].map((path) => [path, sas]),
 );
 

@@ -863,7 +863,9 @@ product-service ─ products 테이블 ─ Debezium(테이블 CDC) ─▶ produc
 - 비밀번호 찾기(이메일 코드, 바꾸면 모든 기기 로그아웃)
 - 메일: `MailSenderPort`, 로컬·CI 는 Mailpit, EC2·EKS 는 SES(SDK, 인스턴스 역할), `no-reply@klmin.dev`·`Reply-To: help@klmin.dev`(Cloudflare Email Routing)
 - 휴대폰·본인인증(CI)은 하지 않음(비용·사업자 계약)
-- 단계 44-1(이메일 인증·비밀번호 찾기) → 44-2(Google·연결) → 44-3(Kakao·Naver) → 44-4(내 계정 화면) → 44-5(EC2 SES·앱 등록). 후속 29 다음
+- 44-1a 구현 메모: 가입 화면이 `POST /account/email-codes` 로 코드를 받고 `POST /signup` 에 `email`·`emailCode` 를 함께 보낸다. EC2·k8s 는 `AUTH_EMAIL_VERIFICATION_ENABLED=false`(44-5 에서 켬). 시나리오 31
+- SES 준비(2026-12-23): identity `klmin.dev`·DKIM·MAIL FROM 확인 완료, 시험 메일 도착. 남은 것은 앱 서버 역할의 `ses:SendEmail` 과 샌드박스 해제(선택)
+- 단계 44-1a(이메일 인증, 구현) → 44-1b(비밀번호 찾기) → 44-2(Google·연결) → 44-3(Kakao·Naver) → 44-4(내 계정 화면) → 44-5(EC2 SES·앱 등록). 후속 29 다음
 - AWS: kyungmin 에 `klmin.dev` identity 한정 SES 권한 요청(2026-12-21). 앱 서버 역할 발송 권한·샌드박스 해제는 44-5 때
 
 ## 4-12. 후속 31 환불 상태 (2026-12-22 사용자 결정, [ADR 0045](adr/0045-refund-status-events.md) 채택)

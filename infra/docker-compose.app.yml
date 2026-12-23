@@ -71,6 +71,8 @@ services:
       AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      # 가입 인증 코드 메일은 Mailpit 으로 (http://localhost:8025, ADR 0044)
+      MAIL_SMTP_HOST: mailpit
       # Gateway 클라이언트 인증 공개키 (private_key_jwt, ADR 0033)
       GATEWAY_CLIENT_JWKS_URL: http://gateway:8000/bff/jwks
       # 기기 로그아웃을 알릴 Gateway 내부 주소 (OIDC Back-Channel Logout, ADR 0034)

@@ -63,7 +63,7 @@ run "edge" {
     error_message = "화면 폴더는 Function 이 붙인다(origin_path 없음)"
   }
   assert {
-    condition = length(aws_cloudfront_distribution.screens[0].ordered_cache_behavior) == 13 && alltrue([
+    condition = length(aws_cloudfront_distribution.screens[0].ordered_cache_behavior) == 14 && alltrue([
       for b in aws_cloudfront_distribution.screens[0].ordered_cache_behavior :
       b.target_origin_id == "alb" && one(b.function_association).function_arn == aws_cloudfront_function.strip_forwarded[0].arn
     ])
@@ -79,7 +79,7 @@ run "edge" {
   }
   assert {
     # Host 2 + 비밀 헤더 1 → 경로 2개씩 2규칙, Host 1 + 헤더 1 → 경로 3개씩 3규칙
-    condition     = length(aws_lb_listener_rule.backend) == 5 && alltrue([for r in aws_lb_listener_rule.backend : length(r.condition) == 3])
+    condition     = length(aws_lb_listener_rule.backend) == 6 && alltrue([for r in aws_lb_listener_rule.backend : length(r.condition) == 3])
     error_message = "규칙 다섯 개, 모두 Host·경로·비밀 헤더"
   }
   assert {

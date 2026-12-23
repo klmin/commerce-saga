@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { login, payWithTestPayment, SEED_PRODUCT, WEB_URL } from "./helpers";
+import { login, payWithTestPayment, SEED_PRODUCT, signUp, WEB_URL } from "./helpers";
 
 // 쿠폰 (ADR 0028, 시나리오 24): 관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰면 Saga 가 재고 → 쿠폰 → 포인트 → 결제로 가고,
 // 완료된 주문을 취소하면 마지막 취소 건에서 쿠폰을 돌려받는다. 실행마다 새 쿠폰(이름에 시각)과 새 사용자로 돈다
@@ -34,15 +34,7 @@ test("관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰고, 주문
   // 다른 브라우저(쿠키가 따로)에서 새 사용자로 가입해 사용자 화면에서 받고 주문
   const context = await browser.newContext({ baseURL: WEB_URL });
   const user = await context.newPage();
-  await user.goto("/");
-  await expect(user).toHaveURL(/\/signin/);
-  await user.getByRole("link", { name: "회원가입" }).click();
-  await expect(user.getByRole("heading", { name: "회원가입" })).toBeVisible();
-  await user
-    .getByLabel("아이디")
-    .fill(`e2e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`);
-  await user.getByLabel("비밀번호").fill("e2e-password");
-  await user.getByRole("button", { name: "가입하고 로그인" }).click();
+  await signUp(user);
   await expect(async () => {
     await user.reload();
     await expect(user.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });

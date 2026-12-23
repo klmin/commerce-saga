@@ -46,7 +46,7 @@
 |---|---|
 | 사용자 (`apps/web`) | 헤더(검색·장바구니 개수·내 주문·내 정보 메뉴), 카테고리 메뉴, 상품 카드 그리드(이미지·가격·재고 상태), 검색(가격·정렬), 상품 상세(수량·장바구니·바로 주문), 장바구니(가격 변경 표시), 주문(쿠폰 선택), 주문 상세의 Saga 진행 타임라인·주문 취소, 쿠폰함(받기·내 쿠폰), 포인트·결제 내역·알림, 로그인 기기 |
 | 관리자 (`apps/admin`) | 상품 등록·수정(이름·설명·가격·판매 여부·카테고리), 대표 이미지 업로드(jpg·png·webp 2MB), 재고 입고·차감, 관리 이력, 쿠폰 만들기·발급·사용 현황, 결제 결과 바꾸기(거절·지연) |
-| 인증 (`apps/auth`) | 로그인·회원가입(SSO), 로그인 기기 목록·다른 기기 로그아웃 |
+| 인증 (`apps/auth`) | 로그인·회원가입(SSO, 이메일 코드 인증), 로그인 기기 목록·다른 기기 로그아웃 |
 
 화면은 토큰을 모른다. 같은 출처의 `/api/**` 를 Gateway 세션 쿠키(httpOnly)로 부르고, Gateway(BFF)가 토큰을 붙여 서비스로 넘긴다 ([ADR 0017](docs/adr/0017-auth-sas-gateway-bff-spa.md)). 명령과 구조는 [frontend/README.md](frontend/README.md).
 
@@ -134,7 +134,7 @@ docker compose --env-file infra/app-path.env -f infra/docker-compose.yml -f infr
 ### 하나씩 (개발)
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d --wait     # Postgres, Kafka, Kafka UI(:8989), Redis(:6380), Elasticsearch(:9200), RustFS(:9100, 콘솔 :9101), Alloy·Tempo·Loki·Prometheus(:9091)·Grafana(:3030)
+docker compose -f infra/docker-compose.yml up -d --wait     # Postgres, Kafka, Kafka UI(:8989), Redis(:6380), Elasticsearch(:9200), RustFS(:9100, 콘솔 :9101), Mailpit(받은 메일 :8025), Alloy·Tempo·Loki·Prometheus(:9091)·Grafana(:3030)
 ./gradlew :services:inventory-service:bootRun              # 8082   (각각 다른 터미널에서)
 ./gradlew :services:point-service:bootRun                  # 8083
 ./gradlew :services:payment-service:bootRun                # 8084
@@ -215,6 +215,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 27 | [Redis(세션 저장소)가 다시 뜨거나 멈춰도 로그인이 끝나지 않는다: 재시작 뒤 세션 유지, 멈춘 동안 503 + `Retry-After`·쿠키 그대로, 복구 뒤 같은 쿠키로 200, 로그인 fail-closed·실패 횟수 유지](docs/scenarios/27-redis-outage.md) | `scripts/smoke-redis-outage.sh` (compose CI) |
 | 28 | [기기를 로그아웃하면 그 로그인의 Bearer 토큰도 바로 401, 화면 세션도 401, 다른 기기 토큰은 그대로](docs/scenarios/28-bearer-revocation.md) | `scripts/smoke-bearer-revocation.sh` (compose CI) |
 | 30 | [환불 상태: PG 가 환불을 거절해도 취소·포인트·재고는 끝나고 환불만 `FAILED` → 관리자 재시도 → `REFUNDED`, 결제 중 취소의 통째 환불](docs/scenarios/30-refund-status.md) | 통과 (로컬), CI `e2e` |
+| 31 | [가입 이메일 인증: 메일로 받은 6자리 코드로만 가입, 재요청 제한, 틀린 코드·다른 이메일·쓴 코드 거절](docs/scenarios/31-email-verification.md) | 통과 (CI `e2e`) |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 

@@ -84,13 +84,34 @@ user_token_in() { # jar loginId [password]
   printf '%s' "$token"
 }
 
-# 가입 폼(인증 화면 /register 가 보내는 POST /signup). 성공이면 0, 같은 아이디가 있으면 2
+MAILPIT_URL=${MAILPIT_URL:-http://localhost:8025}
+
+# 개발용 메일함(Mailpit)에 온 가장 최근 인증 코드. 메일은 코드 요청 응답 전에 이미 도착해 있다
+mail_code() { # email
+  curl -s -G "$MAILPIT_URL/api/v1/search" --data-urlencode "query=to:$1" --data-urlencode limit=1 \
+    | sed -nE 's/.*"Subject":"[^"]*인증 코드 ([0-9]{6})".*/\1/p'
+}
+
+# 가입 폼(인증 화면 /register 가 보내는 POST /signup). 성공이면 0, 같은 아이디가 있으면 2.
+# 이메일 인증을 쓰는 환경(GET csrf 의 emailVerification)이면 <아이디>@example.com 으로 코드를 받아 함께 보낸다 (ADR 0044)
 signup_user() { # loginId password
-  local jar csrf location
+  local jar body csrf location email="$1@example.com" code='' status
   jar=$(mktemp)
-  csrf=$(_csrf_of "$jar" "$AUTH_URL")
+  body=$(curl -s -c "$jar" -b "$jar" "$AUTH_URL/csrf")
+  csrf=$(sed -nE 's/.*"token":"([^"]+)".*/\1/p' <<< "$body")
+  if [[ $body == *'"emailVerification":true'* ]]; then
+    status=$(curl -s -c "$jar" -b "$jar" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+      -H "X-CSRF-TOKEN: $csrf" -d "{\"email\":\"$email\"}" "$AUTH_URL/account/email-codes")
+    code=$(mail_code "$email")
+    if [ "$status" != 202 ] || [ -z "$code" ]; then
+      rm -f "$jar"
+      echo "FAIL: 인증 코드를 받지 못했다 ($email → $status, 메일함 $MAILPIT_URL)" >&2
+      return 1
+    fi
+  fi
   location=$(curl -s -c "$jar" -b "$jar" -o /dev/null -w '%{redirect_url}' \
-    --data-urlencode "loginId=$1" --data-urlencode "password=$2" --data-urlencode "_csrf=$csrf" "$AUTH_URL/signup")
+    --data-urlencode "loginId=$1" --data-urlencode "password=$2" --data-urlencode "email=$email" \
+    --data-urlencode "emailCode=$code" --data-urlencode "_csrf=$csrf" "$AUTH_URL/signup")
   rm -f "$jar"
   case "$location" in
     *register\?error=duplicate*) return 2 ;;

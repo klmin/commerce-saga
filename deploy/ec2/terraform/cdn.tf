@@ -18,7 +18,7 @@ locals {
   # ALB 로 보낼 경로 (Caddyfile.host @scg / @sas). CloudFront 동작과 ALB 규칙(alb.tf)이 같이 쓴다. 배포 하나라 세 도메인에 같다.
   # 다른 도메인의 서버 경로(예: web 도메인의 /csrf)도 ALB 로 가고 ALB 가 404 를 낸다. 화면 라우트와 겹치는 것은 없다
   scg_paths = ["/api/*", "/oauth2/authorization/*", "/login/oauth2/code/*", "/logout"]
-  sas_paths = ["/oauth2/*", "/.well-known/*", "/userinfo", "/connect/logout", "/login", "/signup", "/csrf", "/sessions", "/sessions/*"]
+  sas_paths = ["/oauth2/*", "/.well-known/*", "/userinfo", "/connect/logout", "/login", "/signup", "/csrf", "/sessions", "/sessions/*", "/account/*"]
   alb_paths = distinct(concat(local.scg_paths, local.sas_paths))
 
   origin_verify_header = "X-Origin-Verify"
