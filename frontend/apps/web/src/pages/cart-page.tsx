@@ -147,7 +147,8 @@ function CartContent({ cart }: { cart: Cart }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    // 저장을 기다리는 동안 선택·수량이 바뀌면 화면과 주문서가 달라지므로 모두 잠근다
+    <fieldset disabled={opening} className="flex min-w-0 flex-col gap-4">
       {!cart.pricesAvailable && (
         <p role="status" className="text-sm text-muted-foreground">
           지금 가격을 확인할 수 없어 담을 때 가격으로 보여 드립니다. 주문할 때 다시 확인합니다.
@@ -199,16 +200,12 @@ function CartContent({ cart }: { cart: Cart }) {
           {won(total)}
         </span>
       </div>
-      <Button
-        type="button"
-        disabled={selected.length === 0 || opening}
-        onClick={() => void openOrderSheet()}
-      >
+      <Button type="button" disabled={selected.length === 0} onClick={() => void openOrderSheet()}>
         {selected.length === 0
           ? "주문할 상품을 선택해 주세요"
           : `선택한 상품 ${selected.length}개 주문하기`}
       </Button>
-    </div>
+    </fieldset>
   );
 }
 

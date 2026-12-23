@@ -162,6 +162,9 @@ describe("장바구니", () => {
     click("선택한 상품 2개 주문하기");
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(router.state.location.pathname).toBe("/cart");
+    // 기다리는 동안에는 선택도 수량도 바꿀 수 없다
+    expect(screen.getByLabelText("키보드 선택")).toBeDisabled();
+    expect(screen.getByLabelText("키보드 수량")).toBeDisabled();
 
     await act(async () => puts[0].respond());
     await screen.findByRole("list", { name: "주문 상품" });
