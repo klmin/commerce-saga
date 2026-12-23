@@ -68,7 +68,7 @@ flowchart TB
 | order-service | 8081 | 주문 애그리거트, 주문 Saga 오케스트레이터(상태를 DB 에 저장), 장바구니, 주문 취소 | `order_db` | HTTP, `*.reply` | `inventory/point/payment.command`, `order.events` |
 | inventory-service | 8082 | 재고 예약·해제·반환, 판매 확정, 관리자 입고·차감 | `inventory_db` | `inventory.command`, `order.events` | `inventory.reply`, `inventory.events`(살 수 있음 ↔ 품절 전환, ADR 0025) |
 | point-service | 8083 | 포인트 계정·차감·환불 | `point_db` | `point.command`, `auth.events` | `point.reply` |
-| payment-service | 8084 | PG 결제·취소(가짜 PG 기본, `payment.gateway=toss` 면 토스페이먼츠 테스트 결제, 화면 결제창 설정 `GET /payments/checkout`, ADR 0043), 서킷 브레이커, 결과 모름 보정, 장애 주입 | `payment_db` | `payment.command` | `payment.reply` |
+| payment-service | 8084 | PG 결제·취소(가짜 PG 기본, `payment.gateway=toss` 면 토스페이먼츠 테스트 결제, 화면 결제창 설정 `GET /payments/checkout`, ADR 0043), 서킷 브레이커, 결과 모름 보정, 장애 주입, 환불 상태 이벤트·거절된 환불의 관리자 재시도(ADR 0045) | `payment_db` | `payment.command` | `payment.reply`, `payment.events` |
 | notification-service | 8085 | 주문 결과 알림, 재입고 알림 신청·알림 (ADR 0026) | `notification_db` | `order.events`, `inventory.events` | - |
 | product-service | 8087 | 상품·가격·카테고리·대표 이미지, 관리 이력, 공개 조회 API | `product_db`, RustFS(이미지) | HTTP | (테이블 CDC 만) |
 | search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events` | - |
@@ -84,7 +84,7 @@ flowchart TB
 |---|---|---|---|
 | 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock`·`ReturnStockLines` / `point.command`: `UsePoint`·`RefundPoint`·`RefundPointPartially` / `payment.command`: `Pay`·`CancelPayment`·`RefundPaymentPartially` |
 | 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`·`StockLinesReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`·`PointPartiallyRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled`·`PaymentPartiallyRefunded` |
-| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` / `inventory.events`: `StockAvailabilityChanged` |
+| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` / `inventory.events`: `StockAvailabilityChanged` / `payment.events`: `RefundStarted`·`RefundCompleted`·`RefundFailed`(ADR 0045, 아직 구독자 없음) |
 | 테이블 CDC (읽기 모델 복제) | `<소유 서비스>.cdc.<테이블>` | 0~N | `product.cdc.products` (Debezium, 비즈니스 코드가 내지 않음) |
 | 처리 불가 | `<토픽>.DLT` | 운영 도구 | `scripts/dlt.sh` 로 조회·재처리 |
 

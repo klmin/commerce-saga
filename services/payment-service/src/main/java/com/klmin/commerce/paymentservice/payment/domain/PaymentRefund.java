@@ -23,10 +23,13 @@ public final class PaymentRefund {
     private final Money amount;
     private final Instant createdAt;
     private PaymentRefundStatus status;
+    private String reason;
+    private int retries;
     private Instant updatedAt;
 
     private PaymentRefund(UUID id, UUID paymentId, UUID orderId, UUID cancellationId, Money amount,
-                          PaymentRefundStatus status, Instant createdAt, Instant updatedAt) {
+                          PaymentRefundStatus status, String reason, int retries, Instant createdAt,
+                          Instant updatedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.paymentId = Objects.requireNonNull(paymentId, "paymentId");
         this.orderId = Objects.requireNonNull(orderId, "orderId");
@@ -36,6 +39,8 @@ public final class PaymentRefund {
         }
         this.amount = amount;
         this.status = Objects.requireNonNull(status, "status");
+        this.reason = reason;
+        this.retries = retries;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
     }
@@ -43,12 +48,14 @@ public final class PaymentRefund {
     public static PaymentRefund requested(UUID id, UUID paymentId, UUID orderId, UUID cancellationId, Money amount,
                                           Instant now) {
         return new PaymentRefund(id, paymentId, orderId, cancellationId, amount, PaymentRefundStatus.REQUESTED,
-                now, now);
+                null, 0, now, now);
     }
 
     public static PaymentRefund restore(UUID id, UUID paymentId, UUID orderId, UUID cancellationId, Money amount,
-                                        PaymentRefundStatus status, Instant createdAt, Instant updatedAt) {
-        return new PaymentRefund(id, paymentId, orderId, cancellationId, amount, status, createdAt, updatedAt);
+                                        PaymentRefundStatus status, String reason, int retries, Instant createdAt,
+                                        Instant updatedAt) {
+        return new PaymentRefund(id, paymentId, orderId, cancellationId, amount, status, reason, retries, createdAt,
+                updatedAt);
     }
 
     /** 같은 취소 건으로 다시 온 요청이 처음 요청과 같은가 (주문·금액). 다르면 데이터 불일치다 */
@@ -62,6 +69,35 @@ public final class PaymentRefund {
             return false;
         }
         status = PaymentRefundStatus.REFUNDED;
+        reason = null;
+        updatedAt = now;
+        return true;
+    }
+
+    /**
+     * PG 가 환불을 영구 거절했다 (ADR 0045). 옛 시도(attempt 가 지금 {@link #retries()} 와 다름)의 거절은 무시한다.
+     *
+     * @return 바뀌었으면 true
+     */
+    public boolean markRejected(int attempt, String reason, Instant now) {
+        if (!isPending() || attempt != retries) {
+            return false;
+        }
+        status = PaymentRefundStatus.FAILED;
+        this.reason = reason == null || reason.length() <= Payment.REASON_MAX_LENGTH ? reason
+                : reason.substring(0, Payment.REASON_MAX_LENGTH);
+        updatedAt = now;
+        return true;
+    }
+
+    /** 실패한 환불을 다시 대기로 돌린다. @return 바뀌었으면 true (실패한 환불이 아니면 false) */
+    public boolean retry(Instant now) {
+        if (status != PaymentRefundStatus.FAILED) {
+            return false;
+        }
+        status = PaymentRefundStatus.REQUESTED;
+        reason = null;
+        retries++;
         updatedAt = now;
         return true;
     }
@@ -92,6 +128,14 @@ public final class PaymentRefund {
 
     public PaymentRefundStatus status() {
         return status;
+    }
+
+    public String reason() {
+        return reason;
+    }
+
+    public int retries() {
+        return retries;
     }
 
     public Instant createdAt() {

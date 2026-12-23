@@ -30,17 +30,20 @@ class PaymentFaultController {
     @GetMapping
     FaultSettingsBody current() {
         Settings s = paymentFaultUseCase.current();
-        return new FaultSettingsBody(s.mode(), s.delayMillis());
+        return new FaultSettingsBody(s.mode(), s.delayMillis(), s.rejectRefund());
     }
 
     @PutMapping
     FaultSettingsBody change(@Valid @RequestBody FaultSettingsBody body) {
-        paymentFaultUseCase.change(new Settings(body.mode(), body.delayMillis()));
+        paymentFaultUseCase.change(new Settings(body.mode(), body.delayMillis(),
+                Boolean.TRUE.equals(body.rejectRefund())));
         return current();
     }
 
+    /** @param rejectRefund 환불 거절 (ADR 0045). 보내지 않으면 false */
     record FaultSettingsBody(
             @NotNull Mode mode,
-            @PositiveOrZero @Max(Settings.MAX_DELAY_MILLIS) long delayMillis) {
+            @PositiveOrZero @Max(Settings.MAX_DELAY_MILLIS) long delayMillis,
+            Boolean rejectRefund) {
     }
 }

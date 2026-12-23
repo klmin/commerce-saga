@@ -99,6 +99,12 @@ spring:
               predicates:
                 - Path=/api/admin/payment-faults
               filters: *user-api
+            # 실패한 환불 재시도: /api/admin/payments/{orderId}/refunds/retry → payment-service (ADMIN 역할, ADR 0045)
+            - id: admin-payments
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/admin/payments/**
+              filters: *user-api
             # 관리자 상품 관리: /api/admin/products/** → product-service /admin/products/** (ADMIN 역할)
             - id: admin-products
               uri: ${PRODUCT_SERVICE_URL:http://localhost:8087}

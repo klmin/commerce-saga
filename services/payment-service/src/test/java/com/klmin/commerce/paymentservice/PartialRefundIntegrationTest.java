@@ -1,5 +1,13 @@
 package com.klmin.commerce.paymentservice;
 
+import com.klmin.commerce.contract.payment.CancelPayment;
+import com.klmin.commerce.contract.payment.RefundCompleted;
+import com.klmin.commerce.contract.payment.RefundFailed;
+import com.klmin.commerce.contract.payment.RefundStarted;
+import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase;
+import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Mode;
+import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Settings;
+import com.klmin.commerce.paymentservice.payment.application.port.in.RetryFailedRefundsUseCase;
 import com.klmin.commerce.contract.MessageHeaders;
 import com.klmin.commerce.contract.Topics;
 import com.klmin.commerce.contract.payment.Pay;
@@ -53,18 +61,25 @@ class PartialRefundIntegrationTest {
     @Autowired
     JdbcClient jdbc;
 
+    @Autowired
+    PaymentFaultUseCase faults;
+
+    @Autowired
+    RetryFailedRefundsUseCase retryFailedRefunds;
+
     private Consumer<String, String> consumer;
     private final List<ConsumerRecord<String, String>> received = new ArrayList<>();
 
     @BeforeEach
     void subscribe() {
         consumer = consumerFactory.createConsumer("test-" + UUID.randomUUID(), "test");
-        consumer.subscribe(List.of(Topics.PAYMENT_REPLY, Topics.PAYMENT_COMMAND + ".DLT"));
+        consumer.subscribe(List.of(Topics.PAYMENT_REPLY, Topics.PAYMENT_EVENTS, Topics.PAYMENT_COMMAND + ".DLT"));
     }
 
     @AfterEach
     void close() {
         consumer.close();
+        faults.change(new Settings(Mode.APPROVE, 0));
     }
 
     @Test
@@ -86,6 +101,43 @@ class PartialRefundIntegrationTest {
                 .param(cancellationId).query(String.class).single()).isEqualTo("REFUNDED"));
         assertThat(jdbc.sql("select amount from fake_pg_refunds where order_id = ?")
                 .param(orderId).query(Long.class).list()).containsExactly(4_000L);
+    }
+
+    @Test
+    void refundsRejectedByPg_areAnnouncedAndCompletedAfterOperatorRetry() {
+        UUID partial = UUID.randomUUID();
+        UUID whole = UUID.randomUUID();
+        UUID cancellationId = UUID.randomUUID();
+        for (UUID orderId : List.of(partial, whole)) {
+            send(Pay.TYPE, orderId, new Pay(orderId, USER_1, 10_000L));
+            awaitMessages(orderId, Topics.PAYMENT_REPLY, PaymentApproved.TYPE, 1);
+        }
+        faults.change(new Settings(Mode.APPROVE, 0, true));
+
+        send(RefundPaymentPartially.TYPE, partial, new RefundPaymentPartially(partial, cancellationId, 4_000L));
+        send(CancelPayment.TYPE, whole, new CancelPayment(whole, USER_1, 10_000L));
+
+        RefundFailed partialFailed = json.readValue(
+                awaitMessages(partial, Topics.PAYMENT_EVENTS, RefundFailed.TYPE, 1).getFirst().value(), RefundFailed.class);
+        assertThat(partialFailed.cancellationId()).isEqualTo(cancellationId);
+        assertThat(partialFailed.amount()).isEqualTo(4_000L);
+        RefundFailed wholeFailed = json.readValue(
+                awaitMessages(whole, Topics.PAYMENT_EVENTS, RefundFailed.TYPE, 1).getFirst().value(), RefundFailed.class);
+        assertThat(wholeFailed.cancellationId()).isNull();
+        assertThat(wholeFailed.amount()).isEqualTo(10_000L);
+
+        faults.change(new Settings(Mode.APPROVE, 0));
+        for (UUID orderId : List.of(partial, whole)) {
+            assertThat(retryFailedRefunds.retryFailedRefunds(orderId)).isEqualTo(1);
+            awaitMessages(orderId, Topics.PAYMENT_EVENTS, RefundCompleted.TYPE, 1);
+            assertThat(received.stream().filter(r -> Topics.PAYMENT_EVENTS.equals(r.topic())
+                    && orderId.toString().equals(r.key())).map(PartialRefundIntegrationTest::type))
+                    .containsExactly(RefundStarted.TYPE, RefundFailed.TYPE, RefundStarted.TYPE, RefundCompleted.TYPE);
+        }
+        assertThat(jdbc.sql("select status from payments where order_id = ?").param(whole)
+                .query(String.class).single()).isEqualTo("REFUNDED");
+        assertThat(jdbc.sql("select status || retries from payment_refunds where order_id = ?").param(partial)
+                .query(String.class).single()).isEqualTo("REFUNDED1");
     }
 
     @Test

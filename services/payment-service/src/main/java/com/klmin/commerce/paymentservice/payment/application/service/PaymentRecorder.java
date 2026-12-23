@@ -6,6 +6,7 @@ import com.klmin.commerce.paymentservice.payment.application.port.in.PayCommand;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort.GatewayResult;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.ProcessedMessagePort;
+import com.klmin.commerce.paymentservice.payment.application.port.out.PublishRefundEventPort;
 import com.klmin.commerce.paymentservice.payment.application.port.out.SendPaymentReplyPort;
 import com.klmin.commerce.paymentservice.payment.domain.Money;
 import com.klmin.commerce.paymentservice.payment.domain.Payment;
@@ -35,13 +36,15 @@ class PaymentRecorder {
 
     private final PaymentPort paymentPort;
     private final SendPaymentReplyPort replyPort;
+    private final PublishRefundEventPort eventPort;
     private final ProcessedMessagePort processedMessagePort;
     private final Clock clock;
 
-    PaymentRecorder(PaymentPort paymentPort, SendPaymentReplyPort replyPort,
+    PaymentRecorder(PaymentPort paymentPort, SendPaymentReplyPort replyPort, PublishRefundEventPort eventPort,
                     ProcessedMessagePort processedMessagePort, Clock clock) {
         this.paymentPort = paymentPort;
         this.replyPort = replyPort;
+        this.eventPort = eventPort;
         this.processedMessagePort = processedMessagePort;
         this.clock = clock;
     }
@@ -117,6 +120,7 @@ class PaymentRecorder {
                 paymentPort.update(payment);
                 log.warn("결제 취소 요청 기록 (orderId={}, status={}, 환불 필요={})",
                         command.orderId(), payment.status(), payment.needsRefund());
+                publishStartedIfRefundNeeded(payment);
             }
         }
         // 보상은 결과가 하나뿐이다. 환불이 남았어도 결제 서비스가 책임지므로 Saga 는 다음 보상으로 간다
@@ -143,6 +147,7 @@ class PaymentRecorder {
         if (!payment.cancelRequested()) {
             reply(payment);
         }
+        publishStartedIfRefundNeeded(payment);
     }
 
     /** PG 환불이 끝났다 */
@@ -151,10 +156,29 @@ class PaymentRecorder {
         paymentPort.findByOrderIdForUpdate(orderId).ifPresent(payment -> {
             if (payment.refunded(clock.instant())) {
                 paymentPort.update(payment);
+                eventPort.refundCompleted(orderId, null, payment.amount());
                 log.warn("취소된 주문의 승인 결제 환불 완료 (orderId={}, transactionId={})",
                         orderId, payment.transactionId());
             }
         });
+    }
+
+    /** PG 가 환불을 영구 거절했다: 재시도를 멈추고 알린다. attempt 는 거절된 시도 (ADR 0045) */
+    @Transactional
+    public void markRefundRejected(UUID orderId, int attempt, String reason) {
+        paymentPort.findByOrderIdForUpdate(orderId).ifPresent(payment -> {
+            if (payment.refundRejected(attempt, reason, clock.instant())) {
+                paymentPort.update(payment);
+                eventPort.refundFailed(orderId, null, payment.amount(), payment.reason());
+                log.error("PG 가 환불을 거절해 재시도를 멈춤, 운영자 확인 필요 (orderId={}, reason={})", orderId, reason);
+            }
+        });
+    }
+
+    private void publishStartedIfRefundNeeded(Payment payment) {
+        if (payment.needsRefund()) {
+            eventPort.refundStarted(payment.orderId(), null, payment.amount());
+        }
     }
 
     private boolean markProcessed(UUID messageId, UUID orderId) {
@@ -170,7 +194,7 @@ class PaymentRecorder {
             case APPROVED -> replyPort.paymentApproved(payment.orderId(), payment.id());
             case DECLINED -> replyPort.paymentFailed(payment.orderId(), payment.reason());
             case CANCELLED -> replyPort.paymentFailed(payment.orderId(), CANCELLED_REASON);
-            case REFUNDED -> replyPort.paymentFailed(payment.orderId(), CANCELLED_REASON);
+            case REFUNDED, REFUND_FAILED -> replyPort.paymentFailed(payment.orderId(), CANCELLED_REASON);
             case UNKNOWN -> {
                 // PG 조회로 확정될 때 응답한다
             }

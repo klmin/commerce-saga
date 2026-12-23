@@ -28,14 +28,20 @@ public interface PaymentGatewayPort {
     /**
      * 승인된 거래 환불(취소). 같은 주문으로 여러 번 불러도 한 번만 환불된다. 승인 거래가 없으면 아무것도 하지 않는다.
      * transactionId 는 승인 때 PG 가 준 거래 id
+     *
+     * @param attempt 운영자가 다시 시도한 횟수(처음은 0). PG 가 같은 멱등 키에 처음 응답(거절 포함)을 그대로 돌려줄 수 있어
+     *                시도마다 다른 키를 쓴다 (ADR 0045)
+     * @throws com.klmin.commerce.paymentservice.payment.application.RefundRejectedException PG 가 영구 거절함.
+     *         그 밖의 예외는 일시 오류나 결과 모름이라 같은 시도로 다시 부른다
      */
-    void refund(UUID orderId, String transactionId);
+    void refund(UUID orderId, String transactionId, int attempt);
 
     /**
      * 승인된 거래의 부분 환불 (ADR 0024). refundId 가 멱등 키라 같은 환불을 여러 번 불러도 한 번만 환불된다
-     * (실제 PG 의 부분 취소 요청 번호 중복 방지와 같은 계약)
+     * (실제 PG 의 부분 취소 요청 번호 중복 방지와 같은 계약).
+     * attempt 와 예외는 {@link #refund} 와 같다. 시도가 달라도 이미 된 환불을 또 하지 않아야 한다
      */
-    void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount);
+    void refundPartially(UUID orderId, String transactionId, UUID refundId, Money amount, int attempt);
 
     record GatewayResult(boolean approved, String transactionId, String reason) {
 

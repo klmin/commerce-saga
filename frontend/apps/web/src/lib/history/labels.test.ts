@@ -40,6 +40,7 @@ describe("labels", () => {
   it("결제 상태", () => {
     expect(paymentStatusLabel("APPROVED")).toEqual({ label: "결제 완료", tone: "success" });
     expect(paymentStatusLabel("UNKNOWN").tone).toBe("progress");
+    expect(paymentStatusLabel("REFUND_FAILED")).toEqual({ label: "환불 지연", tone: "progress" });
     // 모르는 상태는 코드 이름 대신 일반 문구
     expect(paymentStatusLabel("NEW_STATUS")).toEqual({ label: "처리 중", tone: "progress" });
   });

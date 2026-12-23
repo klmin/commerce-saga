@@ -82,6 +82,8 @@
 ## 구현 메모
 
 - 45-1 계약·결제 서비스: `payment.events` 토픽(compose·Helm·CI·EC2 토픽 목록), `RefundStarted`·`RefundCompleted`·`RefundFailed`, 발행 지점, 토스 취소 오류 분류, `REFUND_FAILED`·`FAILED`, 경보 두 개, 관리자 재시도 API, 가짜 PG 에 "환불 거절" 장애 주입
+  - 재시도 API: `POST /admin/payments/{orderId}/refunds/retry`(주문의 실패한 환불 전체·부분 모두), 장애 주입: `PUT /admin/payment-faults` 의 `rejectRefund`
+  - PG 멱등 키는 운영자 재시도마다 다르게(`<id>-<횟수>`) 보낸다. 같은 키면 PG 가 처음 거절을 그대로 돌려줄 수 있다. 횟수는 거절을 적을 때도 비교해, 재시도 전에 보낸 요청의 늦은 거절이 새 시도를 멈추지 않는다
 - 45-2 주문 서비스: `order_refunds` 읽기 모델, `payment.events` 리스너, 주문 조회 응답
 - 45-3 web: 주문 상세·취소 내역에 환불 상태
 - 45-4 시나리오: 가짜 PG 로 환불 거절 → 실패 표시 → 재시도 → 완료, EC2 토스로 취소 → 환불 완료 표시

@@ -1,5 +1,6 @@
 package com.klmin.commerce.paymentservice.payment.application.service;
 
+import com.klmin.commerce.paymentservice.payment.application.RefundRejectedException;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PendingPaymentResult;
 import com.klmin.commerce.paymentservice.payment.application.port.in.ReconcilePaymentsUseCase;
 import com.klmin.commerce.paymentservice.payment.application.port.out.PaymentGatewayPort;
@@ -23,7 +24,7 @@ import java.util.UUID;
  * <ol>
  *   <li>UNKNOWN: PG 조회 → 승인·거절이면 확정. 취소 요청이 없으면 그때 응답(Saga 진행), 있으면 응답하지 않음.
  *       거래가 계속 없으면 {@code not-found-after} 뒤 거절로 확정</li>
- *   <li>취소 요청 + 승인(처음부터 또는 1에서 늦게 확인): PG 환불 → REFUNDED (늦은 승인 자동 환불)</li>
+ *   <li>취소 요청 + 승인(처음부터 또는 1에서 늦게 확인): PG 환불 → REFUNDED (늦은 승인 자동 환불). PG 가 영구 거절하면 REFUND_FAILED 로 멈춘다 (ADR 0045)</li>
  * </ol>
  */
 @Service
@@ -72,7 +73,12 @@ class PaymentReconcileService implements ReconcilePaymentsUseCase {
             payment = paymentPort.findByOrderId(orderId).orElseThrow();
         }
         if (payment.needsRefund()) {
-            gateway.refund(orderId, payment.transactionId());
+            try {
+                gateway.refund(orderId, payment.transactionId(), payment.refundRetries());
+            } catch (RefundRejectedException e) {
+                recorder.markRefundRejected(orderId, payment.refundRetries(), e.reason());
+                return;
+            }
             recorder.markRefunded(orderId);
         }
     }

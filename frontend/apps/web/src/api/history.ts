@@ -6,7 +6,7 @@ const payment = z.object({
   paymentId: z.string(),
   orderId: z.string(),
   amount: z.number().int(),
-  // APPROVED·DECLINED·UNKNOWN·CANCELLED·REFUNDED
+  // APPROVED·DECLINED·UNKNOWN·CANCELLED·REFUNDED·REFUND_FAILED
   status: z.string(),
   reason: z.string().nullable(),
   createdAt: z.string(),

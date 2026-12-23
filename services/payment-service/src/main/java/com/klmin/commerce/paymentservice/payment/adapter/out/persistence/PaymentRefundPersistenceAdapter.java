@@ -44,6 +44,13 @@ class PaymentRefundPersistenceAdapter implements PaymentRefundPort {
     }
 
     @Override
+    public List<PaymentRefund> findFailedByOrderIdForUpdate(UUID orderId) {
+        return repository.findFailedByOrderIdForUpdate(orderId).stream()
+                .map(PaymentRefundPersistenceAdapter::toDomain)
+                .toList();
+    }
+
+    @Override
     public Money sumAmountByPaymentId(UUID paymentId) {
         return Money.of(repository.sumAmountByPaymentId(paymentId));
     }
@@ -60,8 +67,8 @@ class PaymentRefundPersistenceAdapter implements PaymentRefundPort {
     @Override
     public void insert(PaymentRefund refund) {
         entityManager.persist(new PaymentRefundJpaEntity(refund.id(), refund.paymentId(), refund.orderId(),
-                refund.cancellationId(), refund.amount().value(), refund.status(), refund.createdAt(),
-                refund.updatedAt(), traceContext.currentTraceparent()));
+                refund.cancellationId(), refund.amount().value(), refund.status(), refund.reason(), refund.retries(),
+                refund.createdAt(), refund.updatedAt(), traceContext.currentTraceparent()));
         entityManager.flush();
     }
 
@@ -69,11 +76,11 @@ class PaymentRefundPersistenceAdapter implements PaymentRefundPort {
     public void update(PaymentRefund refund) {
         PaymentRefundJpaEntity entity = repository.findById(refund.id())
                 .orElseThrow(() -> new IllegalStateException("payment refund not found: " + refund.id()));
-        entity.change(refund.status(), refund.updatedAt());
+        entity.change(refund.status(), refund.reason(), refund.retries(), refund.updatedAt());
     }
 
     private static PaymentRefund toDomain(PaymentRefundJpaEntity e) {
         return PaymentRefund.restore(e.getId(), e.getPaymentId(), e.getOrderId(), e.getCancellationId(),
-                Money.of(e.getAmount()), e.getStatus(), e.getCreatedAt(), e.getUpdatedAt());
+                Money.of(e.getAmount()), e.getStatus(), e.getReason(), e.getRetries(), e.getCreatedAt(), e.getUpdatedAt());
     }
 }

@@ -9,6 +9,7 @@ import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentSumm
 import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Mode;
 import com.klmin.commerce.paymentservice.payment.application.port.in.PaymentFaultUseCase.Settings;
+import com.klmin.commerce.paymentservice.payment.application.port.in.RetryFailedRefundsUseCase;
 import com.klmin.commerce.paymentservice.payment.domain.Money;
 import com.klmin.commerce.paymentservice.payment.domain.Payment;
 import org.junit.jupiter.api.Test;
@@ -31,12 +32,13 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Import(com.klmin.commerce.paymentservice.common.config.SecurityConfig.class)
-@WebMvcTest({PaymentController.class, PaymentFaultController.class})
+@WebMvcTest({PaymentController.class, PaymentFaultController.class, RefundRetryController.class})
 class PaymentControllerTest {
 
     static final UUID USER_1 = UUID.fromString("01900000-0000-7000-8001-000000000001");
@@ -53,7 +55,27 @@ class PaymentControllerTest {
     ListMyPaymentsUseCase listMyPaymentsUseCase;
 
     @MockitoBean
+    RetryFailedRefundsUseCase retryFailedRefundsUseCase;
+
+    @MockitoBean
     PaymentFaultUseCase paymentFaultUseCase;
+
+    @Test
+    void retryRefunds_adminOnly() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        given(retryFailedRefundsUseCase.retryFailedRefunds(orderId)).willReturn(2);
+
+        mvc.perform(post("/admin/payments/{id}/refunds/retry", orderId)
+                        .with(jwt().jwt(j -> j.subject(USER_1.toString()))))
+                .andExpect(status().isForbidden());
+        verify(retryFailedRefundsUseCase, never()).retryFailedRefunds(any());
+
+        mvc.perform(post("/admin/payments/{id}/refunds/retry", orderId)
+                        .with(jwt().jwt(j -> j.subject(ADMIN.toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.retried").value(2));
+    }
 
     @Test
     void getByOrder_ownPayment() throws Exception {

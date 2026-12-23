@@ -52,8 +52,16 @@ groups:
         expr: commerce_payment_oldest_refund_pending_age_seconds > ${ALERT_REFUND_PENDING_SECONDS}
         labels: {severity: critical}
         annotations:
-          summary: "취소된 주문의 승인 결제 환불이 {{ $value | humanizeDuration }} 째 안 됨"
+          summary: "취소·반품한 결제의 환불이 {{ $value | humanizeDuration }} 째 안 됨"
           description: "고객 돈이 나간 채로 주문은 취소된 상태. PG 환불 실패 로그 확인"
+
+      # 재시도로 풀리지 않는다. 사람이 원인을 고치고 다시 시도해야 0 이 된다 (ADR 0045)
+      - alert: PaymentRefundFailed
+        expr: max(commerce_payment_refund_failed) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "PG 가 거절해 멈춘 환불 {{ $value }}건"
+          description: "payment-service 로그에서 거절 사유 확인 → 원인을 고친 뒤 POST /api/admin/payments/{orderId}/refunds/retry"
 
       - alert: DeadLetterMessage
         expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~".+[.]DLT"}[5m])) > 0
