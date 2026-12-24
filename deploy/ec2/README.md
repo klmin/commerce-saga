@@ -291,7 +291,7 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 
 메일은 Resend(SMTP)로 보낸다. SES 를 쓰려면 아래 "메일을 SES 로 보내기"를 본다.
 
-1. Resend 준비: 가입 → Domains 에 `mail_from` 의 도메인 추가 → 나온 DNS 값(DKIM TXT, 반송 주소용 서브도메인의 MX·SPF)을 DNS 에 등록 → Verified 확인 → API Keys 에서 **Sending access** 권한만 있는 키 만들기. 이 키가 SMTP 비밀번호다
+1. Resend 준비: 가입 → Domains 에 `mail_from` 의 도메인 추가 → 화면에 나온 DNS 값을 그대로 DNS 에 등록(`klmin.dev` 는 DKIM TXT `resend._domainkey` 와 CNAME `rsend`·`send`. Cloudflare 면 "DNS only") → Verified 확인 → API Keys 에서 **Sending access** 권한만 있는 키 만들기. 이 키가 SMTP 비밀번호다
    - Resend 의 받기(Receiving)는 켜지 않는다. 루트 도메인의 MX·SPF 는 Cloudflare Email Routing(받기)이 쓰므로 그대로 둔다
    - 무료는 하루 100통·한 달 3,000통. 넘으면 그날은 가입·비밀번호 찾기가 막힌다
 2. 회사 콘솔에 앱을 등록한다. 리디렉션 URI 는 `https://<auth_domain>/social/callback/<회사>`
