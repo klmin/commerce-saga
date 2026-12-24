@@ -1,15 +1,21 @@
-# ALB (public 서브넷 2개) → Host + 경로로 EC2 의 Gateway(:8000)·auth-service(:8086)에 바로 (ADR 0042, Caddy 없음)
+# ALB (public 서브넷 2개) → Host + 경로로 EC2 의 Gateway(:8000·8001)·auth-service(:8086·8087)에 바로 (ADR 0042, Caddy 없음)
 # CloudFront 가 443 으로만 붙는다(보안 그룹). TLS 는 ALB 에서 끝내고 앱에는 http + X-Forwarded-Proto: https 로 넘긴다.
 # 우리 CloudFront 가 붙인 비밀 헤더가 있는 요청만 규칙이 전달하고 나머지는 403 (ADR 0039). 잠금은 필수다(아래 precondition)
 
 locals {
   alb_locked = var.alb_cloudfront_only && local.cdn
 
-  # 대상 그룹: 이름 → EC2 포트
+  # 대상 그룹: 이름 → EC2 포트 둘. 배포가 두 포트를 번갈아 쓰므로 하나는 늘 비어 있다(unhealthy 가 정상, ADR 0046)
   backends = {
-    gateway      = 8000
-    auth-service = 8086
+    gateway      = [8000, 8001]
+    auth-service = [8086, 8087]
   }
+  # 대상·보안 그룹 규칙: 포트마다 하나 (gateway, gateway-2, ...)
+  backend_ports = merge([
+    for name, ports in local.backends : {
+      for i, port in ports : (i == 0 ? name : "${name}-${i + 1}") => { backend = name, port = port }
+    }
+  ]...)
 
   # 규칙 = Caddyfile.host 의 @scg·@sas. 화면 도메인(app.·admin.)의 SCG 경로 → gateway, 인증 도메인의 SAS 경로 → auth-service.
   # 규칙 하나의 조건 값은 5개까지라(Host·경로·헤더 값을 모두 센다) 남는 자리만큼 경로를 묶어 규칙을 나눈다
@@ -39,17 +45,17 @@ resource "aws_lb_target_group" "backend" {
   for_each = local.backends
 
   name     = "${var.name}-${each.key}"
-  port     = each.value
+  port     = each.value[0]
   protocol = "HTTP"
   vpc_id   = aws_vpc.this.id
 
-  # 배포는 이 둘을 멈추고 다시 만든다(deploy.sh). 빠지는 동안 처리 중 요청은 앱의 graceful shutdown 이 끝낸다
   deregistration_delay = 30
 
   # 앱의 actuator 를 대상 포트로 직접 본다(ALB → EC2 안쪽만. 밖에서는 규칙에 없는 경로라 닿지 않는다).
-  # 다시 만든 뒤 빨리 받도록 5초 간격·2번. 첫 배포 전에는 unhealthy(502)가 정상
+  # readiness 만 본다: /actuator/health 는 Redis 가 멈춰도 503 이라 두 대상이 모두 unhealthy 가 되고, 그러면 ALB 가 비어 있는
+  # 포트로도 보낸다(ADR 0046). 빨리 넣고 빼도록 5초 간격·2번. 첫 배포 전에는 모두 unhealthy(502)가 정상
   health_check {
-    path                = "/actuator/health"
+    path                = "/actuator/health/readiness"
     matcher             = "200"
     interval            = 5
     timeout             = 4
@@ -76,11 +82,11 @@ resource "aws_lb_target_group" "backend" {
 }
 
 resource "aws_lb_target_group_attachment" "backend" {
-  for_each = local.backends
+  for_each = local.backend_ports
 
-  target_group_arn = aws_lb_target_group.backend[each.key].arn
+  target_group_arn = aws_lb_target_group.backend[each.value.backend].arn
   target_id        = aws_instance.app.id
-  port             = each.value
+  port             = each.value.port
 }
 
 # 기본은 막는다: 잠갔으면 403(CloudFront 를 거치지 않음), 아니면 404(목록에 없는 경로, 예: /actuator)

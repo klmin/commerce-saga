@@ -1,4 +1,4 @@
-# 보안 그룹 체인: CloudFront(원본 대역) → ALB(443) → EC2(Gateway 8000·auth-service 8086, ALB 보안 그룹에서만, ADR 0042).
+# 보안 그룹 체인: CloudFront(원본 대역) → ALB(443) → EC2(Gateway 8000·8001, auth-service 8086·8087, ALB 보안 그룹에서만, ADR 0042).
 # EC2 에 22 는 열지 않는다(접속은 SSM)
 # DB·Kafka·관측성 포트는 compose 가 호스트에 열지 않는다(docker-compose.ec2.yml)
 
@@ -29,13 +29,13 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https_cloudfront" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_app" {
-  for_each = local.backends
+  for_each = local.backend_ports
 
   security_group_id            = aws_security_group.alb.id
   referenced_security_group_id = aws_security_group.app.id
   ip_protocol                  = "tcp"
-  from_port                    = each.value
-  to_port                      = each.value
+  from_port                    = each.value.port
+  to_port                      = each.value.port
 }
 
 resource "aws_security_group" "app" {
@@ -48,13 +48,13 @@ resource "aws_security_group" "app" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "app_from_alb" {
-  for_each = local.backends
+  for_each = local.backend_ports
 
   security_group_id            = aws_security_group.app.id
   referenced_security_group_id = aws_security_group.alb.id
   ip_protocol                  = "tcp"
-  from_port                    = each.value
-  to_port                      = each.value
+  from_port                    = each.value.port
+  to_port                      = each.value.port
 }
 
 # 밖으로는 모두 (GHCR·GitHub·SSM·Debezium 플러그인 다운로드 등). 들어온 요청의 응답은 상태 저장이라 이 규칙과 무관

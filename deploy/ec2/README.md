@@ -29,8 +29,8 @@ flowchart TB
       nat["NAT 게이트웨이 (public-a)<br/>보안 그룹 없음 · private_app=true 일 때만"]
     end
 
-    tg_gw["대상 그룹 gateway<br/>EC2 :8000 · /actuator/health"]
-    tg_sas["대상 그룹 auth-service<br/>EC2 :8086 · /actuator/health"]
+    tg_gw["대상 그룹 gateway<br/>EC2 :8000·8001 · /actuator/health/readiness"]
+    tg_sas["대상 그룹 auth-service<br/>EC2 :8086·8087 · /actuator/health/readiness"]
 
     subgraph PRIV["private 서브넷 (AZ a)"]
       subgraph SG_EC2["보안 그룹: EC2 SG"]
@@ -59,10 +59,10 @@ flowchart TB
 
 | 구분 | 붙는 곳 | 규칙 |
 |---|---|---|
-| ALB 보안 그룹 | ALB | 들어옴: 443 ← CloudFront 원본 대역(AWS 관리형 접두사 목록). 나감: EC2 SG 의 8000·8086 만 |
-| EC2 보안 그룹 | EC2 | 들어옴: 8000·8086 ← ALB SG 만 (22 없음, 접속은 SSM). 나감: 전부 (NAT 로 GHCR·GitHub·SSM) |
+| ALB 보안 그룹 | ALB | 들어옴: 443 ← CloudFront 원본 대역(AWS 관리형 접두사 목록). 나감: EC2 SG 의 8000·8001·8086·8087 만 |
+| EC2 보안 그룹 | EC2 | 들어옴: 8000·8001·8086·8087 ← ALB SG 만 (22 없음, 접속은 SSM). 나감: 전부 (NAT 로 GHCR·GitHub·SSM) |
 | (없음) | NAT 게이트웨이 | 보안 그룹을 붙일 수 없다. 라우트 테이블로만 쓰인다 |
-| 타겟 그룹 둘 | ALB 리스너 규칙 | gateway = EC2 :8000, auth-service = EC2 :8086. 헬스체크 각 앱의 `/actuator/health`(5초 × 2번). 밖에서 `/actuator` 는 규칙에 없어 403 |
+| 타겟 그룹 둘 | ALB 리스너 규칙 | gateway = EC2 :8000·8001, auth-service = EC2 :8086·8087(배포가 번갈아 쓸 포트를 미리 등록, 하나는 늘 unhealthy 가 정상, [ADR 0046](../../docs/adr/0046-ec2-edge-rolling-port-pair.md)). 헬스체크 각 앱의 `/actuator/health/readiness`(5초 × 2번). 밖에서 `/actuator` 는 규칙에 없어 403 |
 | public 라우트 테이블 | public 서브넷 | `10.0.0.0/16 → local`, `0.0.0.0/0 → IGW` |
 | private 라우트 테이블 | private 서브넷 | `10.0.0.0/16 → local`, `0.0.0.0/0 → NAT`, S3 → 게이트웨이 엔드포인트 |
 
@@ -115,8 +115,8 @@ flowchart LR
 | 파일 | 내용 |
 |---|---|
 | `terraform/network.tf` | VPC, AZ 2개 × public·private 서브넷, IGW, NAT(하나, `private_app`), S3 게이트웨이 엔드포인트(무료) |
-| `terraform/security.tf` | 보안 그룹 체인: CloudFront → ALB(443) → EC2(8000·8086, ALB 보안 그룹에서만). 22 없음 |
-| `terraform/alb.tf` | ALB → Host + 경로 규칙 → 대상 그룹 gateway(:8000)·auth-service(:8086). 443 + 80→443. EC2 가 성립하는 조건(precondition) |
+| `terraform/security.tf` | 보안 그룹 체인: CloudFront → ALB(443) → EC2(8000·8001·8086·8087, ALB 보안 그룹에서만). 22 없음 |
+| `terraform/alb.tf` | ALB → Host + 경로 규칙 → 대상 그룹 gateway(:8000·8001)·auth-service(:8086·8087). 443 + 80→443. EC2 가 성립하는 조건(precondition) |
 | `terraform/cdn.tf` | CloudFront 배포 하나, 화면 버킷(OAC), Function 둘(`spa-index.js` Host → 화면 폴더, `strip-forwarded.js` 앞단 헤더 지우기) |
 | `terraform/compute.tf` | EC2(Amazon Linux 2023, IMDSv2, gp3 암호화), 사이트 설정(Parameter Store) |
 | `terraform/user-data.sh.tftpl` | 첫 부팅: Docker·Compose·Buildx(서버에서 connect 빌드에 필요), `vm.max_map_count`, swap, 저장소 clone 까지만 |
@@ -216,6 +216,21 @@ Terraform 을 바꾸면 `terraform test` 로 설정 조합을 확인한다(mock 
 3. `check-cdn.sh` 로 세 도메인을 확인한다
 
 apply 를 먼저 하면 deploy-ec2 가 끝날 때까지(release 빌드부터 수십 분) 끊기므로 배포 → apply 순서가 짧다.
+
+### 이미 돌고 있는 환경에 포트 하나씩 더 등록하기 (ADR 0046 의 46-2)
+
+배포가 새 컨테이너를 옆 포트에 띄울 수 있게 ALB 쪽을 먼저 준비한다. **46-3(compose 포트 범위)을 머지하기 전에** 한다. 먼저 머지하면
+새 컨테이너가 ALB 가 모르는 포트로 가서 API·로그인이 끊긴다. 이 준비만 한 상태에서는 지금 배포가 그대로 돈다.
+
+콘솔에서는 이 순서로 한다. 1 이 먼저여야 한다: 지금 경로(`/actuator/health`)는 Redis 가 멈춰도 503 이라, 대상이 둘이면 ALB 가 비어 있는 포트로도 보낸다.
+
+1. EC2 → 대상 그룹 → gateway·auth-service 각각 → 상태 검사 → 편집 → 경로 `/actuator/health/readiness`. 대상이 healthy 인지 본다
+2. EC2 보안 그룹 → 인바운드 규칙 추가: 사용자 지정 TCP 8001, 8087 ← ALB 보안 그룹
+3. ALB 보안 그룹 → 아웃바운드가 포트별로 막혀 있으면 8001, 8087 → EC2 보안 그룹 추가(모든 트래픽 허용이면 건너뛴다)
+4. 대상 그룹 gateway → 대상 등록 → 같은 인스턴스, 포트 8001. auth-service → 같은 인스턴스, 포트 8087
+5. 대상 그룹마다 하나 healthy, 하나 unhealthy 면 끝이다. `check-cdn.sh` 로 세 도메인을 확인한다
+
+경보를 `UnHealthyHostCount` 로 걸었다면 `HealthyHostCount < 1` 로 바꾼다. Terraform 으로 만든 환경은 `terraform apply` 로 같은 결과가 된다.
 
 ## Loki·Tempo 를 S3 에 ([ADR 0040](../../docs/adr/0040-observability-s3-storage.md))
 
@@ -374,7 +389,7 @@ $(terraform output -raw ssm_grafana)
 - **사이트 설정은 Parameter Store**(user-data 아님): user-data 는 첫 부팅 한 번뿐이다. 도메인을 바꾸면 `terraform apply` 후 다시 배포하면 된다. 비밀값이 아니라 `String`
 - **무중단 범위**: 안쪽 서비스 8개는 롤링(같은 서비스를 하나 더 띄워 healthy → 옛 것 `stop -t 40`, Spring graceful shutdown). Docker DNS 는 TTL 이 600초라, 서비스를 부르는 쪽의 DNS 캐시를 줄여 두었다(Gateway `GATEWAY_DNS_CACHE_MAX_TTL` 2초, 서비스 JVM `sun.net.inetaddr.ttl` 1초). 새 컨테이너는 포트를 열기 전부터 서비스 이름에 들어가는데, Gateway 는 연결이 거절된 주소를 건너 다음 주소로 붙는다. 서비스끼리 JDK HttpClient 로 부르는 곳(order → product 상품 조회)은 주소를 하나만 쓰므로, 연결이 거절됐을 때만 1.1초 간격으로 2번까지 이름을 다시 풀어 붙는다(`PRODUCT_CATALOG_CONNECT_RETRIES`·`PRODUCT_CATALOG_CONNECT_RETRY_INTERVAL`, ADR 0016). 타임아웃·5xx 는 다시 시도하지 않는다. 남는 틈: 옛 컨테이너가 내려가는 몇 초 동안 Gateway 가 옛 주소로 보낸 요청, 그리고 product 롤링 중 다시 시도해도 계속 새 주소가 잡히면(드묾) 그 주문·장바구니 조회는 503 이다. **Gateway·auth-service 는 ALB 가 호스트 포트로 붙어 둘을 같이 띄울 수 없으므로 멈추고 다시 만든다**(ADR 0042): 그 이미지·설정이 바뀐 배포마다 약 1분 API·로그인이 안 된다(화면은 S3 라 뜨고 "잠시 후 다시"). 상시 인프라는 `restart: unless-stopped` 라 재부팅·중지 후 시작하면 Docker 가 다시 띄운다. Kafka 컨슈머는 잠깐 둘이 되어 리밸런스가 일어난다(at-least-once·멱등이라 안전, ADR 0006). **인프라(Postgres·Kafka·ES·관측성) 설정이 바뀌면 재생성이라 끊긴다.** 인스턴스가 하나라 인스턴스 장애·교체는 전체 중단(SPOF, 이중화·무중단은 EKS 쪽)
 - **데이터는 루트 EBS**: Postgres·Kafka 등이 Docker 볼륨에 있다. 인스턴스가 교체되면 데이터가 사라지므로 Terraform 이 AMI·user-data 변경으로 인스턴스를 교체하지 않게 했다. 백업은 EBS 스냅샷(Data Lifecycle Manager)을 붙일 자리, 운영이면 RDS 등 관리형으로
-- **NAT 는 선택**(`private_app`): EC2 가 밖으로 나가야 하는 곳(GHCR·GitHub·SSM·Debezium 플러그인)이 있어 private 이면 NAT 가 필요하다. 연습·비용 절약이면 public 서브넷 + 보안 그룹(ALB 에서 오는 8000·8086 만)
+- **NAT 는 선택**(`private_app`): EC2 가 밖으로 나가야 하는 곳(GHCR·GitHub·SSM·Debezium 플러그인)이 있어 private 이면 NAT 가 필요하다. 연습·비용 절약이면 public 서브넷 + 보안 그룹(ALB 에서 오는 8000·8001·8086·8087 만)
 - **호스트 방식 + CloudFront 만, Caddy 없음**([ADR 0037](../../docs/adr/0037-ec2-host-mode.md)·[ADR 0042](../../docs/adr/0042-ec2-edge-single-cloudfront-no-caddy.md)): 화면은 S3, 백엔드 입구 둘은 ALB 규칙이 Host 로 나눈다. Caddy 가 하던 앞단 헤더 정리는 CloudFront Function 이 브라우저가 넣은 `X-Forwarded-Host`·`Prefix` 를 지우는 것으로, `X-Forwarded-For`·`Proto` 는 ALB 가 자기 값으로 쓴다(VPC 대역을 믿어 https 가 SAS·Gateway 까지 간다). auth-service 는 EC2 에서 `use-prefix` 를 꺼 `X-Forwarded-Prefix` 를 읽지 않는다. ALB 를 직접 부르면 이 정리를 건너뛰므로 ALB 잠금(`alb_cloudfront_only`)이 필수다
 - **경보 문턱값은 운영 값**: Terraform `alert_profile`(기본 `prod`)이 사이트 설정 `ALERT_PROFILE` 로 간다. 시연용 짧은 값은 `demo`. 값 하나만 바꾸려면 `alert_overrides = { ALERT_CONSUMER_LAG = "5000" }`(이름은 `infra/prometheus/alert-profiles/*.env`) (ADR 0013 "경보 문턱값")
 - **관측성은 같은 인스턴스**: Grafana 는 익명 관리자라 127.0.0.1 에만 열고 SSM 포트 포워딩으로 본다. Prometheus·Loki·Tempo 는 compose 네트워크 안에만. Discord 경보는 아직 잇지 않았다(웹훅 URL 은 비밀값이라 Parameter Store `SecureString` 에 두고 deploy.sh 가 읽어 `DISCORD_WEBHOOK_URL` 로 넘길 자리)
