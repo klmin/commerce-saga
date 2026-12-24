@@ -893,6 +893,8 @@ product-service ─ products 테이블 ─ Debezium(테이블 CDC) ─▶ produc
 
 **지금 모양**: 화면은 CloudFront → S3, 서버 경로 14개는 CloudFront(헤더 지움) → ALB(규칙 10~15) → Gateway :8000 · auth-service :8086. EC2 에 Caddy·화면 nginx 없음.
 
+**진행 중**: 배포 때 Gateway·auth-service 가 서비스마다 약 35~40초 끊기는 것을 [ADR 0046](adr/0046-ec2-edge-rolling-port-pair.md) B 안(호스트 포트 두 개를 번갈아)으로 없앤다. 46-1 종료 대기 코드 → 46-2 AWS 콘솔(사용자) → 46-3 compose·`deploy.sh`
+
 **남은 순서**
 1. 정리(사용자): EC2 보안 그룹 80 인바운드 삭제, 사이트 설정의 `VPC_CIDR`·`CADDY_*`·`*_BASE_PATH` 삭제(남아 있어도 해는 없음)
 2. 옛 Caddy 대상 그룹·80 리스너 정리(관리자 권한 필요: `elasticloadbalancing:Delete*` 거부에서 `app-alb` 리스너·규칙·대상 그룹만 예외)
