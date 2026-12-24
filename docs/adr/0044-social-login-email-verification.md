@@ -95,11 +95,13 @@ create index ix_user_identities_user on user_identities (user_id);
 - 인증된 이메일로 코드 → 새 비밀번호. 바꾸면 그 회원의 모든 로그인 기기를 끝낸다(기기 로그아웃·Back-Channel Logout, ADR 0034·0038 그대로)
 - 아이디·비밀번호가 없는 소셜 전용 회원은 대상이 아니다(나중에 내 계정에서 아이디·비밀번호 추가)
 
-### 7. 메일 발송: 포트 하나, 로컬은 Mailpit, AWS 는 SES
+### 7. 메일 발송: 포트 하나, 로컬은 Mailpit, EC2 는 Resend(SMTP)
+
+> 2026-12-24 바꿈(사용자 결정): 처음에는 AWS 는 SES 로 통일하려 했다. SES 는 샌드박스를 풀어야 밖의 주소로 보낼 수 있는데, 해제는 AWS 계정 전체의 심사라 이 프로젝트만 보고 신청하기 어렵다. 그래서 EC2 는 Resend 무료 요금제를 SMTP 로 쓴다. SES 어댑터는 지우지 않고 `MAIL_SENDER` 로 고를 수 있게 남긴다
 
 ```java
 public interface MailSenderPort { void send(Mail mail); }
-// SmtpMailSender: spring-boot-starter-mail → Mailpit (로컬·CI·compose 개발 서버)
+// SmtpMailSender: spring-boot-starter-mail → Mailpit (로컬·CI·compose 개발 서버), Resend (EC2, 로그인·STARTTLS)
 // SesMailSender:  AWS SDK SESv2, 인스턴스 역할(EKS 는 IRSA)로 인증 → 비밀 키 없음
 // mail.sender = smtp | ses
 ```
@@ -107,11 +109,14 @@ public interface MailSenderPort { void send(Mail mail); }
 | 환경 | 메일 | 밖으로 나가나 |
 |---|---|---|
 | 로컬·CI·compose 개발 서버 | Mailpit (`axllent/mailpit`, SMTP 1025, 화면 8025) | 아니오. 화면·API 로 확인, 시나리오는 Mailpit API 로 코드를 읽는다 |
-| EC2·EKS | SES (ap-northeast-1) | 예 |
+| EC2 | Resend (`smtp.resend.com:587`, STARTTLS 필수). SES 도 고를 수 있다 | 예 |
+| EKS | 아직 끔 | - |
 
 - 보내는 주소 `no-reply@klmin.dev`, `Reply-To: help@klmin.dev`(받기는 Cloudflare Email Routing 이 개인 메일함으로 전달)
-- SES: 도메인 identity(Easy DKIM CNAME 셋을 Cloudflare 에), 반송 주소 `mail.klmin.dev`(MX·SPF. 루트의 MX·SPF 는 Email Routing 이 쓰므로 서브도메인), DMARC
-- SES 샌드박스에서는 검증된 도메인(`@klmin.dev`) 주소로만 받는다. 데모는 이것으로 충분하고, 샌드박스 해제는 계정 전체 설정이라 관리자가 한다
+- Resend: 도메인 `klmin.dev` 를 확인받고(DNS 는 Cloudflare), API 키가 SMTP 비밀번호다. 키는 보내기 권한만 주고 SecureString 에 둔다. 무료는 하루 100통·한 달 3,000통(2026-12 기준, 받은 메일도 센다. 받기는 Cloudflare 라 쓰지 않는다)
+- SMTP 서버가 TLS 를 받지 않으면 API 키를 평문으로 보내지 않고 실패한다(`starttls.required`)
+- SES(선택): 도메인 identity(Easy DKIM CNAME 셋을 Cloudflare 에), 반송 주소 `mail.klmin.dev`(MX·SPF. 루트의 MX·SPF 는 Email Routing 이 쓰므로 서브도메인), DMARC
+- SES 샌드박스에서는 검증된 도메인(`@klmin.dev`) 주소로만 받는다. 샌드박스 해제는 계정 전체 설정이라 관리자가 한다
 - 발송은 트랜잭션 밖에서 한다. 코드를 저장한 뒤 보내고, 실패하면 화면에서 "다시 보내기". 메일은 서비스 간 메시지가 아니라 outbox 를 거치지 않는다
 
 ### 8. 휴대폰·본인인증은 하지 않는다
@@ -124,7 +129,7 @@ public interface MailSenderPort { void send(Mail mail); }
 - **회사가 "검증됨"이면 코드 생략**: Google·Kakao 만 되고 Naver 는 안 되어 흐름이 둘이 된다
 - **Gateway 에 소셜을 직접**(`oauth2Login` 공급자 추가): 서비스가 회사마다 다른 토큰·사용자 id 를 알아야 하고, SSO·기기 관리(auth-service)와 갈라진다
 - **Keycloak 같은 IdP 로 중개**: 소셜 중개는 기본 기능이지만 auth-service(SAS)와 회원 저장소가 둘이 된다(ADR 0017 에서 SAS 로 정함)
-- **Resend 등 메일 SaaS**: AWS 권한 없이 빨리 시작할 수 있지만, AWS 에 올라가는 것은 SES 로 통일한다. 둘 다 SMTP 를 쓰므로 바꾸기는 설정이다
+- **EC2 메일을 SES 로**: 비밀 키 없이 인스턴스 역할로 보내는 것이 장점이라 처음에 골랐다. 샌드박스 해제가 계정 전체의 심사라 2026-12-24 에 Resend 로 바꿨다(7절). 해제된 계정이라면 SES 가 낫고, 바꾸기는 설정(`MAIL_SENDER=ses`)이다
 - **휴대폰 인증**: 8절
 - **계정 병합**: 5절
 
@@ -134,7 +139,8 @@ public interface MailSenderPort { void send(Mail mail); }
 - 같은 사람이 이메일을 달리 쓰면 두 계정이 된다. 직접 연결로만 잇는다(병합 없음)
 - 실제 Google·Kakao·Naver 로그인은 CI 에서 자동으로 검증하지 않는다(가짜 OIDC 서버로 흐름만)
 - Kakao 이메일은 비즈 앱 전환이 필요하고, Naver 는 검수 전 등록한 테스트 계정만 로그인된다
-- SES 샌드박스를 풀기 전에는 `@klmin.dev` 가 아닌 주소로 메일을 보내지 못한다
+- Resend 무료 한도(하루 100통)를 넘으면 그날은 코드 메일이 가지 않아 가입·비밀번호 찾기가 막힌다. 로그인은 된다
+- SES 를 고르면 샌드박스를 풀기 전에는 `@klmin.dev` 가 아닌 주소로 메일을 보내지 못한다
 - 등록한 이메일을 바꾸거나 소셜 전용 회원이 아이디·비밀번호를 더하는 화면은 아직 없다
 - 공개 경로 `/social/*` 가 서버 경로 목록 세 곳에 더해진다
 
@@ -148,7 +154,7 @@ public interface MailSenderPort { void send(Mail mail); }
 | 44-2b | `user_identities`, 소셜 로그인(Google 먼저)과 가입 마무리·이메일 겹침 연결, 가짜 OIDC 서버로 시나리오, `/social/*` 경로 세 곳 |
 | 44-3 | Kakao(OIDC)·Naver(OAuth2 변환) |
 | 44-4 | 내 계정 화면: 이메일 등록, 로그인 수단 연결·해제, 닉네임 변경 |
-| 44-5 | EC2: SES 어댑터, SES identity·DNS, 인스턴스 역할 발송 권한, 세 회사 앱 등록과 client secret(SSM), CloudFront `/account/*`·`/social/*` 동작, 이메일 인증·내 계정 메뉴 켜기 |
+| 44-5 | EC2: SMTP 로그인·STARTTLS(Resend), SES 어댑터(선택), 도메인 확인·DNS, SMTP 비밀번호(SSM), 세 회사 앱 등록과 client secret(SSM), CloudFront `/account/*`·`/social/*` 동작, 이메일 인증·내 계정 메뉴 켜기 |
 
 - 이메일 인증은 `auth.email-verification.enabled` 로 켜고 끈다. 로컬·CI·compose 는 켜고, 메일을 보낼 수 없는 EC2·k8s 는 44-5 까지 끈다(그동안 이메일 없이 가입). 화면은 `GET /csrf` 의 `emailVerification` 으로 칸을 보일지 정한다
 - 코드는 아이디·비밀번호 확인이 끝난 뒤에 쓴다. 아이디가 겹쳐 거절되면 같은 코드로 다시 가입할 수 있다
@@ -185,10 +191,11 @@ public interface MailSenderPort { void send(Mail mail); }
   - 바꾼 닉네임은 새 ID token 부터 보인다. 다른 화면의 헤더는 다음 로그인이나 토큰 갱신(최대 15분) 뒤에 바뀐다
   - EC2 는 CloudFront 에 `/account/*` 를 적용하는 44-5 까지 메뉴를 감춘다(`GATEWAY_ACCOUNT_PAGE=false`)
 - EC2 에서 켜기(44-5)
-  - `auth.mail.sender`(`MAIL_SENDER`)로 `smtp`·`ses` 를 고른다. SES 는 키 없이 인스턴스 역할로 부르고, 역할은 보내는 주소 하나(`ses:FromAddress`)로만 보낼 수 있다
+  - `auth.mail.sender`(`MAIL_SENDER`)로 `smtp`·`ses` 를 고른다(Terraform 은 `mail_smtp` 가 있으면 smtp, 없으면 ses). SES 는 키 없이 인스턴스 역할로 부르고, 역할은 보내는 주소 하나(`ses:FromAddress`)로만 보낼 수 있다
+  - SMTP(2026-12-24 추가): 비밀번호는 SecureString `/commerce-saga/ec2/smtp-password` 에서 `deploy.sh` 가 읽어 auth-service 로만 넘긴다. EC2 의 compose 는 STARTTLS 를 늘 켠다. 주소·아이디·비밀번호 파라미터 중 하나라도 없으면 컨테이너를 바꾸기 전에 멈춘다
   - Terraform `email_verification` 하나로 이메일 인증·비밀번호 찾기·내 계정 메뉴를 함께 켠다. 기본은 꺼짐이라 코드가 먼저 배포되어도 사이트는 그대로다. 콘솔로 만든 실제 환경은 같은 모양을 손으로 만들고, CloudFront·ALB 의 `/account/*`·`/social/*` 를 사이트 설정보다 먼저 넣는다
   - 소셜은 `social_providers` 에 적은 회사만 켜진다. client-id 는 사이트 설정, client secret 은 토스 비밀 키처럼 SecureString 에서 `deploy.sh` 가 읽어 auth-service 로만 넘긴다. 시크릿이 없거나 설정이 일부만 있으면 컨테이너를 바꾸기 전에 멈춘다
   - SES 샌드박스에서 켜면 검증된 도메인 밖의 주소로는 가입·비밀번호 찾기를 할 수 없다(메일이 거절되어 503). 밖의 사람도 가입하게 하려면 샌드박스 해제가 먼저다
   - EKS 는 아직 끈 채다. 켜려면 IRSA 와 AWS SDK 의 STS 모듈이 필요하다
 - 순서는 후속 29(토스 결제, ADR 0043) 다음
-- AWS 권한: kyungmin 에 `klmin.dev` identity 한정 SES 설정 권한(요청함, 2026-12-21), 앱 서버 역할에 `ses:SendEmail`(`ses:FromAddress` = `no-reply@klmin.dev`)는 44-5 때
+- AWS 권한: kyungmin 에 `klmin.dev` identity 한정 SES 설정 권한(요청함, 2026-12-21), 앱 서버 역할은 44-5 때 SMTP 비밀번호·client secret 파라미터의 `ssm:GetParameter` 만 더한다(SES 를 고르면 `ses:SendEmail`)
