@@ -71,6 +71,8 @@ Caddy 가 빠지면 Gateway·auth-service 앞은 ALB 다. ALB 는 `X-Forwarded-F
 
 ### 4. 배포: Gateway·auth-service 는 다시 만들고, 안쪽 서비스는 롤링 그대로
 
+> 2026-12-24: Gateway·auth-service 도 롤링으로 바뀌었다([ADR 0046](0046-ec2-edge-rolling-port-pair.md)). 아래는 결정할 때의 내용이다.
+
 - Gateway·auth-service 는 호스트 포트를 쓰므로 두 개를 같이 띄울 수 없다. `deploy.sh` 는 이 둘을 **멈추고 다시 만든다**(graceful shutdown 40초 안에 처리 중 요청을 끝낸다)
 - 끊기는 시간 ≈ 앱 시작(수십 초) + ALB 가 healthy 로 보기까지. 헬스체크를 간격 5초·healthy 2번으로 줄여 약 1분 안쪽으로 둔다. 그동안 화면(S3)은 뜨고 API·로그인만 5xx 다
 - order·product 등 안쪽 서비스는 Gateway·서비스가 Docker DNS 로 붙으므로 **지금의 `rollout`(하나 더 띄우고 옛 것 내리기)을 그대로 쓴다**(`UpstreamAddressFailoverTest`)
