@@ -42,7 +42,15 @@ site() { sed -n "s/^$1=//p" "$STATE/site.env" | tail -1; }
 # 일부만 넣으면 코드 메일이 가지 않아 가입이 막히거나, auth-service 가 뜨지 않아 로그인이 끊긴다
 social_apps=$(sed -n 's/^AUTH_\([A-Z]*\)_CLIENT_ID=..*/\1/p' "$STATE/site.env" | xargs)
 if [ "$(site EMAIL_VERIFICATION)" = true ]; then
-  [ "$(site MAIL_SENDER)" = ses ] || { echo "EMAIL_VERIFICATION=true 면 사이트 설정에 MAIL_SENDER=ses 가 있어야 한다" >&2; exit 1; }
+  case "$(site MAIL_SENDER)" in
+    ses) ;;
+    smtp)
+      for key in MAIL_SMTP_HOST MAIL_SMTP_USERNAME MAIL_SMTP_PASSWORD_PARAM; do
+        [ -n "$(site "$key")" ] || { echo "MAIL_SENDER=smtp 면 사이트 설정에 $key 가 있어야 한다" >&2; exit 1; }
+      done
+      ;;
+    *) echo "EMAIL_VERIFICATION=true 면 사이트 설정에 MAIL_SENDER=smtp 나 ses 가 있어야 한다" >&2; exit 1 ;;
+  esac
 else
   [ -z "$social_apps" ] || { echo "소셜 로그인($social_apps)은 EMAIL_VERIFICATION=true 가 있어야 켜진다" >&2; exit 1; }
 fi
@@ -51,6 +59,18 @@ if [ "$(site MAIL_SENDER)" = ses ] && [ -z "$(site MAIL_SES_REGION)" ]; then
   echo "MAIL_SENDER=ses 면 사이트 설정에 MAIL_SES_REGION 이 있어야 한다" >&2
   exit 1
 fi
+
+# SecureString 파라미터의 값을 secret.env 에 <이름>=<값> 으로 더한다: put_secret <이름> <파라미터>. 값은 출력하지 않는다.
+# compose 는 env 파일의 $·따옴표·# 을 해석한다. 붙여 넣다 섞인 공백·줄바꿈도 여기서 걸린다
+put_secret() {
+  local value
+  value=$(aws ssm get-parameter --region "$AWS_REGION" --name "$2" \
+    --with-decryption --query Parameter.Value --output text) \
+    || { echo "시크릿 파라미터 $2 을 읽지 못했다: put-parameter 로 넣었는지, 인스턴스 역할에 권한이 있는지 본다 (deploy/ec2/README.md)" >&2; exit 1; }
+  [[ "$value" =~ ^[A-Za-z0-9_.~+/=-]+$ ]] \
+    || { echo "$2 에 시크릿에 쓰이지 않는 글자(공백·줄바꿈 등)가 있다" >&2; exit 1; }
+  echo "$1=$value" >> "$STATE/secret.env"
+}
 
 # 토스 비밀 키 (ADR 0043). 사이트 설정에는 SecureString 파라미터 이름만 있다. 복호화한 값은 root 만 읽는 파일에 두고
 # compose 가 payment-service 환경 변수로만 넘긴다. 가짜 PG 면 빈 파일
@@ -84,17 +104,15 @@ fi
     [ -n "$(site "AUTH_${provider}_CLIENT_ID")" ] || continue
     param=$(site "AUTH_${provider}_CLIENT_SECRET_PARAM")
     [ -n "$param" ] || { echo "site.env 에 AUTH_${provider}_CLIENT_SECRET_PARAM 이 없다" >&2; exit 1; }
-    key=$(aws ssm get-parameter --region "$AWS_REGION" --name "$param" \
-      --with-decryption --query Parameter.Value --output text) \
-      || { echo "소셜 로그인 시크릿 파라미터 $param 을 읽지 못했다: put-parameter 로 넣었는지 본다 (deploy/ec2/README.md)" >&2; exit 1; }
-    # compose 는 env 파일의 $·따옴표·# 을 해석한다. 붙여 넣다 섞인 공백·줄바꿈도 여기서 걸린다. 값은 출력하지 않는다
-    [[ "$key" =~ ^[A-Za-z0-9_.~+/=-]+$ ]] \
-      || { echo "$param 에 시크릿에 쓰이지 않는 글자(공백·줄바꿈 등)가 있다" >&2; exit 1; }
-    echo "AUTH_${provider}_CLIENT_SECRET=$key" >> "$STATE/secret.env"
+    put_secret "AUTH_${provider}_CLIENT_SECRET" "$param"
   done
+  # 메일 서비스의 SMTP 비밀번호(Resend 는 API 키). auth-service 로만 넘긴다
+  if [ "$(site EMAIL_VERIFICATION)/$(site MAIL_SENDER)" = true/smtp ]; then
+    put_secret MAIL_SMTP_PASSWORD "$(site MAIL_SMTP_PASSWORD_PARAM)"
+  fi
 )
 log "결제 PG: $(site PAYMENT_GATEWAY | grep . || echo fake)"
-log "이메일 인증: $(site EMAIL_VERIFICATION | grep . || echo false), 소셜 로그인: ${social_apps:-없음}"
+log "이메일 인증: $(site EMAIL_VERIFICATION | grep . || echo false), 메일: $(site MAIL_SENDER | grep . || echo 없음), 소셜 로그인: ${social_apps:-없음}"
 
 COMPOSE_FILES=(-f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml)
 # 관측 버킷이 있으면 Loki·Tempo 를 S3 에 (ADR 0040). 없으면 서버 디스크

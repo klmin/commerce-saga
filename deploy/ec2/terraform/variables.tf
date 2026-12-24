@@ -182,13 +182,28 @@ variable "toss_client_key" {
 }
 
 variable "email_verification" {
-  description = "가입 이메일 인증·비밀번호 찾기·내 계정 메뉴를 켠다 (ADR 0044). 메일은 이 리전의 SES 로 보낸다. mail_from 의 도메인이 SES 에서 확인돼 있어야 한다. SES 샌드박스면 확인된 도메인의 주소로만 가입할 수 있다"
+  description = "가입 이메일 인증·비밀번호 찾기·내 계정 메뉴를 켠다 (ADR 0044). 메일은 mail_smtp 의 서비스로 보내고, 없으면 이 리전의 SES 로 보낸다. mail_from 의 도메인이 그 서비스에서 확인돼 있어야 한다"
   type        = bool
   default     = false
 }
 
+variable "mail_smtp" {
+  description = "메일을 보낼 SMTP 서비스 (STARTTLS). Resend 는 { host = \"smtp.resend.com\", username = \"resend\" }. 비밀번호(API 키)는 outputs smtp_password_param 의 SecureString 파라미터에 넣는다. null 이면 SES"
+  type = object({
+    host     = string
+    port     = optional(number, 587)
+    username = string
+  })
+  default = null
+
+  validation {
+    condition     = var.mail_smtp == null || var.email_verification
+    error_message = "mail_smtp 는 email_verification = true 일 때만 쓴다"
+  }
+}
+
 variable "mail_from" {
-  description = "메일을 보내는 주소. 인스턴스 역할은 이 주소로만 보낼 수 있다"
+  description = "메일을 보내는 주소. SES 면 인스턴스 역할은 이 주소로만 보낼 수 있다"
   type        = string
   default     = "no-reply@klmin.dev"
 
