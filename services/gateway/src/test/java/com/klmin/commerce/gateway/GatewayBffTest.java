@@ -59,11 +59,6 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers(disabledWithoutDocker = true)
 class GatewayBffTest {
 
-    static {
-        // 테스트가 Host 헤더를 화면 주소로 바꿔 보낼 수 있게
-        System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host");
-    }
-
     @Container
     static final GenericContainer<?> REDIS =
             new GenericContainer<>(DockerImageName.parse("redis:8.4-alpine")).withExposedPorts(6379);
