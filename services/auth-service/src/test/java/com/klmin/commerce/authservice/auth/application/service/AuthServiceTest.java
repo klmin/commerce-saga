@@ -1,5 +1,8 @@
 package com.klmin.commerce.authservice.auth.application.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.klmin.commerce.authservice.auth.application.DuplicateEmailException;
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
 import com.klmin.commerce.authservice.auth.application.InvalidCredentialsException;
@@ -16,16 +19,12 @@ import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.UserStatus;
 import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /** 가입, SAS 로그인 폼의 자격 확인·실패 제한, 토큰 클레임 */
 class AuthServiceTest {
@@ -50,7 +49,14 @@ class AuthServiceTest {
         codes = new InMemoryAuthPorts.EmailCodes(clock);
         limits = new InMemoryAuthPorts.RateLimits(clock);
         mailbox = new InMemoryAuthPorts.Mailbox();
-        service = new AuthService(users, hasher, new InMemoryAuthPorts.LoginAttempts(clock), events, emailVerification(false), POLICY, clock);
+        service = new AuthService(
+                users,
+                hasher,
+                new InMemoryAuthPorts.LoginAttempts(clock),
+                events,
+                emailVerification(false),
+                POLICY,
+                clock);
     }
 
     private AuthenticatedUserResult login(String loginId, String password) {
@@ -93,7 +99,7 @@ class AuthServiceTest {
         assertThat(user.userId()).isEqualTo(id);
         assertThat(user.roles()).containsExactly("USER");
         // 화면에 보일 이름은 아이디가 아니라 가입할 때 만든 무작위 닉네임
-        assertThat(user.nickname()).matches("[가-힣]+ [가-힣]+ [0-9]{4}");
+        assertThat(user.nickname()).matches("[가-힣]+[0-9]{4}");
     }
 
     @Test
@@ -134,7 +140,8 @@ class AuthServiceTest {
     void 남이_다른_IP_에서_다섯_번_틀려도_내_IP_에서는_로그인된다() {
         service.signUp(new SignUpCommand("alice", "password1", null, null));
         for (int i = 0; i < 5; i++) {
-            assertThatThrownBy(() -> login("alice", "wrong-pass", "198.51.100.7")).isInstanceOf(InvalidCredentialsException.class);
+            assertThatThrownBy(() -> login("alice", "wrong-pass", "198.51.100.7"))
+                    .isInstanceOf(InvalidCredentialsException.class);
         }
 
         assertThatThrownBy(() -> login("alice", "password1", "198.51.100.7")).isInstanceOf(LoginLockedException.class);
@@ -145,7 +152,7 @@ class AuthServiceTest {
     void 여러_IP_로_나눠_틀려도_아이디_전체_문턱을_넘으면_모든_IP_에서_잠긴다() {
         service.signUp(new SignUpCommand("alice", "password1", null, null));
         for (int i = 0; i < 12; i++) {
-            String ip = "198.51.100." + (i / 4);  // IP 마다 4번(클라이언트 문턱 5 아래)
+            String ip = "198.51.100." + (i / 4); // IP 마다 4번(클라이언트 문턱 5 아래)
             assertThatThrownBy(() -> login("alice", "wrong-pass", ip)).isInstanceOf(InvalidCredentialsException.class);
         }
 
@@ -163,7 +170,8 @@ class AuthServiceTest {
         }
         login("alice", "password1", "203.0.113.1");
         for (int i = 0; i < 4; i++) {
-            assertThatThrownBy(() -> login("alice", "wrong-pass", "198.51.100.9")).isInstanceOf(InvalidCredentialsException.class);
+            assertThatThrownBy(() -> login("alice", "wrong-pass", "198.51.100.9"))
+                    .isInstanceOf(InvalidCredentialsException.class);
         }
 
         // 8 + 4 = 12: 사용자의 성공이 공격 시도를 지우지 않는다
@@ -191,7 +199,8 @@ class AuthServiceTest {
 
         suspend(id);
         assertThatThrownBy(() -> service.currentClaims(id)).isInstanceOf(InvalidCredentialsException.class);
-        assertThatThrownBy(() -> service.currentClaims(UUID.randomUUID())).isInstanceOf(InvalidCredentialsException.class);
+        assertThatThrownBy(() -> service.currentClaims(UUID.randomUUID()))
+                .isInstanceOf(InvalidCredentialsException.class);
     }
 
     @Test
@@ -229,7 +238,8 @@ class AuthServiceTest {
         AuthService verified = verifiedService();
         String code = sendCode("Alice@Example.com");
 
-        assertThatThrownBy(() -> verified.signUp(new SignUpCommand("alice", "password1", "alice@example.com", wrong(code))))
+        assertThatThrownBy(() ->
+                        verified.signUp(new SignUpCommand("alice", "password1", "alice@example.com", wrong(code))))
                 .isInstanceOf(InvalidEmailCodeException.class);
         assertThatThrownBy(() -> verified.signUp(new SignUpCommand("alice", "password1", null, null)))
                 .isInstanceOf(DomainValidationException.class);
@@ -252,7 +262,8 @@ class AuthServiceTest {
         assertThatThrownBy(() -> verified.signUp(new SignUpCommand("alice2", "short", "new@example.com", code)))
                 .isInstanceOf(DomainValidationException.class);
 
-        assertThat(verified.signUp(new SignUpCommand("alice2", "password1", "new@example.com", code))).isNotNull();
+        assertThat(verified.signUp(new SignUpCommand("alice2", "password1", "new@example.com", code)))
+                .isNotNull();
     }
 
     @Test
@@ -262,7 +273,8 @@ class AuthServiceTest {
         clock.advance(Duration.ofMinutes(1));
         String code = sendCode("a@example.com");
 
-        assertThatThrownBy(() -> verified.signUp(new SignUpCommand("mallory", "password1", "a@example.com", wrong(code))))
+        assertThatThrownBy(
+                        () -> verified.signUp(new SignUpCommand("mallory", "password1", "a@example.com", wrong(code))))
                 .isInstanceOf(InvalidEmailCodeException.class);
         assertThatThrownBy(() -> verified.signUp(new SignUpCommand("mallory", "password1", "a@example.com", code)))
                 .isInstanceOf(DuplicateEmailException.class);
@@ -270,12 +282,19 @@ class AuthServiceTest {
     }
 
     private EmailVerificationService emailVerification(boolean enabled) {
-        return new EmailVerificationService(codes, limits, mailbox, EmailVerificationServiceTest.policy(enabled), clock);
+        return new EmailVerificationService(
+                codes, limits, mailbox, EmailVerificationServiceTest.policy(enabled), clock);
     }
 
     private AuthService verifiedService() {
-        return new AuthService(users, hasher, new InMemoryAuthPorts.LoginAttempts(clock), events,
-                emailVerification(true), POLICY, clock);
+        return new AuthService(
+                users,
+                hasher,
+                new InMemoryAuthPorts.LoginAttempts(clock),
+                events,
+                emailVerification(true),
+                POLICY,
+                clock);
     }
 
     private String sendCode(String email) {
@@ -289,7 +308,15 @@ class AuthServiceTest {
 
     private void suspend(UUID id) {
         User user = users.findById(UserId.of(id)).orElseThrow();
-        users.save(new User(user.id(), user.loginId(), user.passwordHash(), user.nickname(), user.email(), user.roles(), UserStatus.SUSPENDED,
-                user.createdAt(), user.updatedAt()));
+        users.save(new User(
+                user.id(),
+                user.loginId(),
+                user.passwordHash(),
+                user.nickname(),
+                user.email(),
+                user.roles(),
+                UserStatus.SUSPENDED,
+                user.createdAt(),
+                user.updatedAt()));
     }
 }

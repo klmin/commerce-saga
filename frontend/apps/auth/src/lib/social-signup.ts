@@ -48,7 +48,7 @@ export function signUpSocial(
     { nickname },
     {
       field: "nickname",
-      message: "사용할 수 없는 닉네임입니다. 한글·영문·숫자·공백·밑줄 2~20자로 정해 주세요.",
+      message: "사용할 수 없는 닉네임입니다. 한글·영문·숫자·밑줄 2~20자로 정해 주세요.",
     },
   );
 }

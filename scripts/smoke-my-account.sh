@@ -57,9 +57,10 @@ sign_in "$alice"
 expect "내 계정" 200 "$(profile)"
 expect "아이디" "$alice" "$(field loginId)"
 expect "이메일" "$alice@example.com" "$(field email)"
-expect "닉네임 변경" 200 "$(send PUT /account/nickname '{"nickname":" 푸른  고래 "}')"
-expect "다듬은 닉네임" "푸른 고래" "$(field nickname)"
-expect "운영자로 보이는 닉네임" 400 "$(send PUT /account/nickname '{"nickname":"관 리 자"}')"
+expect "닉네임 변경" 200 "$(send PUT /account/nickname '{"nickname":" 푸른고래 "}')"
+expect "다듬은 닉네임" "푸른고래" "$(field nickname)"
+expect "띄어 쓴 닉네임" 400 "$(send PUT /account/nickname '{"nickname":"푸른 고래"}')"
+expect "운영자로 보이는 닉네임" 400 "$(send PUT /account/nickname '{"nickname":"관_리_자"}')"
 
 echo "== 34b. 연결을 눌러야만 소셜 계정이 붙는다"
 kakao=(kakao "k-$run" "k-$run@example.com")
@@ -90,7 +91,7 @@ new_browser
 social_login google "g-$run" "$email" >/dev/null
 expect "코드 요청" 202 "$(send POST /social/signup/codes "{\"email\":\"$email\"}")"
 expect "맞는 코드" 200 "$(send POST /social/signup/email "{\"email\":\"$email\",\"emailCode\":\"$(mail_code "$email")\"}")"
-expect "가입" 200 "$(send POST /social/signup '{"nickname":"푸른 고래"}')"
+expect "가입" 200 "$(send POST /social/signup '{"nickname":"푸른고래"}')"
 expect "구글 해제" 409 "$(send DELETE /account/identities/google)"
 expect "네이버 연결 시작" 204 "$(send POST /account/identities/naver)"
 expect "네이버 로그인 뒤 화면" "/my-account?linked=naver" "$(social_login naver "n-$run" "$email")"

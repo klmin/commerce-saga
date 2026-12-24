@@ -12,7 +12,7 @@ const PENDING: PendingSocial = {
   email: "me@example.com",
   verified: false,
   registered: false,
-  nickname: "용감한 수달 12",
+  nickname: "용감한수달0012",
 };
 const fetchMock = vi.fn();
 let routes: Record<string, () => Response>;
@@ -129,11 +129,36 @@ describe("소셜 가입 마무리", () => {
       email: "me@example.com",
       emailCode: "123456",
     });
-    expect(nickname).toHaveValue("용감한 수달 12");
+    expect(nickname).toHaveValue("용감한수달0012");
     fireEvent.change(nickname, { target: { value: "수달" } });
     await press("가입하고 로그인");
     await waitFor(() => expect(goTo).toHaveBeenCalledWith("/oauth2/authorize?x=1"));
     expect(posted("social/signup")).toEqual({ nickname: "수달" });
+  });
+
+  it("회사가 준 이메일은 고정하고, 다른 이메일을 쓴다고 해야 고칠 수 있다", async () => {
+    routes["POST social/signup/codes"] = () => new Response("", { status: 202 });
+    renderAt("/social-signup");
+    const email = await screen.findByLabelText("이메일");
+    expect(email).toHaveAttribute("readonly");
+    await press("코드 받기");
+    expect(await screen.findByRole("status")).toHaveTextContent("코드를 보냈습니다");
+
+    await press("다른 이메일 사용");
+    expect(email).not.toHaveAttribute("readonly");
+    expect(email).toHaveValue("");
+    expect(email).toHaveFocus();
+    // 앞 이메일로 보낸 코드의 안내와 기다리는 시간은 새 이메일에 맞지 않는다
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "코드 받기" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "다른 이메일 사용" })).not.toBeInTheDocument();
+  });
+
+  it("회사가 이메일을 주지 않으면 처음부터 입력한다", async () => {
+    routes["GET social/signup"] = () => json({ ...PENDING, provider: "kakao", email: null });
+    renderAt("/social-signup");
+    expect(await screen.findByLabelText("이메일")).not.toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "다른 이메일 사용" })).not.toBeInTheDocument();
   });
 
   it("틀린 코드는 코드 칸 아래에 알린다", async () => {

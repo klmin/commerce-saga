@@ -30,11 +30,11 @@ export async function login(page: Page, path = "/", loginId = "user1", password 
   await expectSignedIn(page);
 }
 
-/** 헤더에 로그아웃 버튼과 닉네임이 보인다. 닉네임은 무작위라 모양만 본다 (형용사 동물 숫자 4자리, ADR 0044) */
+/** 헤더에 로그아웃 버튼과 닉네임이 보인다. 닉네임은 무작위라 모양만 본다 (형용사·동물·숫자 4자리, ADR 0044). 시드 사용자는 DB 기본값이라 띄어 쓴다 */
 export async function expectSignedIn(page: Page) {
   const header = page.getByRole("banner");
   await expect(header.getByRole("button", { name: "로그아웃" })).toBeVisible();
-  await expect(header.getByText(/^[가-힣]+ [가-힣]+ \d{4}님$/)).toBeVisible();
+  await expect(header.getByText(/^[가-힣]+ ?[가-힣]+ ?\d{4}님$/)).toBeVisible();
 }
 
 const MAILPIT_URL = process.env.E2E_MAILPIT_URL ?? "http://localhost:8025";

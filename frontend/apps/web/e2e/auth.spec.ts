@@ -104,10 +104,10 @@ test("내 계정: 헤더 메뉴로 열어 닉네임을 바꾸면 다음 로그�
   await expect(page.getByRole("list", { name: "로그인 수단" })).toContainText(loginId);
   await expect(page.getByText(`${loginId}@example.com`)).toBeVisible();
 
-  await page.getByLabel("화면에 보일 이름").fill("푸른  고래");
+  await page.getByLabel("화면에 보일 이름").fill(" 푸른고래 ");
   await page.getByRole("button", { name: "저장" }).click();
   await expect(page.getByRole("status")).toContainText("닉네임을 바꿨습니다");
-  await expect(page.getByLabel("화면에 보일 이름")).toHaveValue("푸른 고래");
+  await expect(page.getByLabel("화면에 보일 이름")).toHaveValue("푸른고래");
 
   await page.goto("/");
   await page.getByRole("button", { name: "로그아웃" }).click();
@@ -115,5 +115,5 @@ test("내 계정: 헤더 메뉴로 열어 닉네임을 바꾸면 다음 로그�
   await page.getByLabel("아이디").fill(loginId);
   await page.getByLabel("비밀번호", { exact: true }).fill("e2e-password");
   await page.getByRole("button", { name: "로그인" }).click();
-  await expect(page.getByRole("banner").getByText("푸른 고래님")).toBeVisible();
+  await expect(page.getByRole("banner").getByText("푸른고래님")).toBeVisible();
 });
