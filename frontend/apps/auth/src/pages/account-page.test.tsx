@@ -19,7 +19,7 @@ const done = () => new Response(null, { status: 204 });
 
 beforeEach(() => {
   goTo.mockReset();
-  account = { nickname: "느긋한 고래 4821", loginId: "alice", email: null, identities: [] };
+  account = { nickname: "느긋한고래4821", loginId: "alice", email: null, identities: [] };
   answers = {};
   emailVerification = true;
   socialProviders = ["google", "kakao"];
@@ -55,20 +55,20 @@ const sent = (key: string) =>
 describe("내 계정 화면", () => {
   it("닉네임을 바꾸면 서버가 다듬은 값으로 다시 채운다", async () => {
     answers["PUT account/nickname"] = () => {
-      account = { ...account, nickname: "푸른 고래" };
-      return json({ nickname: "푸른 고래" });
+      account = { ...account, nickname: "푸른고래" };
+      return json({ nickname: "푸른고래" });
     };
     open();
     fireEvent.change(await screen.findByLabelText("화면에 보일 이름"), {
-      target: { value: "푸른  고래" },
+      target: { value: " 푸른고래 " },
     });
     fireEvent.click(screen.getByRole("button", { name: "저장" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("닉네임을 바꿨습니다");
-    await waitFor(() => expect(screen.getByLabelText("화면에 보일 이름")).toHaveValue("푸른 고래"));
+    await waitFor(() => expect(screen.getByLabelText("화면에 보일 이름")).toHaveValue("푸른고래"));
     const request = sent("PUT account/nickname");
     expect(request.headers["X-CSRF-TOKEN"]).toBe("t-1");
-    expect(JSON.parse(request.body)).toEqual({ nickname: "푸른  고래" });
+    expect(JSON.parse(request.body)).toEqual({ nickname: " 푸른고래 " });
   });
 
   it("쓸 수 없는 닉네임이면 넣은 값을 두고 이유를 보인다", async () => {

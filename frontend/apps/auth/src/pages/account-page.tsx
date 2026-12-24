@@ -174,7 +174,7 @@ export function AccountPage({
                   defaultValue={state.account.nickname}
                   minLength={2}
                   maxLength={20}
-                  hint="한글·영문·숫자·공백·밑줄(_) 2~20자. 다른 회원과 같아도 됩니다."
+                  hint="한글·영문·숫자·밑줄(_) 2~20자, 띄어쓰기 없이. 다른 회원과 같아도 됩니다."
                   action={
                     <Button type="submit" variant="outline" className="shrink-0" disabled={busy}>
                       저장

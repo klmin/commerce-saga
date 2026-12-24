@@ -141,6 +141,7 @@ export function SocialSignUpPage({
               <EmailCodeFields
                 sendCode={(email) => sendSocialCode(csrf, email)}
                 defaultEmail={pending?.email ?? undefined}
+                lockDefault
                 codeError={error?.field === "emailCode" ? error.message : null}
                 onSent={() => setError(null)}
               />
@@ -156,7 +157,7 @@ export function SocialSignUpPage({
               defaultValue={pending?.nickname}
               minLength={2}
               maxLength={20}
-              hint="한글·영문·숫자·공백·밑줄(_) 2~20자. 다른 회원과 같아도 됩니다."
+              hint="한글·영문·숫자·밑줄(_) 2~20자, 띄어쓰기 없이. 다른 회원과 같아도 됩니다."
               error={error?.field === "nickname" ? error.message : null}
             />
           )}

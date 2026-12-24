@@ -25,11 +25,11 @@ export async function loadAccount(): Promise<Account> {
   return (await res.json()) as Account;
 }
 
-/** 서버가 공백을 다듬은 닉네임을 준다 */
+/** 서버가 앞뒤 공백을 지운 닉네임을 준다 */
 export async function changeNickname(csrf: CsrfToken, nickname: string): Promise<string> {
   const res = await send(csrf, "PUT", "account/nickname", { nickname }, (status) =>
     status === 400
-      ? "사용할 수 없는 닉네임입니다. 한글·영문·숫자·공백·밑줄 2~20자로 정해 주세요."
+      ? "사용할 수 없는 닉네임입니다. 한글·영문·숫자·밑줄 2~20자로 정해 주세요."
       : undefined,
   );
   return ((await res.json()) as { nickname: string }).nickname;
