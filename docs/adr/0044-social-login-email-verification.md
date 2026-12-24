@@ -1,6 +1,6 @@
 # ADR 0044. 소셜 로그인(Google·Kakao·Naver)은 auth-service 가 중개하고, 계정은 우리가 인증한 이메일로 잇는다
 
-- 상태: 제안 (2026-12-21)
+- 상태: 제안 (2026-12-21). 구현하고 EC2 에서 켬(2026-12-24). 실제 메일함에 코드가 오는지 확인하면 채택
 - 날짜: 2026-12-21
 - 잇는 것: [PROGRESS 4-11절](../PROGRESS.md) "후속 30 소셜 로그인·이메일 인증"
 
@@ -180,7 +180,7 @@ public interface MailSenderPort { void send(Mail mail); }
   - Kakao 는 Google 과 같은 OIDC 라 설정만 다르다. 클라이언트 시크릿은 본문(`client_secret_post`)으로만 받아 세 회사 모두 그렇게 보낸다. `scope` 는 쉼표로 나눈다
   - Naver 는 토큰 요청에도 `state` 를 보내고, 사용자 정보 API(`/v1/nid/me`)의 `response.id`·`response.email` 로 확인한다. 앞에서 변환하므로 뒤의 가입·연결은 회사를 가리지 않는다
   - Kakao 의 이메일(`account_email`)은 비즈 앱만 동의 항목으로 켤 수 있다. 전환 전에 켜려면 `AUTH_KAKAO_SCOPES=openid`(이메일을 직접 넣는다). 이메일은 어느 회사든 없을 수 있고, 그때도 가입 마무리 화면에서 넣어 인증한다
-  - Naver 의 받을 항목은 콘솔에서 정하므로 `scope` 를 보내지 않는다. 실제 Kakao·Naver 와의 확인(특히 PKCE 매개변수를 받는지)은 앱을 등록하는 44-5 에서 한다
+  - Naver 의 받을 항목은 콘솔에서 정하므로 `scope` 를 보내지 않는다. PKCE 매개변수를 보내도 실제 Kakao·Naver 로그인이 된다(2026-12-24, 44-5)
   - 켜고 끄기는 회사마다 따로다(`AUTH_<회사>_CLIENT_ID`). 버튼 색은 회사의 버튼 지침을 따른다
 - 내 계정(44-4)
   - 화면은 `/my-account`, API 는 `/account/profile`·`nickname`·`email`·`identities/{회사}`. 사용자 화면의 메뉴는 `GET /account/login` 을 연다(로그인을 거쳐 돌아온다)
@@ -197,6 +197,9 @@ public interface MailSenderPort { void send(Mail mail); }
   - Terraform `email_verification` 하나로 이메일 인증·비밀번호 찾기·내 계정 메뉴를 함께 켠다. 기본은 꺼짐이라 코드가 먼저 배포되어도 사이트는 그대로다. 콘솔로 만든 실제 환경은 같은 모양을 손으로 만들고, CloudFront·ALB 의 `/account/*`·`/social/*` 를 사이트 설정보다 먼저 넣는다
   - 소셜은 `social_providers` 에 적은 회사만 켜진다. client-id 는 사이트 설정, client secret 은 토스 비밀 키처럼 SecureString 에서 `deploy.sh` 가 읽어 auth-service 로만 넘긴다. 시크릿이 없거나 설정이 일부만 있으면 컨테이너를 바꾸기 전에 멈춘다
   - SES 샌드박스에서 켜면 검증된 도메인 밖의 주소로는 가입·비밀번호 찾기를 할 수 없다(메일이 거절되어 503). 밖의 사람도 가입하게 하려면 샌드박스 해제가 먼저다
+  - 2026-12-24 EC2 에서 켬: 메일은 Resend, 소셜은 세 회사 모두. Kakao 는 비즈 앱이 아니라 `openid` 만 받고 이메일은 직접 넣는다
+    - 확인함: 세 회사의 실제 로그인, 한 계정에 셋 모두 연결(사용자), 코드 요청 202(Resend 시험 주소)
+    - 아직: 실제 메일함에 코드가 오는지, 연결 해제
   - EKS 는 아직 끈 채다. 켜려면 IRSA 와 AWS SDK 의 STS 모듈이 필요하다
 - 순서는 후속 29(토스 결제, ADR 0043) 다음
 - AWS 권한: kyungmin 에 `klmin.dev` identity 한정 SES 설정 권한(요청함, 2026-12-21), 앱 서버 역할은 44-5 때 SMTP 비밀번호·client secret 파라미터의 `ssm:GetParameter` 만 더한다(SES 를 고르면 `ses:SendEmail`)
