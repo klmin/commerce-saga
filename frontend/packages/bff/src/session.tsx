@@ -1,8 +1,8 @@
 import { Button } from "@commerce/ui/button";
 import { LoadError, Page } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
-import { QueryClient, useQuery } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
 import {
   ApiError,
@@ -60,6 +60,17 @@ export function useMe() {
  */
 export function SessionReady({ children }: { children: ReactNode }) {
   const me = useMe();
+  const queries = useQueryClient();
+  // 내 계정에서 닉네임을 바꾸고 뒤로 가기로 오면 브라우저가 떠날 때의 화면을 그대로 되살린다
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        void queries.invalidateQueries({ queryKey: ["me"] });
+      }
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, [queries]);
   // 한 번 확인이 끝나면 계속 그린다: 다시 조회(다시 시도 등)로 pending 이 되어도 화면을 지우지 않고 안쪽 SessionGate 가 로딩을 보인다
   const [settled, setSettled] = useState(false);
   if (!me.isPending && !settled) {

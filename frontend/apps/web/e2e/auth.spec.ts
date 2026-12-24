@@ -94,7 +94,7 @@ test("로그인 기기: 다른 브라우저를 로그아웃하면 그 브라우�
   await expect(other).toHaveURL(/\/signin/);
 });
 
-test("내 계정: 헤더 메뉴로 열어 닉네임을 바꾸면 다음 로그인부터 헤더에 보인다 (ADR 0044)", async ({
+test("내 계정: 헤더 메뉴로 열어 닉네임을 바꾸면 헤더에 바로 보인다 (ADR 0044)", async ({
   page,
 }) => {
   const loginId = await signUpFresh(page);
@@ -110,10 +110,5 @@ test("내 계정: 헤더 메뉴로 열어 닉네임을 바꾸면 다음 로그�
   await expect(page.getByLabel("화면에 보일 이름")).toHaveValue("푸른고래");
 
   await page.goto("/");
-  await page.getByRole("button", { name: "로그아웃" }).click();
-  await expect(page).toHaveURL(/\/signin/);
-  await page.getByLabel("아이디").fill(loginId);
-  await page.getByLabel("비밀번호", { exact: true }).fill("e2e-password");
-  await page.getByRole("button", { name: "로그인" }).click();
   await expect(page.getByRole("banner").getByText("푸른고래님")).toBeVisible();
 });
