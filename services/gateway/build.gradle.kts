@@ -19,3 +19,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
     implementation("org.springframework.boot:spring-boot-starter-session-data-redis")
 }
+
+tasks.test {
+    // 테스트가 Host 를 바꿔 보낸다. JDK HttpClient 는 이 값을 처음 쓸 때 한 번만 읽으므로 테스트 클래스가 아니라 JVM 에 둔다
+    systemProperty("jdk.httpclient.allowRestrictedHeaders", "host")
+}
