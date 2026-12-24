@@ -1,6 +1,6 @@
 # cp terraform.tfvars.example terraform.tfvars 후 고친다 (terraform.tfvars 는 Git 에 올리지 않는다)
 
-# NAT 없이 싸게: EC2 를 public 서브넷에 (보안 그룹이 ALB 에서 오는 8000·8086 만 받는다)
+# NAT 없이 싸게: EC2 를 public 서브넷에 (보안 그룹이 ALB 에서 오는 8000·8001·8086·8087 만 받는다)
 # private_app = false
 
 # instance_type = "t4g.xlarge"

@@ -70,8 +70,14 @@ run "edge" {
     error_message = "서버 경로 = Gateway 경로 ∪ SAS 경로, 모두 ALB + 앞단 헤더 지우기"
   }
   assert {
-    condition     = aws_lb_target_group.backend["gateway"].port == 8000 && aws_lb_target_group.backend["auth-service"].port == 8086 && alltrue([for t in aws_lb_target_group.backend : t.health_check[0].path == "/actuator/health"])
-    error_message = "대상 그룹 = Gateway :8000, auth-service :8086, 헬스체크는 actuator"
+    condition     = aws_lb_target_group.backend["gateway"].port == 8000 && aws_lb_target_group.backend["auth-service"].port == 8086 && alltrue([for t in aws_lb_target_group.backend : t.health_check[0].path == "/actuator/health/readiness"])
+    error_message = "대상 그룹 = Gateway :8000, auth-service :8086, 헬스체크는 readiness"
+  }
+  assert {
+    condition = { for k, a in aws_lb_target_group_attachment.backend : k => a.port } == {
+      gateway = 8000, gateway-2 = 8001, auth-service = 8086, auth-service-2 = 8087
+    }
+    error_message = "서비스마다 대상 둘: 배포가 번갈아 쓰는 포트를 늘 등록해 둔다 (ADR 0046)"
   }
   assert {
     condition     = aws_lb_listener.https.default_action[0].type == "fixed-response" && aws_lb_listener.https.default_action[0].fixed_response[0].status_code == "403"
@@ -103,8 +109,11 @@ run "edge" {
     error_message = "ALB 는 CloudFront 접두사 목록만 443"
   }
   assert {
-    condition     = toset([for r in aws_vpc_security_group_ingress_rule.app_from_alb : r.from_port]) == toset([8000, 8086])
-    error_message = "EC2 는 ALB 에서 오는 8000·8086 만 (80 없음)"
+    condition = alltrue([
+      for rules in [aws_vpc_security_group_ingress_rule.app_from_alb, aws_vpc_security_group_egress_rule.alb_to_app] :
+      toset([for r in rules : r.from_port]) == toset([8000, 8001, 8086, 8087]) && alltrue([for r in rules : r.from_port == r.to_port])
+    ])
+    error_message = "ALB → EC2 는 8000·8001·8086·8087 만 (80 없음)"
   }
   assert {
     condition     = strcontains(aws_ssm_parameter.site_env.value, "CDN_TRUSTED_PROXIES=130.176.0.0/18,3.172.0.0/18\n") && !strcontains(aws_ssm_parameter.site_env.value, "CADDY")
