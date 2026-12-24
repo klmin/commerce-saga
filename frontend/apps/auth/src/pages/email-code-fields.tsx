@@ -9,6 +9,7 @@ import { Field } from "./fields";
 export function EmailCodeFields({
   sendCode,
   defaultEmail,
+  lockDefault = false,
   emailError,
   codeError,
   onSent,
@@ -16,6 +17,8 @@ export function EmailCodeFields({
 }: {
   sendCode: (email: string) => Promise<SendCodeResult>;
   defaultEmail?: string;
+  /** 채워 둔 이메일을 고정한다. "다른 이메일 사용"을 눌러야 고친다 */
+  lockDefault?: boolean;
   emailError?: string | null;
   codeError?: string | null;
   /** 코드를 새로 보냈다: 앞 코드의 오류를 지운다 */
@@ -23,9 +26,25 @@ export function EmailCodeFields({
   autoFocus?: boolean;
 }) {
   const email = useRef<HTMLInputElement>(null);
+  const [locked, setLocked] = useState(lockDefault && Boolean(defaultEmail));
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<SendCodeResult | null>(null);
   const [wait, startWait] = useCountdown();
+
+  /** 기다리는 시간은 이메일마다다. 주소를 고치면 바로 받을 수 있게 */
+  function emailChanged() {
+    setResult(null);
+    startWait(0);
+  }
+
+  function changeEmail() {
+    setLocked(false);
+    emailChanged();
+    if (email.current) {
+      email.current.value = "";
+      email.current.focus();
+    }
+  }
 
   async function send() {
     // 브라우저의 이메일 형식 검사와 안내를 그대로 쓴다
@@ -56,11 +75,21 @@ export function EmailCodeFields({
         autoFocus={autoFocus}
         defaultValue={defaultEmail}
         error={emailError}
-        onChange={() => {
-          // 기다리는 시간은 이메일마다다. 잘못 넣은 주소를 고치면 바로 받을 수 있게
-          setResult(null);
-          startWait(0);
-        }}
+        readOnly={locked}
+        className="read-only:bg-muted"
+        aside={
+          locked && (
+            <button
+              type="button"
+              className="text-sm text-muted-foreground underline underline-offset-4 disabled:opacity-50"
+              disabled={sending}
+              onClick={changeEmail}
+            >
+              다른 이메일 사용
+            </button>
+          )
+        }
+        onChange={emailChanged}
       />
       <div className="flex flex-col gap-2">
         <Field

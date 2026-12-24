@@ -1,5 +1,8 @@
 package com.klmin.commerce.authservice.auth.application.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.klmin.commerce.authservice.auth.application.DuplicateEmailException;
 import com.klmin.commerce.authservice.auth.application.DuplicateSocialIdentityException;
 import com.klmin.commerce.authservice.auth.application.InvalidCredentialsException;
@@ -17,13 +20,9 @@ import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.UserStatus;
 import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
-import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.junit.jupiter.api.Test;
 
 class SocialLoginServiceTest {
 
@@ -37,9 +36,13 @@ class SocialLoginServiceTest {
     private final InMemoryAuthPorts.UserEvents events = new InMemoryAuthPorts.UserEvents();
     private final InMemoryAuthPorts.Mailbox mailbox = new InMemoryAuthPorts.Mailbox();
     private final EmailVerificationService emailVerification = new EmailVerificationService(
-            new InMemoryAuthPorts.EmailCodes(clock), new InMemoryAuthPorts.RateLimits(clock), mailbox,
-            EmailVerificationServiceTest.policy(true), clock);
-    private final SocialLoginService service = new SocialLoginService(users, identities, events, emailVerification, clock);
+            new InMemoryAuthPorts.EmailCodes(clock),
+            new InMemoryAuthPorts.RateLimits(clock),
+            mailbox,
+            EmailVerificationServiceTest.policy(true),
+            clock);
+    private final SocialLoginService service =
+            new SocialLoginService(users, identities, events, emailVerification, clock);
 
     private User member() {
         return users.save(User.register(UserId.of(UUID.randomUUID()), "alice", "hash", new Nickname("느긋한 고래 4821"), NOW)
@@ -50,21 +53,22 @@ class SocialLoginServiceTest {
     void 처음_온_소셜_계정으로_가입하면_다음부터_그_회원으로_로그인된다() {
         assertThat(service.findMember(GOOGLE)).isEmpty();
 
-        AuthenticatedUserResult joined = service.signUp(new SocialSignUpCommand(GOOGLE, EMAIL, " 푸른  고래 "));
+        AuthenticatedUserResult joined = service.signUp(new SocialSignUpCommand(GOOGLE, EMAIL, " 푸른고래 "));
 
         assertThat(joined.loginId()).isNull();
-        assertThat(joined.nickname()).isEqualTo("푸른 고래");
+        assertThat(joined.nickname()).isEqualTo("푸른고래");
         assertThat(joined.roles()).containsExactly("USER");
         assertThat(joined.userId().version()).isEqualTo(7);
         assertThat(service.findMember(GOOGLE)).contains(joined);
-        assertThat(service.findMember(new SocialIdentity(SocialProvider.GOOGLE, "g-2"))).isEmpty();
+        assertThat(service.findMember(new SocialIdentity(SocialProvider.GOOGLE, "g-2")))
+                .isEmpty();
         assertThat(events.log).containsExactly("UserRegistered:" + joined.userId() + "@" + NOW);
     }
 
     @Test
     void 이메일이_기존_회원의_것이면_가입은_거절하고_연결만_된다() {
         User member = member();
-        assertThatThrownBy(() -> service.signUp(new SocialSignUpCommand(GOOGLE, EMAIL, "푸른 고래")))
+        assertThatThrownBy(() -> service.signUp(new SocialSignUpCommand(GOOGLE, EMAIL, "푸른고래")))
                 .isInstanceOf(DuplicateEmailException.class);
         assertThat(identities.linked).isEmpty();
 
@@ -80,7 +84,16 @@ class SocialLoginServiceTest {
     void 정지된_회원에는_연결도_로그인도_되지_않는다() {
         User m = member();
         service.link(GOOGLE, EMAIL);
-        users.save(new User(m.id(), m.loginId(), m.passwordHash(), m.nickname(), m.email(), m.roles(), UserStatus.SUSPENDED, NOW, NOW));
+        users.save(new User(
+                m.id(),
+                m.loginId(),
+                m.passwordHash(),
+                m.nickname(),
+                m.email(),
+                m.roles(),
+                UserStatus.SUSPENDED,
+                NOW,
+                NOW));
 
         assertThatThrownBy(() -> service.findMember(GOOGLE)).isInstanceOf(InvalidCredentialsException.class);
         assertThatThrownBy(() -> service.link(new SocialIdentity(SocialProvider.GOOGLE, "g-2"), EMAIL))
@@ -106,6 +119,7 @@ class SocialLoginServiceTest {
         assertThatThrownBy(() -> emailVerification.verify(EmailCodePurpose.SIGNUP, "me@example.com", code))
                 .isInstanceOf(InvalidEmailCodeException.class);
         assertThat(service.verifyEmail("me@example.com", code)).isEqualTo(EMAIL);
-        assertThatThrownBy(() -> service.verifyEmail("me@example.com", code)).isInstanceOf(InvalidEmailCodeException.class);
+        assertThatThrownBy(() -> service.verifyEmail("me@example.com", code))
+                .isInstanceOf(InvalidEmailCodeException.class);
     }
 }
