@@ -87,6 +87,11 @@ class GatewayBffTest {
     /** 가짜 SAS 가 ID token 에 넣는 SSO 세션 식별자 (Back-Channel Logout, ADR 0034) */
     private static final AtomicReference<String> SID = new AtomicReference<>("sid-1");
 
+    /** SAS /userinfo 의 답. null 이면 503 */
+    private static final AtomicReference<String> USER_INFO = new AtomicReference<>();
+
+    private static final AtomicReference<Long> USER_INFO_DELAY_MS = new AtomicReference<>(0L);
+
     private static final HttpServer SAS = fakeAuthorizationServerAndServices();
     private static final String ISSUER = "http://localhost:" + SAS.getAddress().getPort();
 
@@ -139,6 +144,8 @@ class GatewayBffTest {
         REFRESH_DELAY_MS.set(0L);
         LAST_API.set(null);
         SID.set("sid-1");
+        USER_INFO.set("{\"sub\":\"" + USER_ID + "\"}");
+        USER_INFO_DELAY_MS.set(0L);
     }
 
     @Test
@@ -193,6 +200,64 @@ class GatewayBffTest {
                         + ISSUER + "/sessions/login\",\"accountUrl\":\"" + ISSUER + "/account/login\"}");
         // 서비스로 넘기지 않는다
         assertThat(LAST_API.get()).isNull();
+    }
+
+    @Test
+    void api_me_의_닉네임은_로그인_뒤_바꾼_이름이고_SAS_가_답하지_못하면_로그인_때의_이름() throws Exception {
+        login("/", "localhost:5173");
+        USER_INFO.set("{\"sub\":\"" + USER_ID + "\",\"nickname\":\"새이름\"}");
+        assertThat(get("/api/me", "localhost:5173").body()).contains("\"nickname\":\"새이름\"");
+
+        USER_INFO_DELAY_MS.set(5_000L);
+        long started = System.nanoTime();
+        assertThat(get("/api/me", "localhost:5173").body()).contains("\"nickname\":\"느긋한 고래 4821\"");
+        assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(4));
+
+        USER_INFO_DELAY_MS.set(0L);
+        USER_INFO.set(null);
+        HttpResponse<String> me = get("/api/me", "localhost:5173");
+        assertThat(me.statusCode()).isEqualTo(200);
+        assertThat(me.body()).contains("\"nickname\":\"느긋한 고래 4821\"");
+    }
+
+    @Test
+    void api_me_도_토큰이_끝나가면_갱신하고_인증_서버가_잠시_멈추면_세션의_이름으로_답하고_로그인이_끝났으면_401() throws Exception {
+        USER_INFO.set("{\"sub\":\"" + USER_ID + "\",\"nickname\":\"새이름\"}");
+        ACCESS_TTL.set(30L);
+        login("/", "localhost:5173");
+        REFRESH_UNAVAILABLE.set(true);
+        HttpResponse<String> unavailable = get("/api/me", "localhost:5173");
+        assertThat(unavailable.statusCode()).isEqualTo(200);
+        assertThat(unavailable.body()).contains("\"nickname\":\"느긋한 고래 4821\"");
+
+        REFRESH_UNAVAILABLE.set(false);
+        assertThat(get("/api/me", "localhost:5173").body()).contains("\"nickname\":\"새이름\"");
+        assertThat(TOKEN_REQUESTS).anyMatch(r -> r.contains("grant_type=refresh_token"));
+
+        REFRESH_REFUSED.set(true);
+        assertThat(get("/api/me", "localhost:5173").statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void 토큰_갱신이_늦으면_api_me_는_세션의_이름으로_먼저_답하고_갱신은_끝까지_가서_저장된다() throws Exception {
+        USER_INFO.set("{\"sub\":\"" + USER_ID + "\",\"nickname\":\"새이름\"}");
+        ACCESS_TTL.set(30L);
+        login("/", "localhost:5173");
+        ACCESS_TTL.set(600L);
+        REFRESH_DELAY_MS.set(5_000L);
+
+        long started = System.nanoTime();
+        HttpResponse<String> me = get("/api/me", "localhost:5173");
+        assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(4));
+        assertThat(me.statusCode()).isEqualTo(200);
+        assertThat(me.body()).contains("\"nickname\":\"느긋한 고래 4821\"");
+
+        // 끊긴 갱신이 저장한 새 토큰을 쓴다. 옛 refresh token 으로 다시 갱신하지 않는다
+        assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(200);
+        assertThat(get("/api/me", "localhost:5173").body()).contains("\"nickname\":\"새이름\"");
+        assertThat(STALE_REFRESH_USED.get()).isZero();
+        assertThat(TOKEN_REQUESTS.stream().filter(r -> r.contains("grant_type=refresh_token")))
+                .hasSize(1);
     }
 
     @Test
@@ -844,6 +909,18 @@ class GatewayBffTest {
                             {"access_token":"%s","token_type":"Bearer","expires_in":%d,"scope":"openid",
                              "refresh_token":"%s","id_token":"%s"}
                             """.formatted(access, ACCESS_TTL.get(), nextRefresh, id));
+                } else if (path.equals("/userinfo")) {
+                    try {
+                        Thread.sleep(USER_INFO_DELAY_MS.get());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+                    if (USER_INFO.get() == null || authorization == null || !authorization.startsWith("Bearer ey")) {
+                        respond(exchange, 503, "{}");
+                    } else {
+                        respond(exchange, USER_INFO.get());
+                    }
                 } else {
                     if (path.startsWith("/orders/slow")) {
                         // 느린 서비스: 브라우저가 기다리다 끊는다(화면 이동)

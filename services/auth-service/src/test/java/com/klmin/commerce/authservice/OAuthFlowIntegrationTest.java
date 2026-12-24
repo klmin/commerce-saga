@@ -1,7 +1,12 @@
 package com.klmin.commerce.authservice;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpUseCase;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -9,6 +14,13 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import jakarta.servlet.http.Cookie;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,30 +37,22 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.Base64;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * SAS 인가 코드 흐름을 실제 저장소(Postgres + Redis)로 끝까지 확인한다 (후속 5-1, ADR 0017).
  * Gateway(BFF)가 할 일을 테스트가 대신한다: 인가 요청(PKCE) → 로그인 화면 → 폼 로그인 → 인가 코드 → 토큰 교환 → refresh.
  */
 // AuthIntegrationTest 와 같은 설정이라 스프링 컨텍스트(컨테이너 포함)를 같이 쓴다
-@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
-        // 이메일 인증은 EmailVerificationIntegrationTest 에서 본다
-        "auth.email-verification.enabled=false"})
+@SpringBootTest(
+        properties = {
+            "auth.cookie.secure=false",
+            "outbox.relay.fixed-delay=1h",
+            "auth.jwt.dev-key-file=",
+            // 이메일 인증은 EmailVerificationIntegrationTest 에서 본다
+            "auth.email-verification.enabled=false"
+        })
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
@@ -59,6 +63,7 @@ class OAuthFlowIntegrationTest {
     static final String REDIRECT = "http://localhost:5173/login/oauth2/code/gateway-web";
     static final String SESSION = "AUTH_SESSION";
     private static final JsonMapper JSON = JsonMapper.builder().build();
+
     @Autowired
     MockMvc mvc;
 
@@ -79,7 +84,9 @@ class OAuthFlowIntegrationTest {
 
     @Test
     void discovery_는_설정한_issuer_와_OIDC_로그아웃_주소를_알린다() throws Exception {
-        JsonNode doc = json(mvc.perform(get("/.well-known/openid-configuration")).andExpect(status().isOk()).andReturn());
+        JsonNode doc = json(mvc.perform(get("/.well-known/openid-configuration"))
+                .andExpect(status().isOk())
+                .andReturn());
         assertThat(doc.get("issuer").asString()).isEqualTo(ISSUER);
         assertThat(doc.get("authorization_endpoint").asString()).isEqualTo(ISSUER + "/oauth2/authorize");
         assertThat(doc.get("jwks_uri").asString()).isEqualTo(ISSUER + "/oauth2/jwks");
@@ -89,7 +96,8 @@ class OAuthFlowIntegrationTest {
     @Test
     void 로그인하지_않은_브라우저의_인가_요청은_로그인_화면으로() throws Exception {
         Pkce pkce = new Pkce();
-        MvcResult result = mvc.perform(authorize(pkce)).andExpect(status().isFound()).andReturn();
+        MvcResult result =
+                mvc.perform(authorize(pkce)).andExpect(status().isFound()).andReturn();
         assertThat(location(result)).isEqualTo("/signin");
     }
 
@@ -108,8 +116,11 @@ class OAuthFlowIntegrationTest {
         assertThat(id.getAudience()).containsExactly(CLIENT);
         // 화면에 보일 로그인 아이디는 ID token 에만
         assertThat(id.getClaimAsString("preferred_username")).isEqualTo(loginId);
-        assertThat(id.getClaimAsString("nickname")).isEqualTo(jdbc.sql("select nickname from users where id = ?")
-                .param(userId).query(String.class).single());
+        assertThat(id.getClaimAsString("nickname"))
+                .isEqualTo(jdbc.sql("select nickname from users where id = ?")
+                        .param(userId)
+                        .query(String.class)
+                        .single());
         assertThat(access.hasClaim("nickname")).isFalse();
         assertThat(access.hasClaim("preferred_username")).isFalse();
         // SSO 세션 식별자: 세션 id 의 SHA-256 base64url (ADR 0034). 쿠키 값(세션 id)은 아니다
@@ -123,9 +134,13 @@ class OAuthFlowIntegrationTest {
     void refresh_는_새_refresh_token_으로_바꾸고_역할_변경을_반영하며_만료는_늘리지_않는다() throws Exception {
         Tokens first = loginAndExchange();
         java.time.Instant loginExpiry = refreshExpiry();
-        jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN')").param(userId).update();
+        jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN')")
+                .param(userId)
+                .update();
 
-        JsonNode refreshed = json(mvc.perform(refresh(first.refreshToken())).andExpect(status().isOk()).andReturn());
+        JsonNode refreshed = json(mvc.perform(refresh(first.refreshToken()))
+                .andExpect(status().isOk())
+                .andReturn());
         // 회전한다 (ADR 0031)
         String second = refreshed.get("refresh_token").asString();
         assertThat(second).isNotBlank().isNotEqualTo(first.refreshToken());
@@ -134,7 +149,8 @@ class OAuthFlowIntegrationTest {
         // 로그인부터 refresh-token-ttl 이 절대 상한: 새 토큰도 처음 토큰과 같은 때 끝난다
         assertThat(refreshExpiry()).isEqualTo(loginExpiry);
 
-        JsonNode third = json(mvc.perform(refresh(second)).andExpect(status().isOk()).andReturn());
+        JsonNode third =
+                json(mvc.perform(refresh(second)).andExpect(status().isOk()).andReturn());
         assertThat(third.get("refresh_token").asString()).isNotEqualTo(second);
         assertThat(refreshExpiry()).isEqualTo(loginExpiry);
     }
@@ -143,8 +159,11 @@ class OAuthFlowIntegrationTest {
     void 이미_바뀐_refresh_token_이_다시_오면_그_로그인의_토큰을_모두_끊는다() throws Exception {
         Tokens stolen = loginAndExchange();
         Tokens otherDevice = loginAndExchange();
-        String current = json(mvc.perform(refresh(stolen.refreshToken())).andExpect(status().isOk()).andReturn())
-                .get("refresh_token").asString();
+        String current = json(mvc.perform(refresh(stolen.refreshToken()))
+                        .andExpect(status().isOk())
+                        .andReturn())
+                .get("refresh_token")
+                .asString();
 
         // 탈취한 옛 토큰으로 갱신 → 거절, 그 인가 기록이 지워져 정상 사용자의 최신 토큰도 더 쓸 수 없다
         mvc.perform(refresh(stolen.refreshToken())).andExpect(status().isBadRequest());
@@ -161,9 +180,33 @@ class OAuthFlowIntegrationTest {
     }
 
     @Test
+    void userinfo_는_토큰을_만든_뒤_바꾼_닉네임을_바로_주고_정지된_사용자는_401() throws Exception {
+        Tokens tokens = loginAndExchange();
+        jdbc.sql("update users set nickname = '새이름' where id = ?").param(userId).update();
+
+        JsonNode info =
+                json(mvc.perform(userInfo(tokens)).andExpect(status().isOk()).andReturn());
+        assertThat(info.get("sub").asString()).isEqualTo(userId.toString());
+        assertThat(info.get("nickname").asString()).isEqualTo("새이름");
+        assertThat(info.get("preferred_username").asString()).isEqualTo(loginId);
+        assertThat(info.size()).isEqualTo(3);
+
+        jdbc.sql("update users set status = 'SUSPENDED' where id = ?")
+                .param(userId)
+                .update();
+        mvc.perform(userInfo(tokens)).andExpect(status().isUnauthorized());
+    }
+
+    private static MockHttpServletRequestBuilder userInfo(Tokens tokens) {
+        return get("/userinfo").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken());
+    }
+
+    @Test
     void 정지된_사용자는_refresh_가_거절된다() throws Exception {
         Tokens tokens = loginAndExchange();
-        jdbc.sql("update users set status = 'SUSPENDED' where id = ?").param(userId).update();
+        jdbc.sql("update users set status = 'SUSPENDED' where id = ?")
+                .param(userId)
+                .update();
 
         mvc.perform(refresh(tokens.refreshToken())).andExpect(status().isBadRequest());
     }
@@ -185,9 +228,11 @@ class OAuthFlowIntegrationTest {
             Browser attacker = new Browser("198.51.100.7");
             assertThat(location(attacker.submitLogin(loginId, "wrong-pass"))).isEqualTo("/signin?error");
         }
-        assertThat(location(new Browser("198.51.100.7").submitLogin(loginId, "password1"))).isEqualTo("/signin?error=locked");
+        assertThat(location(new Browser("198.51.100.7").submitLogin(loginId, "password1")))
+                .isEqualTo("/signin?error=locked");
         // 앞단(믿는 프록시 127.0.0.1)이 붙인 X-Forwarded-For 맨 오른쪽이 클라이언트다. 맨 왼쪽은 위조할 수 있어 보지 않는다
-        assertThat(location(new Browser("198.51.100.7, 203.0.113.1").submitLogin(loginId, "password1"))).doesNotContain("error");
+        assertThat(location(new Browser("198.51.100.7, 203.0.113.1").submitLogin(loginId, "password1")))
+                .doesNotContain("error");
     }
 
     @Test
@@ -217,7 +262,9 @@ class OAuthFlowIntegrationTest {
                 .queryParam("id_token_hint", tokens.idToken())
                 .queryParam("post_logout_redirect_uri", "http://localhost:5173/")
                 .queryParam("state", "s1")
-                .encode().build().toUri()));
+                .encode()
+                .build()
+                .toUri()));
         assertThat(logout.getResponse().getStatus()).isEqualTo(302);
         assertThat(location(logout)).isEqualTo("http://localhost:5173/?state=s1");
 
@@ -236,12 +283,20 @@ class OAuthFlowIntegrationTest {
         String csrf = browser.csrfToken();
         String newLoginId = "n" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
 
-        MvcResult signedUp = browser.perform(post("/signup").param("loginId", newLoginId).param("password", "password1")
+        MvcResult signedUp = browser.perform(post("/signup")
+                .param("loginId", newLoginId)
+                .param("password", "password1")
                 .param("_csrf", csrf));
         assertThat(location(signedUp)).startsWith("/oauth2/authorize?");
-        UUID newUserId = jdbc.sql("select id from users where login_id = ?").param(newLoginId).query(UUID.class).single();
-        assertThat(jdbc.sql("select count(*) from outbox where aggregateid = ?").param(newUserId.toString())
-                .query(Long.class).single()).isEqualTo(1);
+        UUID newUserId = jdbc.sql("select id from users where login_id = ?")
+                .param(newLoginId)
+                .query(UUID.class)
+                .single();
+        assertThat(jdbc.sql("select count(*) from outbox where aggregateid = ?")
+                        .param(newUserId.toString())
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
 
         MvcResult code = browser.perform(get(URI.create(location(signedUp))).accept(MediaType.TEXT_HTML));
         assertThat(location(code)).startsWith(REDIRECT + "?code=");
@@ -251,23 +306,31 @@ class OAuthFlowIntegrationTest {
     void 가입_폼의_중복_아이디는_register_error_로() throws Exception {
         Browser browser = new Browser();
         String csrf = browser.csrfToken();
-        MvcResult result = browser.perform(post("/signup").param("loginId", loginId).param("password", "password1")
+        MvcResult result = browser.perform(post("/signup")
+                .param("loginId", loginId)
+                .param("password", "password1")
                 .param("_csrf", csrf));
         assertThat(location(result)).isEqualTo("register?error=duplicate");
     }
 
     @Test
     void Gateway_키가_아닌_키로_서명한_client_assertion_이나_시크릿으로는_토큰을_받을_수_없다() throws Exception {
-        mvc.perform(post("/oauth2/token").with(ClientAssertions.forgedClientAssertion(CLIENT, ISSUER))
-                        .param("grant_type", "refresh_token").param("refresh_token", "x"))
+        mvc.perform(post("/oauth2/token")
+                        .with(ClientAssertions.forgedClientAssertion(CLIENT, ISSUER))
+                        .param("grant_type", "refresh_token")
+                        .param("refresh_token", "x"))
                 .andExpect(status().isUnauthorized());
         // 공유 시크릿(client_secret_basic)은 더 받지 않는다 (ADR 0033)
-        mvc.perform(post("/oauth2/token").with(httpBasic(CLIENT, "test-web-secret"))
-                        .param("grant_type", "refresh_token").param("refresh_token", "x"))
+        mvc.perform(post("/oauth2/token")
+                        .with(httpBasic(CLIENT, "test-web-secret"))
+                        .param("grant_type", "refresh_token")
+                        .param("refresh_token", "x"))
                 .andExpect(status().isUnauthorized());
         // aud 가 SAS issuer 가 아니면(내부 토큰 주소 등) 거절
-        mvc.perform(post("/oauth2/token").with(ClientAssertions.clientAssertion(CLIENT, "http://auth-service:8086/oauth2/token"))
-                        .param("grant_type", "refresh_token").param("refresh_token", "x"))
+        mvc.perform(post("/oauth2/token")
+                        .with(ClientAssertions.clientAssertion(CLIENT, "http://auth-service:8086/oauth2/token"))
+                        .param("grant_type", "refresh_token")
+                        .param("refresh_token", "x"))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -277,35 +340,55 @@ class OAuthFlowIntegrationTest {
         Browser browser = new Browser();
         Pkce pkce = new Pkce();
         URI authorize = UriComponentsBuilder.fromPath("/oauth2/authorize")
-                .queryParam("response_type", "code").queryParam("client_id", "scripts")
-                .queryParam("redirect_uri", redirect).queryParam("scope", "openid").queryParam("state", "s")
-                .queryParam("code_challenge", pkce.challenge()).queryParam("code_challenge_method", "S256")
-                .encode().build().toUri();
-        assertThat(location(browser.perform(get(authorize).accept(MediaType.TEXT_HTML)))).isEqualTo("/signin");
+                .queryParam("response_type", "code")
+                .queryParam("client_id", "scripts")
+                .queryParam("redirect_uri", redirect)
+                .queryParam("scope", "openid")
+                .queryParam("state", "s")
+                .queryParam("code_challenge", pkce.challenge())
+                .queryParam("code_challenge_method", "S256")
+                .encode()
+                .build()
+                .toUri();
+        assertThat(location(browser.perform(get(authorize).accept(MediaType.TEXT_HTML))))
+                .isEqualTo("/signin");
         String saved = location(browser.submitLogin(loginId, "password1"));
         String callback = location(browser.perform(get(URI.create(saved)).accept(MediaType.TEXT_HTML)));
         assertThat(callback).startsWith(redirect + "?code=");
-        String code = UriComponentsBuilder.fromUriString(callback).build().getQueryParams().getFirst("code");
+        String code = UriComponentsBuilder.fromUriString(callback)
+                .build()
+                .getQueryParams()
+                .getFirst("code");
 
         // PKCE 없이(verifier 틀림) 바꾸면 거절
-        mvc.perform(post("/oauth2/token").param("client_id", "scripts").param("grant_type", "authorization_code")
+        mvc.perform(post("/oauth2/token")
+                        .param("client_id", "scripts")
+                        .param("grant_type", "authorization_code")
                         .param("code", java.net.URLDecoder.decode(code, StandardCharsets.UTF_8))
-                        .param("redirect_uri", redirect).param("code_verifier", "wrong-verifier-" + UUID.randomUUID()))
+                        .param("redirect_uri", redirect)
+                        .param("code_verifier", "wrong-verifier-" + UUID.randomUUID()))
                 .andExpect(status().isBadRequest());
         // 위에서 코드를 한 번 썼으니 새로 받는다
         String saved2 = location(browser.perform(get(authorize).accept(MediaType.TEXT_HTML)));
-        String code2 = UriComponentsBuilder.fromUriString(saved2).build().getQueryParams().getFirst("code");
-        JsonNode token = json(mvc.perform(post("/oauth2/token").param("client_id", "scripts")
+        String code2 = UriComponentsBuilder.fromUriString(saved2)
+                .build()
+                .getQueryParams()
+                .getFirst("code");
+        JsonNode token = json(mvc.perform(post("/oauth2/token")
+                        .param("client_id", "scripts")
                         .param("grant_type", "authorization_code")
                         .param("code", java.net.URLDecoder.decode(code2, StandardCharsets.UTF_8))
-                        .param("redirect_uri", redirect).param("code_verifier", pkce.verifier()))
-                .andExpect(status().isOk()).andReturn());
+                        .param("redirect_uri", redirect)
+                        .param("code_verifier", pkce.verifier()))
+                .andExpect(status().isOk())
+                .andReturn());
 
         Jwt access = decode(token.get("access_token").asString());
         assertThat(access.getSubject()).isEqualTo(userId.toString());
         assertThat(access.getClaimAsStringList("roles")).containsExactly("USER");
         // Bearer 로 쓰는 토큰도 기기의 sid 를 갖는다: 그 기기를 로그아웃하면 Gateway 가 거절한다 (ADR 0038)
-        assertThat(access.getClaimAsString("sid")).hasSize(43)
+        assertThat(access.getClaimAsString("sid"))
+                .hasSize(43)
                 .isEqualTo(decode(token.get("id_token").asString()).getClaimAsString("sid"));
         assertThat(token.has("refresh_token")).isFalse();
     }
@@ -324,7 +407,8 @@ class OAuthFlowIntegrationTest {
         assertThat(devices.get(1).get("current").asBoolean()).isFalse();
 
         // CSRF 토큰(헤더) 없이 지우면 403
-        assertThat(laptop.perform(delete("/sessions/" + phoneId)).getResponse().getStatus()).isEqualTo(403);
+        assertThat(laptop.perform(delete("/sessions/" + phoneId)).getResponse().getStatus())
+                .isEqualTo(403);
         MvcResult deleted = laptop.perform(delete("/sessions/" + phoneId).header("X-CSRF-TOKEN", laptop.csrfToken()));
         assertThat(deleted.getResponse().getStatus()).isEqualTo(204);
 
@@ -336,7 +420,8 @@ class OAuthFlowIntegrationTest {
         // 그 기기의 Gateway 세션도 끝나게 두 클라이언트에 그 기기의 sid 로 알렸다 (ADR 0034)
         String phoneSid = decode(phoneTokens.idToken()).getClaimAsString("sid");
         assertThat(phoneSid).isNotEqualTo(decode(laptopTokens.idToken()).getClaimAsString("sid"));
-        assertThat(logoutsOfThisUser()).containsExactlyInAnyOrder("gateway-web " + phoneSid, "gateway-admin " + phoneSid);
+        assertThat(logoutsOfThisUser())
+                .containsExactlyInAnyOrder("gateway-web " + phoneSid, "gateway-admin " + phoneSid);
     }
 
     @Test
@@ -347,9 +432,13 @@ class OAuthFlowIntegrationTest {
 
         String csrf = mine.csrfToken();
         assertThat(mine.perform(delete("/sessions/" + current).header("X-CSRF-TOKEN", csrf))
-                .getResponse().getStatus()).isEqualTo(400);
+                        .getResponse()
+                        .getStatus())
+                .isEqualTo(400);
         assertThat(mine.perform(delete("/sessions/" + UUID.randomUUID()).header("X-CSRF-TOKEN", csrf))
-                .getResponse().getStatus()).isEqualTo(404);
+                        .getResponse()
+                        .getStatus())
+                .isEqualTo(404);
     }
 
     @Test
@@ -360,30 +449,38 @@ class OAuthFlowIntegrationTest {
         Tokens other2 = new Browser().loginAndExchange(loginId, "password1");
 
         assertThat(mine.perform(delete("/sessions").header("X-CSRF-TOKEN", mine.csrfToken()))
-                .getResponse().getStatus()).isEqualTo(204);
+                        .getResponse()
+                        .getStatus())
+                .isEqualTo(204);
 
         mvc.perform(refresh(other1.refreshToken())).andExpect(status().isBadRequest());
         mvc.perform(refresh(other2.refreshToken())).andExpect(status().isBadRequest());
         mvc.perform(refresh(mineTokens.refreshToken())).andExpect(status().isOk());
         String sid1 = decode(other1.idToken()).getClaimAsString("sid");
         String sid2 = decode(other2.idToken()).getClaimAsString("sid");
-        assertThat(logoutsOfThisUser()).containsExactlyInAnyOrder("gateway-web " + sid1, "gateway-admin " + sid1,
-                "gateway-web " + sid2, "gateway-admin " + sid2);
+        assertThat(logoutsOfThisUser())
+                .containsExactlyInAnyOrder(
+                        "gateway-web " + sid1, "gateway-admin " + sid1, "gateway-web " + sid2, "gateway-admin " + sid2);
     }
 
     @Test
     void 인증_화면에_바로_온_브라우저는_로그인_안_했으면_로그인_화면_했으면_역할_화면으로() throws Exception {
         Browser browser = new Browser();
-        assertThat(location(browser.perform(get("/login").accept(MediaType.TEXT_HTML)))).isEqualTo("/signin");
+        assertThat(location(browser.perform(get("/login").accept(MediaType.TEXT_HTML))))
+                .isEqualTo("/signin");
         // GET /login 을 저장하지 않아 로그인 뒤에는 역할 화면으로 바로 (GET /login 으로 되돌아오지 않는다)
         assertThat(location(browser.submitLogin(loginId, "password1"))).isEqualTo("http://localhost:5173/");
         // 이미 로그인한 브라우저는 로그인 창 대신 역할 화면으로
-        assertThat(location(browser.perform(get("/login").accept(MediaType.TEXT_HTML)))).isEqualTo("http://localhost:5173/");
+        assertThat(location(browser.perform(get("/login").accept(MediaType.TEXT_HTML))))
+                .isEqualTo("http://localhost:5173/");
 
-        jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN')").param(userId).update();
+        jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN')")
+                .param(userId)
+                .update();
         Browser admin = new Browser();
         admin.submitLogin(loginId, "password1");
-        assertThat(location(admin.perform(get("/login").accept(MediaType.TEXT_HTML)))).isEqualTo("http://localhost:5174/");
+        assertThat(location(admin.perform(get("/login").accept(MediaType.TEXT_HTML))))
+                .isEqualTo("http://localhost:5174/");
     }
 
     @Test
@@ -399,10 +496,12 @@ class OAuthFlowIntegrationTest {
         mvc.perform(get("/sessions").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
 
         Browser browser = new Browser();
-        assertThat(location(browser.perform(get("/sessions/login").accept(MediaType.TEXT_HTML)))).isEqualTo("/signin");
+        assertThat(location(browser.perform(get("/sessions/login").accept(MediaType.TEXT_HTML))))
+                .isEqualTo("/signin");
         String back = location(browser.submitLogin(loginId, "password1"));
         assertThat(back).startsWith("http://localhost/sessions/login");
-        assertThat(location(browser.perform(get(URI.create(back)).accept(MediaType.TEXT_HTML)))).isEqualTo("/devices");
+        assertThat(location(browser.perform(get(URI.create(back)).accept(MediaType.TEXT_HTML))))
+                .isEqualTo("/devices");
     }
 
     @Test
@@ -414,22 +513,29 @@ class OAuthFlowIntegrationTest {
         laptop.perform(get(UriComponentsBuilder.fromPath("/connect/logout")
                 .queryParam("id_token_hint", laptopTokens.idToken())
                 .queryParam("post_logout_redirect_uri", "http://localhost:5173/")
-                .encode().build().toUri()));
+                .encode()
+                .build()
+                .toUri()));
 
         mvc.perform(refresh(laptopTokens.refreshToken())).andExpect(status().isBadRequest());
         mvc.perform(refresh(phoneTokens.refreshToken())).andExpect(status().isOk());
         // 우리가 넣은 sid 로도 SAS 가 id_token_hint 를 받았고(위 로그아웃이 됐다), 같은 브라우저의 다른 화면도 끝내게 알렸다
         String laptopSid = decode(laptopTokens.idToken()).getClaimAsString("sid");
-        assertThat(logoutsOfThisUser()).containsExactlyInAnyOrder("gateway-web " + laptopSid, "gateway-admin " + laptopSid);
+        assertThat(logoutsOfThisUser())
+                .containsExactlyInAnyOrder("gateway-web " + laptopSid, "gateway-admin " + laptopSid);
     }
 
     @Test
     void refresh_로_받은_ID_token_access_token_도_로그인_때와_같은_sid_다() throws Exception {
         Tokens tokens = loginAndExchange();
-        JsonNode refreshed = json(mvc.perform(refresh(tokens.refreshToken())).andExpect(status().isOk()).andReturn());
+        JsonNode refreshed = json(mvc.perform(refresh(tokens.refreshToken()))
+                .andExpect(status().isOk())
+                .andReturn());
         String sid = decode(tokens.idToken()).getClaimAsString("sid");
-        assertThat(decode(refreshed.get("id_token").asString()).getClaimAsString("sid")).isEqualTo(sid);
-        assertThat(decode(refreshed.get("access_token").asString()).getClaimAsString("sid")).isEqualTo(sid);
+        assertThat(decode(refreshed.get("id_token").asString()).getClaimAsString("sid"))
+                .isEqualTo(sid);
+        assertThat(decode(refreshed.get("access_token").asString()).getClaimAsString("sid"))
+                .isEqualTo(sid);
     }
 
     // ---- helpers ----
@@ -447,14 +553,19 @@ class OAuthFlowIntegrationTest {
             if (!userId.toString().equals(token.getSubject())) {
                 continue;
             }
-            JWKSet keys = JWKSet.parse(mvc.perform(get("/oauth2/jwks")).andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString());
+            JWKSet keys = JWKSet.parse(mvc.perform(get("/oauth2/jwks"))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString());
             RSAKey key = (RSAKey) keys.getKeyByKeyId(jwt.getHeader().getKeyID());
-            assertThat(jwt.verify(new com.nimbusds.jose.crypto.RSASSAVerifier(key.toRSAPublicKey()))).isTrue();
+            assertThat(jwt.verify(new com.nimbusds.jose.crypto.RSASSAVerifier(key.toRSAPublicKey())))
+                    .isTrue();
             assertThat(jwt.getHeader().getType().getType()).isEqualTo("logout+jwt");
             assertThat(token.getIssuer()).isEqualTo(ISSUER);
             assertThat(token.getAudience()).containsExactly(entry.getKey());
-            assertThat(token.getJSONObjectClaim("events")).containsOnlyKeys("http://schemas.openid.net/event/backchannel-logout");
+            assertThat(token.getJSONObjectClaim("events"))
+                    .containsOnlyKeys("http://schemas.openid.net/event/backchannel-logout");
             assertThat(token.getJWTID()).isNotBlank();
             assertThat(token.getClaims()).doesNotContainKey("nonce");
             result.add(entry.getKey() + " " + token.getStringClaim("sid"));
@@ -469,12 +580,17 @@ class OAuthFlowIntegrationTest {
     /** 이 사용자의 (하나뿐인) 인가 기록의 refresh token 만료 */
     private java.time.Instant refreshExpiry() {
         return jdbc.sql("select refresh_token_expires_at from oauth2_authorization where principal_name = ?")
-                .param(userId.toString()).query(java.time.OffsetDateTime.class).single().toInstant();
+                .param(userId.toString())
+                .query(java.time.OffsetDateTime.class)
+                .single()
+                .toInstant();
     }
 
     private long authorizations() {
         return jdbc.sql("select count(*) from oauth2_authorization where principal_name = ?")
-                .param(userId.toString()).query(Long.class).single();
+                .param(userId.toString())
+                .query(Long.class)
+                .single();
     }
 
     // SAS 는 GET 인가 요청의 값을 쿼리 문자열에서 읽는다
@@ -487,19 +603,27 @@ class OAuthFlowIntegrationTest {
                 .queryParam("state", "st-" + UUID.randomUUID())
                 .queryParam("code_challenge", pkce.challenge())
                 .queryParam("code_challenge_method", "S256")
-                .encode().build().toUri();
+                .encode()
+                .build()
+                .toUri();
         return get(uri).accept(MediaType.TEXT_HTML);
     }
 
     static MockHttpServletRequestBuilder refresh(String refreshToken) {
-        return post("/oauth2/token").with(ClientAssertions.clientAssertion(CLIENT, ISSUER))
-                .param("grant_type", "refresh_token").param("refresh_token", refreshToken);
+        return post("/oauth2/token")
+                .with(ClientAssertions.clientAssertion(CLIENT, ISSUER))
+                .param("grant_type", "refresh_token")
+                .param("refresh_token", refreshToken);
     }
 
     private Jwt decode(String token) throws Exception {
-        JWKSet keys = JWKSet.parse(mvc.perform(get("/oauth2/jwks")).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString());
-        RSAKey key = (RSAKey) keys.getKeyByKeyId(SignedJWT.parse(token).getHeader().getKeyID());
+        JWKSet keys = JWKSet.parse(mvc.perform(get("/oauth2/jwks"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+        RSAKey key =
+                (RSAKey) keys.getKeyByKeyId(SignedJWT.parse(token).getHeader().getKeyID());
         assertThat(key).isNotNull();
         assertThat(key.isPrivate()).isFalse();
         return NimbusJwtDecoder.withPublicKey(key.toRSAPublicKey()).build().decode(token);
@@ -513,8 +637,7 @@ class OAuthFlowIntegrationTest {
         return JSON.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
-    record Tokens(String accessToken, String refreshToken, String idToken) {
-    }
+    record Tokens(String accessToken, String refreshToken, String idToken) {}
 
     record Pkce(String verifier) {
         Pkce() {
@@ -523,7 +646,8 @@ class OAuthFlowIntegrationTest {
 
         String challenge() {
             try {
-                byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
+                byte[] digest =
+                        MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
                 return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
             } catch (Exception e) {
                 throw new IllegalStateException(e);
@@ -571,7 +695,10 @@ class OAuthFlowIntegrationTest {
 
         MvcResult submitLogin(String id, String password) throws Exception {
             String csrf = csrfToken();
-            return perform(post("/login").param("username", id).param("password", password).param("_csrf", csrf));
+            return perform(post("/login")
+                    .param("username", id)
+                    .param("password", password)
+                    .param("_csrf", csrf));
         }
 
         Tokens loginAndExchange(String id, String password) throws Exception {
@@ -584,15 +711,22 @@ class OAuthFlowIntegrationTest {
             MvcResult authorized = perform(get(URI.create(saved)).accept(MediaType.TEXT_HTML));
             String callback = location(authorized);
             assertThat(callback).startsWith(REDIRECT + "?code=");
-            String code = UriComponentsBuilder.fromUriString(callback).build().getQueryParams().getFirst("code");
+            String code = UriComponentsBuilder.fromUriString(callback)
+                    .build()
+                    .getQueryParams()
+                    .getFirst("code");
 
-            JsonNode token = json(mvc.perform(post("/oauth2/token").with(ClientAssertions.clientAssertion(CLIENT, ISSUER))
+            JsonNode token = json(mvc.perform(post("/oauth2/token")
+                            .with(ClientAssertions.clientAssertion(CLIENT, ISSUER))
                             .param("grant_type", "authorization_code")
                             .param("code", java.net.URLDecoder.decode(code, StandardCharsets.UTF_8))
                             .param("redirect_uri", REDIRECT)
                             .param("code_verifier", pkce.verifier()))
-                    .andExpect(status().isOk()).andReturn());
-            return new Tokens(token.get("access_token").asString(), token.get("refresh_token").asString(),
+                    .andExpect(status().isOk())
+                    .andReturn());
+            return new Tokens(
+                    token.get("access_token").asString(),
+                    token.get("refresh_token").asString(),
                     token.get("id_token").asString());
         }
     }

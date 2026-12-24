@@ -160,7 +160,7 @@ export function AccountPage({
                     async () => {
                       await changeNickname(state.csrf, nickname);
                     },
-                    "닉네임을 바꿨습니다. 다른 화면에는 15분 안에 보입니다.",
+                    "닉네임을 바꿨습니다.",
                   );
                 }}
               >

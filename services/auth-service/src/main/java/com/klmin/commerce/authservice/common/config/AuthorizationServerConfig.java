@@ -2,6 +2,9 @@ package com.klmin.commerce.authservice.common.config;
 
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,6 +17,7 @@ import org.springframework.security.authentication.LockedException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
@@ -22,15 +26,16 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.oidc.web.authentication.OidcLogoutAuthenticationSuccessHandler;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.ExceptionMappingAuthenticationFailureHandler;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.logout.CompositeLogoutHandler;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
@@ -42,9 +47,6 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.session.web.http.CookieSerializer;
 import org.springframework.session.web.http.DefaultCookieSerializer;
-
-import java.util.List;
-import java.util.Map;
 
 /**
  * OIDC 인가 서버(Spring Authorization Server)와 로그인 화면의 보안 설정 (ADR 0017, 설계 문서 4·7절). 필터 체인 둘 (순서 1·3. 2번은 소셜 로그인, {@code SocialLoginConfig}):
@@ -64,23 +66,30 @@ public class AuthorizationServerConfig {
 
     @Bean
     @Order(1)
-    SecurityFilterChain authorizationServerFilterChain(HttpSecurity http, JWKSource<SecurityContext> jwkSource,
-                                                       LogoutHandler ssoLogoutHandler,
-                                                       AuthorizationServerSettings settings) throws Exception {
+    SecurityFilterChain authorizationServerFilterChain(
+            HttpSecurity http,
+            JWKSource<SecurityContext> jwkSource,
+            LogoutHandler ssoLogoutHandler,
+            AuthorizationServerSettings settings,
+            Function<OidcUserInfoAuthenticationContext, OidcUserInfo> userInfo)
+            throws Exception {
         OidcLogoutAuthenticationSuccessHandler logoutSuccess = new OidcLogoutAuthenticationSuccessHandler();
         // 인가 기록을 먼저 지우고(로그인 사용자가 필요) 세션을 끝낸다
-        logoutSuccess.setLogoutHandler(new CompositeLogoutHandler(ssoLogoutHandler, new SecurityContextLogoutHandler()));
-        NimbusJwtDecoder userInfoDecoder = NimbusJwtDecoder.withJwkSource(jwkSource).build();
+        logoutSuccess.setLogoutHandler(
+                new CompositeLogoutHandler(ssoLogoutHandler, new SecurityContextLogoutHandler()));
+        NimbusJwtDecoder userInfoDecoder =
+                NimbusJwtDecoder.withJwkSource(jwkSource).build();
         userInfoDecoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(settings.getIssuer()));
-        http
-                .oauth2AuthorizationServer(as -> {
+        http.oauth2AuthorizationServer(as -> {
                     http.securityMatcher(as.getEndpointsMatcher());
-                    as.oidc(oidc -> oidc.logoutEndpoint(logout -> logout.logoutResponseHandler(logoutSuccess)));
+                    as.oidc(oidc -> oidc.userInfoEndpoint(endpoint -> endpoint.userInfoMapper(userInfo))
+                            .logoutEndpoint(logout -> logout.logoutResponseHandler(logoutSuccess)));
                 })
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 // 브라우저(HTML)는 로그인 화면으로. 주소는 앱 기준이라 경로 방식에서는 앞 경로가 붙는다
                 .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(
-                        new LoginUrlAuthenticationEntryPoint("/signin"), new MediaTypeRequestMatcher(MediaType.TEXT_HTML)))
+                        new LoginUrlAuthenticationEntryPoint("/signin"),
+                        new MediaTypeRequestMatcher(MediaType.TEXT_HTML)))
                 // /userinfo 는 SAS 가 발급한 access token 으로
                 .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.decoder(userInfoDecoder)));
         return http.build();
@@ -106,8 +115,8 @@ public class AuthorizationServerConfig {
     }
 
     @Bean
-    OAuth2AuthorizationConsentService authorizationConsentService(JdbcTemplate jdbc,
-                                                                  RegisteredClientRepository clients) {
+    OAuth2AuthorizationConsentService authorizationConsentService(
+            JdbcTemplate jdbc, RegisteredClientRepository clients) {
         return new JdbcOAuth2AuthorizationConsentService(jdbc, clients);
     }
 
@@ -147,8 +156,8 @@ public class AuthorizationServerConfig {
 
     @Bean
     @Order(3)
-    SecurityFilterChain loginFilterChain(HttpSecurity http, RoleHome roleHome,
-                                         SessionAuthenticationStrategy deviceLoginRecorder) throws Exception {
+    SecurityFilterChain loginFilterChain(
+            HttpSecurity http, RoleHome roleHome, SessionAuthenticationStrategy deviceLoginRecorder) throws Exception {
         RoleHomeSuccessHandler success = new RoleHomeSuccessHandler(roleHome);
         ExceptionMappingAuthenticationFailureHandler failure = new ExceptionMappingAuthenticationFailureHandler();
         failure.setDefaultFailureUrl("/signin?error");
@@ -157,25 +166,33 @@ public class AuthorizationServerConfig {
         // /sessions/login·/account/login 은 브라우저가 여는 주소라 로그인 화면으로(로그인 뒤 돌아온다)
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
         RequestMatcher screenApi = new AndRequestMatcher(
-                new OrRequestMatcher(paths.matcher("/sessions"), paths.matcher("/sessions/*"), paths.matcher("/account/**")),
-                new NegatedRequestMatcher(new OrRequestMatcher(paths.matcher("/sessions/login"), paths.matcher("/account/login"))));
-        return http
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/csrf").permitAll()
+                new OrRequestMatcher(
+                        paths.matcher("/sessions"), paths.matcher("/sessions/*"), paths.matcher("/account/**")),
+                new NegatedRequestMatcher(
+                        new OrRequestMatcher(paths.matcher("/sessions/login"), paths.matcher("/account/login"))));
+        return http.authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.GET, "/csrf")
+                        .permitAll()
                         // 인증 화면에 바로 온 브라우저: 로그인했으면 역할 화면, 아니면 로그인 화면 (SignInController)
-                        .requestMatchers(HttpMethod.GET, "/login").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/signup").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/login")
+                        .permitAll()
+                        .requestMatchers(HttpMethod.POST, "/signup")
+                        .permitAll()
                         // 가입 화면의 인증 코드 메일 (ADR 0044). CSRF 토큰은 필요하다
-                        .requestMatchers(HttpMethod.POST, "/account/email-codes").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/account/email-codes")
+                        .permitAll()
                         // 비밀번호 재설정: 로그인하지 못하는 사람이 쓴다. 확인은 메일로 받은 코드로
-                        .requestMatchers(HttpMethod.POST, "/account/password-resets", "/account/password-resets/codes").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/account/password-resets", "/account/password-resets/codes")
+                        .permitAll()
                         // 소셜 첫 로그인의 가입 마무리: 대상은 이 세션에 둔 소셜 로그인 결과뿐이다. 끈 회사의 /social/authorization/* 은 404
-                        .requestMatchers("/social/**").permitAll()
-                        .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
-                        .requestMatchers("/error").permitAll()
-                        .anyRequest().authenticated())
-                .formLogin(form -> form
-                        .loginPage("/signin")
+                        .requestMatchers("/social/**")
+                        .permitAll()
+                        .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus")
+                        .permitAll()
+                        .requestMatchers("/error")
+                        .permitAll()
+                        .anyRequest()
+                        .authenticated())
+                .formLogin(form -> form.loginPage("/signin")
                         .loginProcessingUrl("/login")
                         .successHandler(success)
                         .failureHandler(failure)
@@ -183,8 +200,8 @@ public class AuthorizationServerConfig {
                 .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), screenApi))
                 // 로그인하면 세션 id 를 바꾸고(세션 고정 방지) 그 세션을 기기로 남긴다 (후속 5-6)
-                .sessionManagement(session -> session.sessionAuthenticationStrategy(
-                        new CompositeSessionAuthenticationStrategy(
+                .sessionManagement(
+                        session -> session.sessionAuthenticationStrategy(new CompositeSessionAuthenticationStrategy(
                                 List.of(new ChangeSessionIdAuthenticationStrategy(), deviceLoginRecorder))))
                 .logout(logout -> logout.disable())
                 .httpBasic(basic -> basic.disable())
