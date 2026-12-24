@@ -8,7 +8,7 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 
-/** SMTP 발송. 로컬·CI 는 Mailpit(밖으로 나가지 않고 화면·API 로 본다) */
+/** SMTP 발송. 로컬·CI 는 Mailpit(밖으로 나가지 않고 화면·API 로 본다), EC2 는 Resend (ADR 0044 7절) */
 @Component
 @ConditionalOnProperty(name = "auth.mail.sender", havingValue = "smtp")
 class SmtpMailSender implements MailSenderPort {

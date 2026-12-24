@@ -52,3 +52,8 @@ output "social_secret_params" {
   description = "social_providers 에 넣은 회사마다 client secret 을 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md)"
   value       = local.social_secret_params
 }
+
+output "smtp_password_param" {
+  description = "mail_smtp 를 쓰면 SMTP 비밀번호(Resend 는 API 키)를 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md). SES 면 null"
+  value       = var.mail_smtp != null ? local.smtp_password_param : null
+}

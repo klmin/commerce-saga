@@ -49,9 +49,15 @@ services:
       # infra/docker-compose.app.yml 의 값 + CloudFront 원본 주소(사이트 설정, ADR 0039). 로그인 잠금이 실제 사용자 IP 로 센다.
       # 연결 주소는 ALB(VPC 10.0.0.0/8) 또는 Docker 게이트웨이(172.16.0.0/12)라 둘 다 이 목록에 있다
       AUTH_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1,${CDN_TRUSTED_PROXIES:-}
-      # 이메일 인증·SES (ADR 0044). 사이트 설정(Terraform email_verification)이 없으면 꺼져 이메일 없이 가입한다
+      # 이메일 인증·메일 (ADR 0044). 사이트 설정(Terraform email_verification)이 없으면 꺼져 이메일 없이 가입한다.
+      # SMTP 비밀번호는 deploy.sh 가 SecureString 에서 읽은 secret.env. 밖으로 나가므로 TLS 가 아니면 보내지 않는다
       AUTH_EMAIL_VERIFICATION_ENABLED: ${EMAIL_VERIFICATION:-false}
       MAIL_SENDER: ${MAIL_SENDER:-smtp}
+      MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-localhost}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+      MAIL_SMTP_USERNAME: ${MAIL_SMTP_USERNAME:-}
+      MAIL_SMTP_PASSWORD: ${MAIL_SMTP_PASSWORD:-}
+      MAIL_SMTP_STARTTLS: "true"
       MAIL_SES_REGION: ${MAIL_SES_REGION:-}
       MAIL_FROM: ${MAIL_FROM:-no-reply@klmin.dev}
       # 소셜 로그인. client-id 는 사이트 설정(Terraform social_providers), 시크릿은 deploy.sh 가 SecureString 에서 읽은 secret.env.

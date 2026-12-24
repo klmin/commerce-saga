@@ -1,6 +1,6 @@
 # ADR 0042. EC2 앞단을 줄인다: CloudFront 하나 + ALB 가 Gateway·auth-service 로 바로, Caddy 는 뺀다
 
-- 상태: 제안 (2026-12-14)
+- 상태: 채택 (2026-12-24, 제안 2026-12-14). 42-1·42-2 를 실제 AWS 에 콘솔로 적용하고 `check-cdn.sh` 로 세 도메인을 확인함(2026-12-22, [PROGRESS 4-9절](../PROGRESS.md)). 4절의 "Gateway·auth-service 는 다시 만들고"는 [ADR 0046](0046-ec2-edge-rolling-port-pair.md) 이 대체
 - 날짜: 2026-12-14
 - 대체: [ADR 0039](0039-ec2-screens-cloudfront-s3.md) 2절 "도메인마다 배포 하나"·1절 "화면 하나씩", [ADR 0037](0037-ec2-host-mode.md) 2절 "EC2 는 Caddy 를 남긴다"
 - 잇는 것: [PROGRESS 4-8절](../PROGRESS.md) "서브도메인 고정 + EC2 Caddy 제거"(2026-12-09 처음 기록, ADR 0037 이 뒤집었던 것)
@@ -70,6 +70,8 @@ Caddy 가 빠지면 Gateway·auth-service 앞은 ALB 다. ALB 는 `X-Forwarded-F
 - `deploy/ec2/check-cdn.sh` 에 위조 헤더(`X-Forwarded-Host: evil.example`)를 보내 로그인 리다이렉트·issuer 가 바뀌지 않는지 확인을 더한다
 
 ### 4. 배포: Gateway·auth-service 는 다시 만들고, 안쪽 서비스는 롤링 그대로
+
+> 2026-12-24: Gateway·auth-service 도 롤링으로 바뀌었다([ADR 0046](0046-ec2-edge-rolling-port-pair.md)). 아래는 결정할 때의 내용이다.
 
 - Gateway·auth-service 는 호스트 포트를 쓰므로 두 개를 같이 띄울 수 없다. `deploy.sh` 는 이 둘을 **멈추고 다시 만든다**(graceful shutdown 40초 안에 처리 중 요청을 끝낸다)
 - 끊기는 시간 ≈ 앱 시작(수십 초) + ALB 가 healthy 로 보기까지. 헬스체크를 간격 5초·healthy 2번으로 줄여 약 1분 안쪽으로 둔다. 그동안 화면(S3)은 뜨고 API·로그인만 5xx 다

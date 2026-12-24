@@ -220,6 +220,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 32 | [비밀번호 재설정: 메일로 받은 코드로만 변경, 가입 여부를 알리지 않음, 바꾸면 모든 기기 로그아웃](docs/scenarios/32-password-reset.md) | 통과 (CI `e2e`) |
 | 33 | [소셜 로그인: 이메일 코드·닉네임으로 가입, 다음부터 바로 로그인, 가입된 이메일은 코드 확인 뒤 연결](docs/scenarios/33-social-login.md) | 통과 (로컬), CI `e2e` |
 | 34 | [내 계정: 닉네임 변경, 연결을 눌러야만 소셜 계정이 붙음, 다른 회원 것은 거절, 하나뿐인 로그인 수단은 해제 거절](docs/scenarios/34-my-account.md) | 통과 (로컬), CI `e2e` |
+| 35 | [EC2 배포 때 Gateway·auth-service 끊김: 호스트 포트 두 개를 번갈아 롤링, 바깥에서 1초마다 측정](docs/scenarios/35-ec2-edge-rolling.md) | 첫 배포 서비스마다 502 5건(예상), 끊김 0건은 다음 배포에서 확인 |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 

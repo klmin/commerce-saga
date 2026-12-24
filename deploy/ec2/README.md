@@ -289,9 +289,11 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 
 기본은 꺼짐: 이메일 없이 가입하고 비밀번호 찾기·소셜 버튼·내 계정 메뉴가 없다. 이메일 인증을 켠 뒤 소셜 회사를 하나씩 더할 수 있다(소셜 가입은 이메일 인증으로 끝난다).
 
-> **SES 샌드박스에서 켜면 검증된 도메인(`@klmin.dev`) 주소로만 가입된다.** 다른 주소는 메일이 거절되어 "메일을 보내지 못했습니다"가 나온다. 밖의 사람도 가입하게 하려면 샌드박스 해제가 먼저다(계정 관리자, SES 콘솔 → Account dashboard)
+메일은 Resend(SMTP)로 보낸다. SES 를 쓰려면 아래 "메일을 SES 로 보내기"를 본다.
 
-1. SES 준비: EC2 와 같은 리전에 `mail_from` 의 도메인 identity(DKIM 확인)
+1. Resend 준비: 가입 → Domains 에 `mail_from` 의 도메인 추가 → 나온 DNS 값(DKIM TXT, 반송 주소용 서브도메인의 MX·SPF)을 DNS 에 등록 → Verified 확인 → API Keys 에서 **Sending access** 권한만 있는 키 만들기. 이 키가 SMTP 비밀번호다
+   - Resend 의 받기(Receiving)는 켜지 않는다. 루트 도메인의 MX·SPF 는 Cloudflare Email Routing(받기)이 쓰므로 그대로 둔다
+   - 무료는 하루 100통·한 달 3,000통. 넘으면 그날은 가입·비밀번호 찾기가 막힌다
 2. 회사 콘솔에 앱을 등록한다. 리디렉션 URI 는 `https://<auth_domain>/social/callback/<회사>`
 
    | 회사 | 콘솔 | 설정 |
@@ -300,10 +302,12 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
    | `kakao` | Kakao Developers | 카카오 로그인·OpenID Connect 켜기, client-id 는 REST API 키, 클라이언트 시크릿 켜기. 이메일 동의 항목은 비즈 앱만 → 아니면 `scopes = "openid"` |
    | `naver` | NAVER Developers | 네이버 로그인, 받을 항목은 이메일만. 검수 전에는 등록한 테스트 계정만 로그인된다 |
 
-3. client secret 을 SecureString 으로 넣는다. 이름은 `/<name>/ec2/<회사>-client-secret` 이고 리전은 EC2 와 같다. 값이 셸 기록에 남지 않게 입력받는다
+3. 비밀값을 SecureString 으로 넣는다. 리전은 EC2 와 같다. 값이 셸 기록에 남지 않게 입력받는다
+   - Resend API 키: `/<name>/ec2/smtp-password`
+   - 회사의 client secret: `/<name>/ec2/<회사>-client-secret`
    ```bash
    read -rs SECRET   # 붙여 넣고 Enter (화면에 안 보임)
-   aws ssm put-parameter --region <EC2 리전> --name /commerce-saga/ec2/google-client-secret \
+   aws ssm put-parameter --region <EC2 리전> --name /commerce-saga/ec2/smtp-password \
      --type SecureString --value "$SECRET" --overwrite
    unset SECRET
    ```
@@ -312,6 +316,7 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
    **Terraform 으로 만든 환경**: `terraform.tfvars` 에 넣고(client-id 는 공개 값) `terraform apply`. 사이트 설정, 인스턴스 역할 권한, CloudFront·ALB 의 `/account/*`·`/social/*` 가 함께 바뀐다
    ```hcl
    email_verification = true
+   mail_smtp          = { host = "smtp.resend.com", username = "resend" }
    social_providers = {
      google = { client_id = "....apps.googleusercontent.com" }
      kakao  = { client_id = "...", scopes = "openid" }   # 비즈 앱이면 scopes 를 뺀다
@@ -327,21 +332,18 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
       curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<auth_domain>/account/profile
       curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<auth_domain>/social/signup   # 200 text/html 이나 403 만 아니면 된다
       ```
-   4. 인스턴스 역할에 인라인 정책 추가(계정 id·리전·도메인을 바꾸고, 켜는 회사의 파라미터만 적는다)
+   4. 인스턴스 역할에 인라인 정책 추가(계정 id·리전을 바꾸고, 켜는 회사의 파라미터만 적는다)
       ```json
       {
         "Version": "2012-10-17",
         "Statement": [
           {
             "Effect": "Allow",
-            "Action": "ses:SendEmail",
-            "Resource": "arn:aws:ses:<리전>:<계정>:identity/klmin.dev",
-            "Condition": { "StringEquals": { "ses:FromAddress": "no-reply@klmin.dev" } }
-          },
-          {
-            "Effect": "Allow",
             "Action": "ssm:GetParameter",
-            "Resource": ["arn:aws:ssm:<리전>:<계정>:parameter/commerce-saga/ec2/google-client-secret"]
+            "Resource": [
+              "arn:aws:ssm:<리전>:<계정>:parameter/commerce-saga/ec2/smtp-password",
+              "arn:aws:ssm:<리전>:<계정>:parameter/commerce-saga/ec2/google-client-secret"
+            ]
           }
         ]
       }
@@ -349,8 +351,11 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
    5. 사이트 설정 파라미터에 줄을 더한다. 켜지 않는 회사의 줄은 뺀다. 이름은 서버의 `/etc/commerce-saga/bootstrap.env` 에 있는 `SITE_ENV_PARAM` 이다: 실제 사이트는 `app_parameter`, Terraform 으로 만들면 `/<name>/ec2/site-env`
       ```
       EMAIL_VERIFICATION=true
-      MAIL_SENDER=ses
-      MAIL_SES_REGION=<SES 리전>
+      MAIL_SENDER=smtp
+      MAIL_SMTP_HOST=smtp.resend.com
+      MAIL_SMTP_PORT=587
+      MAIL_SMTP_USERNAME=resend
+      MAIL_SMTP_PASSWORD_PARAM=/commerce-saga/ec2/smtp-password
       AUTH_GOOGLE_CLIENT_ID=....apps.googleusercontent.com
       AUTH_GOOGLE_CLIENT_SECRET_PARAM=/commerce-saga/ec2/google-client-secret
       AUTH_KAKAO_CLIENT_ID=...
@@ -359,11 +364,27 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
       AUTH_NAVER_CLIENT_ID=...
       AUTH_NAVER_CLIENT_SECRET_PARAM=/commerce-saga/ec2/naver-client-secret
       ```
-5. deploy-ec2 를 다시 돌린다. auth-service·gateway 는 롤링이라 끊기지 않는다(ADR 0046). 설정이 일부만 있거나 켠 회사의 시크릿이 없으면 컨테이너를 바꾸기 전에 멈춘다(값은 출력하지 않는다)
+5. deploy-ec2 를 다시 돌린다. auth-service·gateway 는 롤링이라 끊기지 않는다(ADR 0046). 설정이 일부만 있거나 SMTP 비밀번호·켠 회사의 시크릿이 없으면 컨테이너를 바꾸기 전에 멈춘다(값은 출력하지 않는다)
 6. 확인: 가입 화면에서 코드 메일이 오는지, 회사마다 로그인 → 가입 마무리 → 내 계정에서 연결·해제
 
 - 회사 하나만 끄기: `social_providers`(콘솔 환경은 사이트 설정의 그 회사 줄)에서 빼고 → 다시 배포. 그 회사로만 가입한 회원은 로그인할 수 없게 된다
-- 모두 되돌리기: 두 변수(콘솔 환경은 위에서 더한 줄)를 지우고 → 다시 배포. 앞단 경로는 그대로 둬도 된다. 이미 인증한 이메일과 연결은 DB 에 남는다
+- 모두 되돌리기: 세 변수(`email_verification`·`mail_smtp`·`social_providers`, 콘솔 환경은 위에서 더한 줄)를 지우고 → 다시 배포. 앞단 경로는 그대로 둬도 된다. 이미 인증한 이메일과 연결은 DB 에 남는다
+- API 키·client secret 을 바꾸면 SecureString 을 덮어쓰고 다시 배포한다. 옛 키는 새 키로 메일이 가는 것을 본 뒤에 지운다
+
+### 메일을 SES 로 보내기 (선택)
+
+비밀 키 없이 인스턴스 역할로 보낸다. **샌드박스에서는 검증된 도메인(`@klmin.dev`) 주소로만 가입된다**(다른 주소는 "메일을 보내지 못했습니다"). 해제는 계정 전체의 심사다(SES 콘솔 → Account dashboard).
+
+1. EC2 와 같은 리전의 SES 에 `mail_from` 의 도메인 identity(DKIM 확인)
+2. Terraform 은 `mail_smtp` 를 뺀다. 콘솔 환경은 사이트 설정의 `MAIL_SMTP_*` 대신 `MAIL_SENDER=ses`·`MAIL_SES_REGION=<SES 리전>`, 역할 정책의 `smtp-password` 대신 아래 문장
+   ```json
+   {
+     "Effect": "Allow",
+     "Action": "ses:SendEmail",
+     "Resource": "arn:aws:ses:<리전>:<계정>:identity/klmin.dev",
+     "Condition": { "StringEquals": { "ses:FromAddress": "no-reply@klmin.dev" } }
+   }
+   ```
 
 ## 운영
 
