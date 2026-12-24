@@ -6,7 +6,7 @@
 # 로컬 전체 실행과 다른 점
 # - 앱·화면 이미지를 빌드하지 않고 GHCR 에서 받는다(release 워크플로가 올린 것). 태그는 release-tags.yaml 의 이미지별 태그(release.env)
 #   connect 만 서버에서 빌드한다(infra/connect: apache/kafka + Debezium. GHCR 의 connect 는 EKS 용 Strimzi 이미지라 다르다)
-# - 밖으로는 Gateway :8000·auth-service :8086 둘 (앞에 CloudFront → ALB 가 Host + 경로로 나눈다, ADR 0042).
+# - 밖으로는 Gateway :8000·8001, auth-service :8086·8087 (앞에 CloudFront → ALB 가 Host + 경로로 나눈다, ADR 0042).
 #   Caddy·화면 nginx(web·admin·auth)는 띄우지 않는다(화면은 S3). 인프라·관측성 포트는 호스트에 열지 않고, Grafana 만 127.0.0.1 (SSM 포트 포워딩)
 # - 호스트 방식만(도메인 셋). 공개 주소·쿠키 Secure 는 Parameter Store 의 사이트 설정(site.env)
 # - 개발용 시드 사용자 없음(EKS 와 같다), JVM 마다 메모리 한도(없으면 힙이 호스트 메모리의 75% 까지 잡힌다)
@@ -17,9 +17,10 @@
 x-app: &app
   mem_limit: 768m
 
-# 앞단(ALB)이 바로 붙는 둘: 호스트 포트를 쓰므로 롤링하지 않고 다시 만든다(deploy.sh). 처리 중 요청은 graceful shutdown 이 끝낸다
+# 앞단(ALB)이 바로 붙는 둘: 호스트 포트를 범위로 열어 롤링 때 새 컨테이너가 빈 포트를 받는다. ALB 에는 두 포트가 늘 등록돼 있다(ADR 0046).
+# 종료 유예는 SHUTDOWN_DRAIN_WAIT(ALB 가 뺄 때까지 요청을 받는 시간) + graceful shutdown 30초보다 길게
 x-edge: &edge
-  stop_grace_period: 40s
+  stop_grace_period: 60s
 
 # EC2 에서는 띄우지 않는다 (ADR 0042). 로컬 compose 의 Caddy·화면 컨테이너는 그대로
 x-off: &off
@@ -42,6 +43,7 @@ services:
     image: ${REGISTRY:?}/auth-service:${AUTH_SERVICE_TAG:?}
     environment:
       <<: *otel
+      SHUTDOWN_DRAIN_WAIT: 15s
       AUTH_FLYWAY_LOCATIONS: classpath:db/migration
       AUTH_COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # infra/docker-compose.app.yml 의 값 + CloudFront 원본 주소(사이트 설정, ADR 0039). 로그인 잠금이 실제 사용자 IP 로 센다.
@@ -75,7 +77,7 @@ services:
       # 호스트 방식이라 앞 경로가 없다. X-Forwarded-Prefix 는 CloudFront Function 이 지우지만 한 겹 더 읽지 않는다 (ADR 0042 3절)
       SERVER_REQUEST_HEADER_FORWARDED_USEPREFIX: "false"
     ports: !override
-      - "8086:8086"
+      - "8086-8087:8086"
 
   product-service:
     <<: *app
@@ -138,9 +140,10 @@ services:
     depends_on:
       connectors-init: { condition: service_completed_successfully }
     ports: !override
-      - "8000:8000"
+      - "8000-8001:8000"
     environment:
       <<: *otel
+      SHUTDOWN_DRAIN_WAIT: 15s
       GATEWAY_COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # "내 계정" 메뉴. 이메일 인증과 함께 켠다 (사이트 설정, ADR 0044)
       GATEWAY_ACCOUNT_PAGE: ${EMAIL_VERIFICATION:-false}

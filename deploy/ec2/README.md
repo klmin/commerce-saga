@@ -94,20 +94,23 @@ sequenceDiagram
   ssm->>ec2: git checkout --detach <release 커밋><br/>bash deploy/ec2/deploy.sh (flock 으로 하나씩)
   ec2->>ec2: Parameter Store 사이트 설정 + 태그 → env 파일
   ec2->>ghcr: docker compose pull (앱 이미지만)
-  ec2->>ec2: 바뀐 안쪽 서비스는 하나씩 롤링 (아래 그림), Gateway·auth-service 는 다시 만들기
+  ec2->>ec2: 바뀐 앱 서비스를 하나씩 롤링 (아래 그림)
   ec2->>ec2: compose up --wait (처음 배포·인프라 설정 변경)
   dep->>dep: 화면 파일을 S3 에 (upload-screens.sh)
   ssm-->>dep: 명령 결과·출력 (실행 취소하면 cancel-command)
 ```
 
-### 서비스 하나 롤링 (`deploy.sh` 의 `rollout`, Gateway·auth-service 빼고)
+### 서비스 하나 롤링 (`rollout.sh`)
 
 ```mermaid
 flowchart LR
   a["옛 컨테이너<br/>트래픽 받는 중"] --> b["up --scale svc=2 --no-recreate<br/>새 설정으로 하나 더"]
   b --> c{"새 컨테이너<br/>healthy?<br/>(최대 300초)"}
   c -- "아니오 · unhealthy" --> r["새 컨테이너 삭제<br/>배포 실패 (옛 것 그대로)"]
-  c -- "예" --> d["docker stop -t 40 옛 컨테이너<br/>(Spring graceful shutdown)"]
+  c -- "예 · 안쪽 서비스" --> d["docker stop 옛 컨테이너<br/>(Spring graceful shutdown)"]
+  c -- "예 · Gateway·auth-service" --> g{"새 호스트 포트에<br/>ALB 헬스체크가 오나?<br/>(최대 60초)"}
+  g -- "아니오" --> r
+  g -- "예 · 15초 뒤" --> d
   d --> e["scale svc=1<br/>새 컨테이너만 남음"]
   b -. "새 주소가 DNS 에 먼저 들어감<br/>포트 열기 전엔 연결 거절" .-> f["부르는 쪽이 건너뜀<br/>Gateway: 다음 주소<br/>order→product: 1.1초 간격 2번 재시도"]
 ```
@@ -122,7 +125,8 @@ flowchart LR
 | `terraform/user-data.sh.tftpl` | 첫 부팅: Docker·Compose·Buildx(서버에서 connect 빌드에 필요), `vm.max_map_count`, swap, 저장소 clone 까지만 |
 | `terraform/iam.tf` | EC2 역할(SSM 연결·사이트 설정 읽기), GitHub OIDC 공급자, 배포 역할(이 인스턴스에만 Run Command) |
 | `docker-compose.ec2.yml` | 로컬 전체 실행(`infra/docker-compose.app.yml`) 위에 얹는 차이: GHCR 이미지·태그, Gateway·auth-service 만 호스트 포트, Caddy·화면 nginx 끄기, 메모리 한도 |
-| `deploy.sh` | 서버에서 도는 배포: 설정·태그 읽기 → 앱 이미지 pull(인프라는 버전 고정) → 바뀐 안쪽 서비스 롤링·Gateway·auth-service 다시 만들기 → 나머지 `compose up` |
+| `deploy.sh` | 서버에서 도는 배포: 설정·태그 읽기 → 앱 이미지 pull(인프라는 버전 고정) → 바뀐 앱 서비스 롤링 → 나머지 `compose up` |
+| `rollout.sh` | 서비스 하나 롤링. `tests/rollout-test.sh` 가 가짜 ALB 로 요청을 보내며 실패가 없는지 확인(CI `infra`) |
 | `.github/workflows/deploy-ec2.yml` | release 가 끝나면(또는 수동) 같은 release 커밋을 SSM 으로 배포 |
 
 ## 비용 (서울 리전, 켜 둔 채 한 달, 대략)
@@ -355,7 +359,7 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
       AUTH_NAVER_CLIENT_ID=...
       AUTH_NAVER_CLIENT_SECRET_PARAM=/commerce-saga/ec2/naver-client-secret
       ```
-5. deploy-ec2 를 다시 돌린다. auth-service·gateway 를 다시 만드는 약 1분 동안 로그인·API 가 끊긴다. 설정이 일부만 있거나 켠 회사의 시크릿이 없으면 컨테이너를 바꾸기 전에 멈춘다(값은 출력하지 않는다)
+5. deploy-ec2 를 다시 돌린다. auth-service·gateway 는 롤링이라 끊기지 않는다(ADR 0046). 설정이 일부만 있거나 켠 회사의 시크릿이 없으면 컨테이너를 바꾸기 전에 멈춘다(값은 출력하지 않는다)
 6. 확인: 가입 화면에서 코드 메일이 오는지, 회사마다 로그인 → 가입 마무리 → 내 계정에서 연결·해제
 
 - 회사 하나만 끄기: `social_providers`(콘솔 환경은 사이트 설정의 그 회사 줄)에서 빼고 → 다시 배포. 그 회사로만 가입한 회원은 로그인할 수 없게 된다
@@ -387,7 +391,7 @@ $(terraform output -raw ssm_grafana)
 - **배포 명령은 SSM Run Command**(SSH·CodeDeploy 아님): 들어오는 포트·SSH 키가 없다. Actions 의 `concurrency` 와 별도로 서버에서도 `flock`(`/run/commerce-saga-deploy.lock`)으로 checkout 부터 배포 끝까지 하나씩만 돌고, Actions 실행을 취소하면 SSM 명령도 취소를 요청한다. CI 는 OIDC 로 1시간짜리 자격 증명만 받고, 배포 역할은 `AWS-RunShellScript` × 이 인스턴스에만 쓸 수 있다. 신뢰 정책이 `environment:ec2` 의 잡만 받아 PR·포크에서는 못 쓴다
 - **배포 단위는 release/eks 의 release 커밋**: EKS 와 같은 커밋·같은 이미지별 태그. 바뀐 이미지만 태그가 바뀌므로 그 서비스만 바뀐다. 서버는 그 커밋을 checkout 해 compose 파일·deploy.sh 도 같은 커밋 것을 쓴다
 - **사이트 설정은 Parameter Store**(user-data 아님): user-data 는 첫 부팅 한 번뿐이다. 도메인을 바꾸면 `terraform apply` 후 다시 배포하면 된다. 비밀값이 아니라 `String`
-- **무중단 범위**: 안쪽 서비스 8개는 롤링(같은 서비스를 하나 더 띄워 healthy → 옛 것 `stop -t 40`, Spring graceful shutdown). Docker DNS 는 TTL 이 600초라, 서비스를 부르는 쪽의 DNS 캐시를 줄여 두었다(Gateway `GATEWAY_DNS_CACHE_MAX_TTL` 2초, 서비스 JVM `sun.net.inetaddr.ttl` 1초). 새 컨테이너는 포트를 열기 전부터 서비스 이름에 들어가는데, Gateway 는 연결이 거절된 주소를 건너 다음 주소로 붙는다. 서비스끼리 JDK HttpClient 로 부르는 곳(order → product 상품 조회)은 주소를 하나만 쓰므로, 연결이 거절됐을 때만 1.1초 간격으로 2번까지 이름을 다시 풀어 붙는다(`PRODUCT_CATALOG_CONNECT_RETRIES`·`PRODUCT_CATALOG_CONNECT_RETRY_INTERVAL`, ADR 0016). 타임아웃·5xx 는 다시 시도하지 않는다. 남는 틈: 옛 컨테이너가 내려가는 몇 초 동안 Gateway 가 옛 주소로 보낸 요청, 그리고 product 롤링 중 다시 시도해도 계속 새 주소가 잡히면(드묾) 그 주문·장바구니 조회는 503 이다. **Gateway·auth-service 는 ALB 가 호스트 포트로 붙어 둘을 같이 띄울 수 없으므로 멈추고 다시 만든다**(ADR 0042): 그 이미지·설정이 바뀐 배포마다 약 1분 API·로그인이 안 된다(화면은 S3 라 뜨고 "잠시 후 다시"). 상시 인프라는 `restart: unless-stopped` 라 재부팅·중지 후 시작하면 Docker 가 다시 띄운다. Kafka 컨슈머는 잠깐 둘이 되어 리밸런스가 일어난다(at-least-once·멱등이라 안전, ADR 0006). **인프라(Postgres·Kafka·ES·관측성) 설정이 바뀌면 재생성이라 끊긴다.** 인스턴스가 하나라 인스턴스 장애·교체는 전체 중단(SPOF, 이중화·무중단은 EKS 쪽)
+- **무중단 범위**: 안쪽 서비스 8개는 롤링(같은 서비스를 하나 더 띄워 healthy → 옛 것 `stop -t 40`, Spring graceful shutdown). Docker DNS 는 TTL 이 600초라, 서비스를 부르는 쪽의 DNS 캐시를 줄여 두었다(Gateway `GATEWAY_DNS_CACHE_MAX_TTL` 2초, 서비스 JVM `sun.net.inetaddr.ttl` 1초). 새 컨테이너는 포트를 열기 전부터 서비스 이름에 들어가는데, Gateway 는 연결이 거절된 주소를 건너 다음 주소로 붙는다. 서비스끼리 JDK HttpClient 로 부르는 곳(order → product 상품 조회)은 주소를 하나만 쓰므로, 연결이 거절됐을 때만 1.1초 간격으로 2번까지 이름을 다시 풀어 붙는다(`PRODUCT_CATALOG_CONNECT_RETRIES`·`PRODUCT_CATALOG_CONNECT_RETRY_INTERVAL`, ADR 0016). 타임아웃·5xx 는 다시 시도하지 않는다. 남는 틈: 옛 컨테이너가 내려가는 몇 초 동안 Gateway 가 옛 주소로 보낸 요청, 그리고 product 롤링 중 다시 시도해도 계속 새 주소가 잡히면(드묾) 그 주문·장바구니 조회는 503 이다. **Gateway·auth-service 도 롤링한다**([ADR 0046](../../docs/adr/0046-ec2-edge-rolling-port-pair.md)): ALB 에 미리 등록해 둔 호스트 포트 둘(8000·8001, 8086·8087)을 배포마다 번갈아 쓴다. 새 컨테이너에 ALB 헬스체크가 오는 것을 보고 15초 뒤 옛 것을 멈추고, 옛 것은 readiness 를 내린 채 15초 더 받다가 닫는다. ALB 가 새 포트를 보지 않으면 새 것을 지우고 배포가 실패한다(옛 것이 계속 받는다). 상시 인프라는 `restart: unless-stopped` 라 재부팅·중지 후 시작하면 Docker 가 다시 띄운다. Kafka 컨슈머는 잠깐 둘이 되어 리밸런스가 일어난다(at-least-once·멱등이라 안전, ADR 0006). **인프라(Postgres·Kafka·ES·관측성) 설정이 바뀌면 재생성이라 끊긴다.** 인스턴스가 하나라 인스턴스 장애·교체는 전체 중단(SPOF, 이중화·무중단은 EKS 쪽)
 - **데이터는 루트 EBS**: Postgres·Kafka 등이 Docker 볼륨에 있다. 인스턴스가 교체되면 데이터가 사라지므로 Terraform 이 AMI·user-data 변경으로 인스턴스를 교체하지 않게 했다. 백업은 EBS 스냅샷(Data Lifecycle Manager)을 붙일 자리, 운영이면 RDS 등 관리형으로
 - **NAT 는 선택**(`private_app`): EC2 가 밖으로 나가야 하는 곳(GHCR·GitHub·SSM·Debezium 플러그인)이 있어 private 이면 NAT 가 필요하다. 연습·비용 절약이면 public 서브넷 + 보안 그룹(ALB 에서 오는 8000·8001·8086·8087 만)
 - **호스트 방식 + CloudFront 만, Caddy 없음**([ADR 0037](../../docs/adr/0037-ec2-host-mode.md)·[ADR 0042](../../docs/adr/0042-ec2-edge-single-cloudfront-no-caddy.md)): 화면은 S3, 백엔드 입구 둘은 ALB 규칙이 Host 로 나눈다. Caddy 가 하던 앞단 헤더 정리는 CloudFront Function 이 브라우저가 넣은 `X-Forwarded-Host`·`Prefix` 를 지우는 것으로, `X-Forwarded-For`·`Proto` 는 ALB 가 자기 값으로 쓴다(VPC 대역을 믿어 https 가 SAS·Gateway 까지 간다). auth-service 는 EC2 에서 `use-prefix` 를 꺼 `X-Forwarded-Prefix` 를 읽지 않는다. ALB 를 직접 부르면 이 정리를 건너뛰므로 ALB 잠금(`alb_cloudfront_only`)이 필수다
