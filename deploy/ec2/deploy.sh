@@ -6,10 +6,9 @@
 # 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
 #    토스 비밀 키(payment_gateway = toss 일 때, ADR 0043)와 소셜 로그인 client secret(ADR 0044)은 SecureString 파라미터에서 따로
 # 2. GHCR 에서 앱 이미지를 받는다 (public 패키지라 로그인 없음). 인프라 이미지는 버전 고정이라 받지 않는다
-# 3. 설정이 바뀐 앱 서비스만 바꾼다 (ADR 0042)
-#    - 안쪽 서비스: 롤링. 같은 서비스 컨테이너를 하나 더 띄워 healthy 가 되면 옛 것을 내린다.
-#      Gateway·서비스는 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다
-#    - Gateway·auth-service: ALB 가 호스트 포트로 붙어 둘을 같이 띄울 수 없다. 멈추고 다시 만든다(약 1분 API·로그인 끊김)
+# 3. 설정이 바뀐 앱 서비스만 롤링한다 (rollout.sh): 하나 더 띄워 healthy 가 되면 옛 것을 내린다
+#    - 안쪽 서비스: Gateway·서비스가 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다
+#    - Gateway·auth-service: ALB 에 미리 등록해 둔 호스트 포트 둘을 번갈아 쓴다 (ADR 0046)
 # 4. 나머지(처음 배포, 인프라·관측성 설정 변경)는 compose up 으로 맞춘다. 인프라 재생성은 무중단이 아니다
 set -euo pipefail
 
@@ -109,8 +108,6 @@ DC=(docker compose "${COMPOSE_FILES[@]}" --env-file "$STATE/site.env" --env-file
 
 # 백엔드 → Gateway 순 (Gateway 가 새 API 를 부르기 전에 서비스가 먼저 바뀌게). 화면은 S3 (deploy-ec2.yml 이 올린다)
 APP_SERVICES="auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway"
-# ALB 가 호스트 포트로 바로 붙는 서비스 (docker-compose.ec2.yml 의 ports)
-EDGE_SERVICES="auth-service gateway"
 
 # --- 2. 이미지 ---
 # 앱 이미지만 받는다. 인프라(Postgres·Kafka·Redis 등)는 compose 파일에 정확한 버전으로 고정해 두고, 그 버전이 바뀌었을 때만
@@ -129,82 +126,14 @@ log "이미지 받기"
 log "키 볼륨 준비"
 "${DC[@]}" run --rm -T --no-deps keys-init
 
-# 컨테이너 상태: healthcheck 가 있으면 healthy/starting/unhealthy, 없으면 running 등
-state() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
-
-# 바꿀 컨테이너: 실행 중인 것이 하나이고 설정이 바뀌었으면 그 id, 아니면 빈 값(아직 없으면 4 의 up 이 만든다)
-outdated() {
-  local svc=$1 old want have
-  old=$("${DC[@]}" ps -q "$svc")
-  [ -n "$old" ] || return 0
-  if [ "$(echo "$old" | wc -l)" -ne 1 ]; then
-    echo "$svc 컨테이너가 여러 개다(지난 롤링이 중간에 멈춤?). docker compose ps 로 확인하고 정리한 뒤 다시 배포한다" >&2
-    return 1
-  fi
-  want=$("${DC[@]}" config --hash "$svc" | awk '{print $2}')
-  have=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$old")
-  [ "$want" = "$have" ] || echo "$old"
-}
-
-rollout() {
-  local svc=$1 old new st deadline
-  old=$(outdated "$svc")
-  [ -n "$old" ] || return 0
-
-  log "$svc 롤링"
-  # 옛 컨테이너는 그대로 두고(--no-recreate) 새 설정으로 하나를 더 만든다.
-  # 새 컨테이너는 뜨자마자 서비스 이름(DNS)에 들어가지만 포트를 열기 전이라 연결이 거절된다.
-  # Gateway(Reactor Netty)는 거절된 주소를 건너 다음 주소(옛 컨테이너)로 붙는다(UpstreamAddressFailoverTest)
-  "${DC[@]}" up -d --no-deps --no-recreate --scale "$svc=2" "$svc"
-  new=$("${DC[@]}" ps -q "$svc" | grep -v "$old")
-
-  deadline=$((SECONDS + 300))
-  while :; do
-    st=$(state "$new")
-    case "$st" in
-      healthy) break ;;
-      running) sleep 3; break ;;   # healthcheck 없는 컨테이너
-      starting) ;;
-      *)
-        echo "$svc 새 컨테이너가 $st → 되돌린다" >&2
-        docker logs --tail 80 "$new" >&2 || true
-        docker rm -f "$new" > /dev/null
-        return 1
-        ;;
-    esac
-    if [ "$SECONDS" -ge "$deadline" ]; then
-      echo "$svc 새 컨테이너가 300초 안에 healthy 가 되지 않음 → 되돌린다" >&2
-      docker logs --tail 80 "$new" >&2 || true
-      docker rm -f "$new" > /dev/null
-      return 1
-    fi
-    sleep 3
-  done
-
-  # Spring graceful shutdown 이 처리 중인 요청을 끝내도록 넉넉히.
-  # 부르는 쪽은 서비스 이름(Docker DNS, TTL 600초)으로 붙으므로 DNS 캐시를 몇 초로 줄여 두었다
-  # (Gateway: DnsCacheConfig, JVM: docker-compose.ec2.yml 의 sun.net.inetaddr.ttl)
-  docker stop -t 40 "$old" > /dev/null
-  docker rm "$old" > /dev/null
-  # compose 가 아는 개수를 1 로 (남은 것은 새 설정이라 다시 만들지 않는다)
-  "${DC[@]}" up -d --no-deps --no-recreate --scale "$svc=1" "$svc"
-  log "$svc 완료"
-}
-
-# 설정이 바뀌었으면 멈추고 다시 만든다(stop_grace_period 40초 안에 처리 중 요청을 끝낸다). 그동안 ALB 는 502·503 이고
-# healthy 가 되면 ALB 헬스체크(5초 × 2번)가 다시 받는다. 없으면 4 의 up 이 만든다
-recreate() {
-  local svc=$1 old
-  old=$(outdated "$svc")
-  [ -n "$old" ] || return 0
-  log "$svc 다시 만들기 (그동안 ALB 가 이 서비스로 보내지 못한다)"
-  "${DC[@]}" up -d --no-deps --wait --wait-timeout 300 "$svc"
-  log "$svc 완료"
-}
+# shellcheck source=deploy/ec2/rollout.sh
+source deploy/ec2/rollout.sh
 
 for svc in $APP_SERVICES; do
-  case " $EDGE_SERVICES " in
-    *" $svc "*) recreate "$svc" ;;
+  case "$svc" in
+    # ALB 가 호스트 포트로 바로 붙는 둘 (docker-compose.ec2.yml 의 ports). 뒤의 값은 컨테이너 포트
+    auth-service) rollout "$svc" 8086 ;;
+    gateway) rollout "$svc" 8000 ;;
     *) rollout "$svc" ;;
   esac
 done
