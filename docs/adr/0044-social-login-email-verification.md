@@ -188,7 +188,8 @@ public interface MailSenderPort { void send(Mail mail); }
   - 같은 회사의 계정은 하나만 연결한다. 가입 마무리의 이메일 연결로 둘이 붙었으면 하나의 수단으로 세고 함께 해제한다
   - 회원을 고칠 때는 행을 잠근다. 동시에 온 비밀번호 재설정을 옛 값으로 덮어쓰지 않고, 수단 둘을 동시에 해제해 하나도 남지 않는 일이 없다
   - 이메일은 비어 있을 때만 등록한다. 바꾸기는 비밀번호 재설정의 수신처를 바꾸는 일이라 본인 재확인과 함께 정해야 하고, 지금은 없다
-  - 바꾼 닉네임은 새 ID token 부터 보인다. 다른 화면의 헤더는 다음 로그인이나 토큰 갱신(최대 15분) 뒤에 바뀐다
+  - 바꾼 닉네임은 다른 화면을 열거나 새로고침하면 바로 보인다(2026-12-24 사용자 결정, 전에는 토큰 갱신까지 최대 15분). ID token 은 만들 때의 값이라, Gateway 의 `/api/me` 가 세션의 access token 으로 SAS `/userinfo` 에 지금 닉네임을 묻는다
+    - 이름은 화면에만 쓴다. auth-service 가 (토큰 갱신까지 합쳐) 2초 안에 답하지 못하면 ID token 의 이름으로 답해 `/api/me` 가 auth-service 장애에 묶이지 않는다. 로그인이 이미 끝난 세션(refresh 거절)이면 다른 API 처럼 401
   - EC2 는 CloudFront 에 `/account/*` 를 적용하는 44-5 까지 메뉴를 감춘다(`GATEWAY_ACCOUNT_PAGE=false`)
 - EC2 에서 켜기(44-5)
   - `auth.mail.sender`(`MAIL_SENDER`)로 `smtp`·`ses` 를 고른다(Terraform 은 `mail_smtp` 가 있으면 smtp, 없으면 ses). SES 는 키 없이 인스턴스 역할로 부르고, 역할은 보내는 주소 하나(`ses:FromAddress`)로만 보낼 수 있다
