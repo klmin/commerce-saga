@@ -44,16 +44,23 @@ locals {
     "TOSS_SECRET_KEY_PARAM=${local.toss_secret_key_param}",
   ] : ["PAYMENT_GATEWAY=fake"]
 
-  # 이메일 인증·소셜 로그인 (ADR 0044). 메일은 이 리전의 SES 로 인스턴스 역할이 보낸다(키 없음).
-  # 소셜 client secret 은 토스 비밀 키처럼 SecureString 파라미터 이름만 넣고 값은 사람이 넣는다
+  # 이메일 인증·소셜 로그인 (ADR 0044). 메일은 mail_smtp 의 서비스(Resend)로, 없으면 이 리전의 SES 로 인스턴스 역할이 보낸다(키 없음).
+  # SMTP 비밀번호와 소셜 client secret 은 토스 비밀 키처럼 SecureString 파라미터 이름만 넣고 값은 사람이 넣는다
   social_secret_params = { for p in keys(var.social_providers) : p => "/${var.name}/ec2/${p}-client-secret" }
+  smtp_password_param  = "/${var.name}/ec2/smtp-password"
+  mail_env = var.mail_smtp != null ? [
+    "MAIL_SENDER=smtp",
+    "MAIL_SMTP_HOST=${var.mail_smtp.host}",
+    "MAIL_SMTP_PORT=${var.mail_smtp.port}",
+    "MAIL_SMTP_USERNAME=${var.mail_smtp.username}",
+    "MAIL_SMTP_PASSWORD_PARAM=${local.smtp_password_param}",
+    ] : [
+    "MAIL_SENDER=ses",
+    "MAIL_SES_REGION=${var.region}",
+  ]
   account_env = var.email_verification ? concat(
-    [
-      "EMAIL_VERIFICATION=true",
-      "MAIL_SENDER=ses",
-      "MAIL_SES_REGION=${var.region}",
-      "MAIL_FROM=${var.mail_from}",
-    ],
+    ["EMAIL_VERIFICATION=true", "MAIL_FROM=${var.mail_from}"],
+    local.mail_env,
     flatten([for p, app in var.social_providers : [
       "AUTH_${upper(p)}_CLIENT_ID=${app.client_id}",
       "AUTH_${upper(p)}_CLIENT_SECRET_PARAM=${local.social_secret_params[p]}",

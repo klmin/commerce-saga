@@ -191,17 +191,27 @@ resource "aws_iam_role_policy" "app_toss_secret" {
   policy = data.aws_iam_policy_document.app_toss_secret[0].json
 }
 
-# 이메일 인증·소셜 로그인 (ADR 0044). SES 는 보내는 도메인 하나, 보내는 주소 하나로만. client secret 은 켠 회사의 파라미터만 읽는다
+# 이메일 인증·소셜 로그인 (ADR 0044). 메일은 SMTP 비밀번호 파라미터 하나만 읽거나(mail_smtp), SES 로 보내는 도메인·주소 하나로만 보낸다. client secret 은 켠 회사의 파라미터만 읽는다
 data "aws_iam_policy_document" "app_mail" {
   count = var.email_verification ? 1 : 0
 
-  statement {
-    actions   = ["ses:SendEmail"]
-    resources = ["arn:aws:ses:${var.region}:${data.aws_caller_identity.current.account_id}:identity/${split("@", var.mail_from)[1]}"]
-    condition {
-      test     = "StringEquals"
-      variable = "ses:FromAddress"
-      values   = [var.mail_from]
+  dynamic "statement" {
+    for_each = var.mail_smtp == null ? [1] : []
+    content {
+      actions   = ["ses:SendEmail"]
+      resources = ["arn:aws:ses:${var.region}:${data.aws_caller_identity.current.account_id}:identity/${split("@", var.mail_from)[1]}"]
+      condition {
+        test     = "StringEquals"
+        variable = "ses:FromAddress"
+        values   = [var.mail_from]
+      }
+    }
+  }
+  dynamic "statement" {
+    for_each = var.mail_smtp != null ? [1] : []
+    content {
+      actions   = ["ssm:GetParameter"]
+      resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.smtp_password_param}"]
     }
   }
 }

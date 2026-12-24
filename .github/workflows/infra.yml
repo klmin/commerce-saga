@@ -178,8 +178,14 @@ jobs:
             and .AUTH_GOOGLE_CLIENT_ID == "google-ci" and .AUTH_GOOGLE_CLIENT_SECRET == "google-secret-ci" and .AUTH_KAKAO_SCOPES == "openid" and .AUTH_NAVER_CLIENT_ID == ""
             and (has("AUTH_GOOGLE_ISSUER") or has("AUTH_KAKAO_TOKEN_URI") | not)' <<< "$config" > /dev/null
           jq -e '.services.gateway.environment.GATEWAY_ACCOUNT_PAGE == "true"' <<< "$config" > /dev/null
+          # SMTP 서비스(Resend): 밖으로 나가므로 STARTTLS 는 늘 켜져 있다
+          printf '%s\n' MAIL_SENDER=smtp MAIL_SMTP_HOST=smtp.resend.com MAIL_SMTP_USERNAME=resend >> "$site"
+          echo MAIL_SMTP_PASSWORD=smtp-secret-ci >> "$secret"
+          config=$(dc)
+          jq -e '.services["auth-service"].environment | .MAIL_SENDER == "smtp" and .MAIL_SMTP_HOST == "smtp.resend.com" and .MAIL_SMTP_PORT == "587"
+            and .MAIL_SMTP_USERNAME == "resend" and .MAIL_SMTP_PASSWORD == "smtp-secret-ci" and .MAIL_SMTP_STARTTLS == "true"' <<< "$config" > /dev/null
           others=$(jq -c '[.services | to_entries[] | select(.key != "auth-service" and (.value | tostring | test("secret-ci"))) | .key]' <<< "$config")
-          echo "소셜 시크릿을 받는 다른 서비스: $others"
+          echo "소셜·메일 시크릿을 받는 다른 서비스: $others"
           [ "$others" = '[]' ]
 
   alert-rules:

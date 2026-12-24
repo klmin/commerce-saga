@@ -81,6 +81,46 @@ run "mail_only" {
   }
 }
 
+run "mail_smtp" {
+  command = apply
+
+  variables {
+    email_verification = true
+    mail_smtp          = { host = "smtp.resend.com", username = "resend" }
+  }
+
+  assert {
+    condition = alltrue([for line in [
+      "EMAIL_VERIFICATION=true", "MAIL_SENDER=smtp", "MAIL_FROM=no-reply@klmin.dev",
+      "MAIL_SMTP_HOST=smtp.resend.com", "MAIL_SMTP_PORT=587", "MAIL_SMTP_USERNAME=resend",
+      "MAIL_SMTP_PASSWORD_PARAM=/commerce-saga/ec2/smtp-password",
+    ] : contains(split("\n", aws_ssm_parameter.site_env.value), line)])
+    error_message = "사이트 설정에 SMTP 서비스와 비밀번호 파라미터 이름"
+  }
+  assert {
+    condition     = !strcontains(aws_ssm_parameter.site_env.value, "MAIL_SES") && !strcontains(aws_ssm_parameter.site_env.value, "SMTP_PASSWORD=")
+    error_message = "SES 설정과 비밀번호 값은 없다"
+  }
+  assert {
+    condition = (
+      length(data.aws_iam_policy_document.app_mail[0].statement) == 1
+      && toset(data.aws_iam_policy_document.app_mail[0].statement[0].actions) == toset(["ssm:GetParameter"])
+      && toset(data.aws_iam_policy_document.app_mail[0].statement[0].resources) == toset(["arn:aws:ssm:ap-northeast-2:123456789012:parameter/commerce-saga/ec2/smtp-password"])
+    )
+    error_message = "SES 권한 없이 비밀번호 파라미터만 읽는다"
+  }
+}
+
+run "smtp_without_verification" {
+  command = plan
+
+  variables {
+    mail_smtp = { host = "smtp.resend.com", username = "resend" }
+  }
+
+  expect_failures = [var.mail_smtp]
+}
+
 run "social" {
   command = apply
 
