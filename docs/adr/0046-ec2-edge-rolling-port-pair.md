@@ -37,7 +37,8 @@ ADR 0042 는 이 끊김(약 1분)을 받아들였다. 2026-12-23(UTC) 배포 로
 - compose 의 호스트 포트를 범위로 연다(`"8000-8001:8000"`, `"8086-8087:8086"`). 컨테이너가 둘이면 Docker 가 남는 쪽을 준다
 - ALB 는 헬스체크로 살아 있는 쪽에만 보낸다. **배포가 AWS API 를 부르지 않는다**(등록·해제 없음).
   ADR 0037·0042 가 "ALB 로 롤링"을 버린 이유가 포트를 번갈아 등록·해제하는 것이었는데, 둘 다 등록해 두면 그 일이 없다
-- `deploy.sh` 는 안쪽 서비스에 쓰는 `rollout`(하나 더 띄우고 옛 것 내리기)을 그대로 쓴다. `recreate` 는 없앤다
+- `deploy.sh` 는 안쪽 서비스에 쓰는 `rollout`(하나 더 띄우고 옛 것 내리기)을 쓴다. 두 서비스는 healthy 뒤 15초 대기와
+  더 긴 종료 유예(`docker stop -t 60`)를 더한다(2절). `recreate` 는 없앤다
 
 ### 2. 옛 컨테이너는 ALB 가 뺀 뒤에 닫는다
 
@@ -47,8 +48,11 @@ ADR 0042 는 이 끊김(약 1분)을 받아들였다. 2026-12-23(UTC) 배포 로
 2. 옛 컨테이너에 SIGTERM → 앱이 readiness 를 내리고(`REFUSING_TRAFFIC`) 15초 동안 요청은 계속 받는다 → ALB 가 뺀다 → graceful shutdown
 
 - 앱이 기다리는 시간은 설정으로 두고 기본은 0 이다. EKS 는 `preStop` 5초가 같은 일을 하므로 바꾸지 않는다
-- ALB 헬스체크 경로를 `/actuator/health/readiness` 로 바꾼다. 지금 경로(`/actuator/health`)도 readiness 를 포함하는지는 46-1 에서 테스트로 정한다
-- `stop_grace_period` 는 40초 → 60초
+- ALB 헬스체크 경로를 `/actuator/health/readiness` 로 바꾼다. **대상을 둘로 늘리기 전에 바꿔야 한다.** 지금 경로(`/actuator/health`)도
+  종료할 때 503 이 되지만 Redis 가 멈춰도 503 이다. 그러면 두 대상이 모두 unhealthy 라 ALB 가 비어 있는 포트로도 보내(fail-open)
+  요청 절반이 502 가 된다(지금은 대상이 하나라 앱이 받아 503 으로 답한다). readiness 는 Redis·DB 를 보지 않는다(46-1 테스트)
+- 종료 유예는 40초 → 60초(대기 15초 + graceful shutdown 최대 30초보다 길게). `deploy.sh` 의 `docker stop -t` 가 compose 의
+  `stop_grace_period` 보다 우선하므로 둘 다 바꾼다
 
 ### 3. 두 버전이 잠깐 같이 돈다
 
@@ -73,19 +77,21 @@ ADR 0042 는 이 끊김(약 1분)을 받아들였다. 2026-12-23(UTC) 배포 로
 
 - 새 컨테이너가 뜨는 동안 메모리를 최대 768MB 더 쓴다. 안쪽 서비스 롤링과 같은 양이고 한 번에 하나씩이다
 - 대상 그룹마다 하나는 늘 unhealthy 로 보인다. `UnHealthyHostCount` 로 경보를 걸면 안 되고 `HealthyHostCount < 1` 을 써야 한다
-- 두 대상이 모두 unhealthy 면 ALB 는 둘 다에 보낸다(fail-open). 비어 있는 포트로 간 요청은 502 다. 지금도 이때는 502 다
+- 두 대상이 모두 unhealthy 면 ALB 는 둘 다에 보낸다(fail-open). 비어 있는 포트로 간 요청은 502 다. readiness 경로를 쓰면 readiness 에 답하는 앱이 하나도 없을 때뿐이다
+- 옛 컨테이너가 기다리는 15초 동안 처리한 요청은 trace·로그가 Tempo·Loki 에 남지 않을 수 있다. OpenTelemetry agent 가 SIGTERM 을 받으면
+  바로 수집을 끝낸다. 그래서 끊김은 바깥에서 부른 응답으로 잰다
 - Redis·Postgres 같은 인프라 컨테이너가 바뀌는 배포는 여전히 끊긴다
 - EC2 를 다시 시작하거나 한 대가 고장 나면 끊긴다
 
 ## 구현 메모
 
-이 순서로 한다. 46-2 의 AWS 변경은 머지 **전에** 해도 지금 배포에 영향이 없다(빈 포트가 unhealthy 로 하나 더 보일 뿐이다).
+이 순서로 한다. 46-2 의 AWS 변경은 46-3 머지 **전에** 해도 지금 배포에 영향이 없다(빈 포트가 unhealthy 로 하나 더 보일 뿐이다).
 
 | 단계 | 내용 |
 |---|---|
-| 46-1 | 종료 대기(readiness 내리기 → 기다리기 → graceful shutdown), 두 서비스 테스트: 기다리는 동안 요청은 200·readiness 는 503 |
-| 46-2 | (사용자, 콘솔) 보안 그룹 8001·8087 ← ALB, 대상 그룹에 같은 인스턴스를 8001·8087 로 하나씩 더 등록, 헬스체크 경로. 저장소 Terraform 도 같게 |
-| 46-3 | compose 포트 범위, `deploy.sh` 에서 `recreate` → `rollout`. 배포하는 동안 1초마다 `/api/me`·`/csrf` 를 불러 5xx 가 없는지 재고 시나리오로 남김 |
+| 46-1 | 종료 대기(`TrafficDrain`, `SHUTDOWN_DRAIN_WAIT` 기본 0): readiness 는 Boot 가 먼저 내리고 앱은 기다린 뒤 graceful shutdown. 두 서비스 테스트: 기다리는 동안 요청은 200·readiness 는 503 |
+| 46-2 | (사용자, 콘솔) 이 순서로: 헬스체크 경로 → 보안 그룹 8001·8087(ALB 나감, EC2 들어옴) → 대상 그룹에 같은 인스턴스를 8001·8087 로 하나씩 더 등록. 저장소 Terraform 도 같게 |
+| 46-3 | compose 포트 범위·`SHUTDOWN_DRAIN_WAIT=15s`·`stop_grace_period`, `deploy.sh` 에서 `recreate` → `rollout`(healthy 뒤 15초 대기, `docker stop -t 60`). 배포하는 동안 1초마다 `/api/me`·`/csrf` 를 불러 5xx 가 없는지 재고 시나리오로 남김 |
 
 - 2026-12-24 확인(로컬 Docker Compose 5.7.1, 작은 웹 서버): `ports: "18000-18001:80"` 에 `--no-recreate --scale 2` 를 하면 새 컨테이너가 빈 포트를 받고,
   옛 것을 지운 뒤 다음 배포는 반대 포트로 간다. 서버의 Compose 버전과 ALB 를 거친 끊김은 아직 확인하지 않았다

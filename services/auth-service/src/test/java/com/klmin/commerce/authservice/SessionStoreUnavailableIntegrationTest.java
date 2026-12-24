@@ -1,8 +1,19 @@
 package com.klmin.commerce.authservice;
 
-import io.lettuce.core.resource.ClientResources;
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.klmin.commerce.authservice.common.web.SessionStoreUnavailable;
+import io.lettuce.core.resource.ClientResources;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,26 +27,20 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-import java.time.Duration;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.net.ServerSocket;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-
-import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * SSO 세션·로그인 실패 횟수를 두는 Redis 가 멈춘 동안 (ADR 0036 결정 2). Postgres 만 띄우고 Redis 주소는 아무도 듣지 않는 포트라
  * 모든 Redis 호출이 연결 실패한다. 로그인·CSRF·기기 API 는 500 이 아니라 503 + Retry-After, 로그인은 통과하지 않는다(fail-closed)
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
-                "auth.oauth.backchannel-logout.retry.enabled=false",
-                "spring.data.redis.timeout=500ms", "spring.data.redis.connect-timeout=500ms"})
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "auth.cookie.secure=false",
+            "outbox.relay.fixed-delay=1h",
+            "auth.jwt.dev-key-file=",
+            "auth.oauth.backchannel-logout.retry.enabled=false",
+            "spring.data.redis.timeout=500ms",
+            "spring.data.redis.connect-timeout=500ms"
+        })
 @Import(SessionStoreUnavailableIntegrationTest.PostgresOnly.class)
 @Testcontainers(disabledWithoutDocker = true)
 class SessionStoreUnavailableIntegrationTest {
@@ -77,21 +82,34 @@ class SessionStoreUnavailableIntegrationTest {
     @Autowired
     MeterRegistry meters;
 
-    private final HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient client =
+            HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @Test
     void CSRF_토큰을_세션에_두지_못하면_503_Problem_Details() throws Exception {
         double before = unavailableCount();
 
         HttpResponse<String> response = send(HttpRequest.newBuilder(uri("/csrf"))
-                .header("Accept", "application/json").GET());
+                .header("Accept", "application/json")
+                .GET());
 
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(response.headers().firstValue("Retry-After")).hasValue(SessionStoreUnavailable.RETRY_AFTER_SECONDS);
-        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
-                type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(response.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(type -> assertThat(type).startsWith("application/problem+json"));
         assertThat(response.body()).contains(SessionStoreUnavailable.PROBLEM_TYPE);
         assertThat(unavailableCount()).isGreaterThan(before);
+    }
+
+    @Test
+    void ALB_헬스체크_경로는_Redis_가_멈춰도_200() throws Exception {
+        // 503 이면 대상이 모두 unhealthy 라 ALB 가 비어 있는 포트로도 보낸다 (ADR 0046)
+        assertThat(send(HttpRequest.newBuilder(uri("/actuator/health/readiness"))
+                                .GET())
+                        .statusCode())
+                .isEqualTo(200);
+        assertThat(send(HttpRequest.newBuilder(uri("/actuator/health")).GET()).statusCode())
+                .isEqualTo(503);
     }
 
     @Test
@@ -113,7 +131,8 @@ class SessionStoreUnavailableIntegrationTest {
     void 기기_API_도_503() throws Exception {
         HttpResponse<String> response = send(HttpRequest.newBuilder(uri("/sessions"))
                 .header("Cookie", "AUTH_SESSION=c29tZS1zZXNzaW9u")
-                .header("Accept", "application/json").GET());
+                .header("Accept", "application/json")
+                .GET());
 
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(response.body()).contains(SessionStoreUnavailable.PROBLEM_TYPE);

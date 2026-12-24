@@ -1,6 +1,7 @@
 package com.klmin.commerce.gateway;
 
-import io.lettuce.core.resource.ClientResources;
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -11,16 +12,8 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
+import io.lettuce.core.resource.ClientResources;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-
-import java.time.Duration;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -32,13 +25,19 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Redis(세션 저장소)가 멈춘 동안 (ADR 0036 결정 2). Redis 주소를 아무도 듣지 않는 포트로 두어 모든 Redis 호출이 연결 실패한다.
@@ -48,16 +47,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SessionStoreUnavailableTest {
 
-    static {
-        // JDK HttpClient 는 이 값을 처음 쓸 때 한 번 읽는다. 같은 JVM 에서 뒤에 도는 GatewayBffTest 가 Host 를 바꿔 보낼 수 있게
-        // 이 클래스가 먼저 돌아도 같은 값을 둔다
-        System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host");
-    }
-
     private static final RSAKey KEY = rsaKey();
     private static final int REDIS_PORT = closedPort();
     private static final HttpServer UPSTREAM = upstream();
-    private static final String UPSTREAM_URL = "http://localhost:" + UPSTREAM.getAddress().getPort();
+    private static final String UPSTREAM_URL =
+            "http://localhost:" + UPSTREAM.getAddress().getPort();
 
     @Value("${local.server.port}")
     int port;
@@ -74,11 +68,13 @@ class SessionStoreUnavailableTest {
     @Autowired
     MeterRegistry meters;
 
-    private final HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient client =
+            HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) throws IOException {
-        for (String service : List.of("ORDER", "INVENTORY", "POINT", "PAYMENT", "NOTIFICATION", "PRODUCT", "SEARCH", "COUPON")) {
+        for (String service :
+                List.of("ORDER", "INVENTORY", "POINT", "PAYMENT", "NOTIFICATION", "PRODUCT", "SEARCH", "COUPON")) {
             registry.add(service + "_SERVICE_URL", () -> UPSTREAM_URL);
         }
         registry.add("AUTH_ISSUER", () -> UPSTREAM_URL);
@@ -107,11 +103,23 @@ class SessionStoreUnavailableTest {
 
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(response.headers().firstValue("Retry-After")).hasValue("5");
-        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
-                type -> assertThat(type).startsWith("application/problem+json"));
-        assertThat(response.body()).contains(SessionStoreUnavailableHandler.PROBLEM_TYPE).contains("\"status\":503");
+        assertThat(response.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(response.body())
+                .contains(SessionStoreUnavailableHandler.PROBLEM_TYPE)
+                .contains("\"status\":503");
         assertThat(response.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("GW_SESSION="));
         assertThat(unavailableCount()).isEqualTo(before + 1);
+    }
+
+    @Test
+    void ALB_헬스체크_경로는_Redis_가_멈춰도_200() throws Exception {
+        // 503 이면 대상이 모두 unhealthy 라 ALB 가 비어 있는 포트로도 보낸다 (ADR 0046)
+        assertThat(send(HttpRequest.newBuilder(uri("/actuator/health/readiness")))
+                        .statusCode())
+                .isEqualTo(200);
+        assertThat(send(HttpRequest.newBuilder(uri("/actuator/health"))).statusCode())
+                .isEqualTo(503);
     }
 
     @Test
@@ -122,8 +130,8 @@ class SessionStoreUnavailableTest {
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(response.headers().firstValue("Retry-After")).hasValue("5");
         assertThat(response.headers().firstValue("Location")).isEmpty();
-        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
-                type -> assertThat(type).startsWith("text/html"));
+        assertThat(response.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(type -> assertThat(type).startsWith("text/html"));
         assertThat(response.body()).contains("잠시 후 다시 시도해 주세요");
     }
 
@@ -138,11 +146,16 @@ class SessionStoreUnavailableTest {
     @Test
     void Bearer_요청은_폐기_목록을_확인할_수_없으면_통과시키지_않고_503() throws Exception {
         // 서명·만료는 맞는 토큰. Redis 를 읽지 못하면 로그아웃했는지 알 수 없다 (ADR 0038, fail-closed)
-        String token = sign(new JWTClaimsSet.Builder().subject("01900000-0000-7000-8001-000000000061")
-                .claim("roles", List.of("USER")).claim("sid", "sid-1"), JOSEObjectType.JWT);
+        String token = sign(
+                new JWTClaimsSet.Builder()
+                        .subject("01900000-0000-7000-8001-000000000061")
+                        .claim("roles", List.of("USER"))
+                        .claim("sid", "sid-1"),
+                JOSEObjectType.JWT);
 
         HttpResponse<String> response = send(HttpRequest.newBuilder(uri("/api/orders/abc"))
-                .header("Authorization", "Bearer " + token).header("Accept", "application/json"));
+                .header("Authorization", "Bearer " + token)
+                .header("Accept", "application/json"));
 
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(response.headers().firstValue("Retry-After")).hasValue("5");
@@ -151,14 +164,19 @@ class SessionStoreUnavailableTest {
     @Test
     void Back_Channel_로그아웃은_폐기_목록에_남기지_못하면_성공으로_답하지_않는다() throws Exception {
         // 실패로 답해야 auth-service 가 다시 보낸다 (ADR 0035·0038)
-        String logoutToken = sign(new JWTClaimsSet.Builder().subject("01900000-0000-7000-8001-000000000061")
-                .audience("gateway-web").claim("sid", "sid-1")
-                .claim("events", Map.of("http://schemas.openid.net/event/backchannel-logout", Map.of())),
+        String logoutToken = sign(
+                new JWTClaimsSet.Builder()
+                        .subject("01900000-0000-7000-8001-000000000061")
+                        .audience("gateway-web")
+                        .claim("sid", "sid-1")
+                        .claim("events", Map.of("http://schemas.openid.net/event/backchannel-logout", Map.of())),
                 new JOSEObjectType("logout+jwt"));
 
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder(uri("/logout/connect/back-channel/gateway-web"))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString("logout_token=" + logoutToken)).build(),
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder(uri("/logout/connect/back-channel/gateway-web"))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString("logout_token=" + logoutToken))
+                        .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 
         assertThat(response.statusCode()).as(response.body()).isGreaterThanOrEqualTo(500);
@@ -166,9 +184,15 @@ class SessionStoreUnavailableTest {
 
     private static String sign(JWTClaimsSet.Builder claims, JOSEObjectType type) throws Exception {
         Instant now = Instant.now();
-        claims.issuer(UPSTREAM_URL).issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(120)))
+        claims.issuer(UPSTREAM_URL)
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(now.plusSeconds(120)))
                 .jwtID(UUID.randomUUID().toString());
-        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY.getKeyID()).type(type).build(),
+        SignedJWT jwt = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.RS256)
+                        .keyID(KEY.getKeyID())
+                        .type(type)
+                        .build(),
                 claims.build());
         jwt.sign(new RSASSASigner(KEY));
         return jwt.serialize();
