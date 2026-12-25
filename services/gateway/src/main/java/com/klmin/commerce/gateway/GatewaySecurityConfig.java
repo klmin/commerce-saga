@@ -114,6 +114,9 @@ class GatewaySecurityConfig {
                         .pathMatchers(
                                 HttpMethod.GET, "/api/stocks/**", "/api/products", "/api/products/**", "/api/search/**")
                         .permitAll()
+                        // 상품 화면의 평점·리뷰와 쓴 사람 이름 (ADR 0051). /api/reviews/me/** 는 로그인
+                        .pathMatchers(HttpMethod.GET, "/api/reviews", "/api/reviews/ratings", "/api/users/nicknames")
+                        .permitAll()
                         // 사용자 화면의 방문 기록 (ADR 0048)
                         .pathMatchers(HttpMethod.POST, VisitsController.PATH)
                         .permitAll()

@@ -78,6 +78,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("완료된 주문은 취소하지 않은 상품에만 리뷰 쓰기가 있다 (ADR 0051)", async () => {
+  sagaState = "COMPLETED";
+  const other = "01900000-0000-7000-8000-000000000002";
+  order = {
+    ...order,
+    status: "COMPLETED",
+    lines: [
+      { productId: PRODUCT, quantity: 1, unitPrice: 39_000, cancelled: false },
+      { productId: other, quantity: 1, unitPrice: 1_000, cancelled: true },
+    ],
+  };
+  renderPage();
+  await tick(1_000);
+  expect(
+    screen.getAllByRole("link", { name: /리뷰 쓰기$/ }).map((a) => a.getAttribute("href")),
+  ).toEqual([`/products/${PRODUCT}#reviews`]);
+});
+
 describe("결제·취소 결과가 날 때까지 안내", () => {
   it("결제: 승인이 끝나야 주문 화면이 보인다", async () => {
     const router = renderPage({ processing: "payment" });

@@ -85,6 +85,7 @@ function CartLink() {
 }
 
 const ACCOUNT_LINKS = [
+  ["/wishes", "찜한 상품"],
   ["/points", "포인트"],
   ["/coupons", "쿠폰함"],
   ["/payments", "결제 내역"],

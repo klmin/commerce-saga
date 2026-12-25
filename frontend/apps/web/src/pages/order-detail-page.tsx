@@ -48,7 +48,7 @@ import {
   sagaStateLabel,
   sagaSteps,
 } from "@/lib/orders/saga-view";
-import { productName, won, type ProductId } from "@/lib/products";
+import { productName, reviewUrl, won, type ProductId } from "@/lib/products";
 
 import { NotFoundPage } from "./not-found-page";
 
@@ -458,6 +458,15 @@ function OrderDetail({ orderId }: { orderId: string }) {
                     {productName(l.productId, names.data)} × {l.quantity}
                   </span>
                   {l.cancelled && <span className="ml-2 text-xs">취소·반품</span>}
+                  {order.data.status === "COMPLETED" && !cancelling && !l.cancelled && (
+                    <Link
+                      to={reviewUrl(l.productId)}
+                      className="ml-2 text-xs underline underline-offset-4"
+                      aria-label={`${productName(l.productId, names.data)} 리뷰 쓰기`}
+                    >
+                      리뷰 쓰기
+                    </Link>
+                  )}
                 </span>
                 <span className="flex flex-col items-end">
                   <span className={l.cancelled ? "line-through" : undefined}>

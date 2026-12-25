@@ -44,3 +44,10 @@ export function imageUrl(imagePath: string | undefined): string | undefined {
 export function won(amount: number): string {
   return `${amount.toLocaleString("ko-KR")}원`;
 }
+
+/** 상품 상세의 리뷰 자리. 이 주소로 오면 리뷰 쓰는 칸이 열려 있다 */
+export const REVIEWS_HASH = "#reviews";
+
+export function reviewUrl(productId: ProductId): string {
+  return `/products/${encodeURIComponent(productId)}${REVIEWS_HASH}`;
+}

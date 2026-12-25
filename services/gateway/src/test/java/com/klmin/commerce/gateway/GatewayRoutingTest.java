@@ -188,6 +188,23 @@ class GatewayRoutingTest {
         assertThat(LAST_REQUEST.get()).contains("path=/payments");
         assertThat(get("/api/cart", token).statusCode()).isEqualTo(200);
         assertThat(LAST_REQUEST.get()).contains("path=/cart");
+        assertThat(get("/api/wishes", token).statusCode()).isEqualTo(200);
+        assertThat(LAST_REQUEST.get()).contains("path=/wishes");
+        assertThat(get("/api/wishes", null).statusCode()).isEqualTo(401);
+    }
+
+    /** 평점·리뷰 (ADR 0051) */
+    @Test
+    void 리뷰_읽기와_닉네임은_토큰_없이_내_리뷰는_로그인해야_넘긴다() throws Exception {
+        for (String path : List.of("/reviews", "/reviews/ratings", "/users/nicknames")) {
+            assertThat(get("/api" + path, null).statusCode()).isEqualTo(200);
+            assertThat(LAST_REQUEST.get()).contains("path=" + path);
+        }
+        String mine = "/api/reviews/me/01900000-0000-7000-8000-000000000001";
+        assertThat(get(mine, null).statusCode()).isEqualTo(401);
+        assertThat(get(mine, token(KEY, "01900000-0000-7000-8001-000000000008", List.of("USER"), 300))
+                        .statusCode())
+                .isEqualTo(200);
     }
 
     @Test
@@ -251,7 +268,8 @@ class GatewayRoutingTest {
         assertThat(LAST_REQUEST.get()).contains("path=/admin/coupons");
 
         // 매출 통계 → order-service, 회원 이름 → auth-service (ADR 0049)
-        for (String path : List.of("/admin/sales", "/admin/sales/customers", "/admin/users/nicknames")) {
+        for (String path :
+                List.of("/admin/sales", "/admin/sales/customers", "/admin/users/nicknames", "/admin/reviews")) {
             assertThat(get("/api" + path, null).statusCode()).isEqualTo(401);
             assertThat(get("/api" + path, token(KEY, "01900000-0000-7000-8001-000000000009", List.of("USER"), 300))
                             .statusCode())

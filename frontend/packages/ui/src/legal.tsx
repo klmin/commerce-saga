@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
  * 저장하는 개인정보, 보관 기간, 맡기는 업체가 바뀌면 이 글과 시행일도 함께 고친다
  */
 const CONTACT = "help@klmin.dev";
-const EFFECTIVE_DATE = "2026년 12월 25일";
+const EFFECTIVE_DATE = "2026년 12월 26일";
 
 export function PrivacyPolicy() {
   return (
@@ -27,8 +27,13 @@ export function PrivacyPolicy() {
             ],
             [
               "서비스 이용",
-              "주문, 결제 결과, 장바구니, 쿠폰, 포인트, 알림 기록",
+              "주문, 결제 결과, 장바구니, 찜, 쿠폰, 포인트, 알림 기록",
               "주문 처리와 내역 보기",
+            ],
+            [
+              "리뷰 쓰기",
+              "별점, 리뷰 글 (닉네임, 회원 식별값과 함께 누구에게나 공개)",
+              "상품을 고르는 다른 이용자에게 보이기",
             ],
             [
               "접속",
@@ -47,6 +52,7 @@ export function PrivacyPolicy() {
       <LegalSection title="2. 보관 기간">
         <ul className="list-disc space-y-1 pl-5">
           <li>회원 정보와 이용 기록: 삭제를 요청할 때까지. 요청을 받으면 지체 없이 지웁니다</li>
+          <li>별점과 리뷰: 직접 지우거나 삭제를 요청할 때까지</li>
           <li>이메일 인증 코드: 10분</li>
           <li>부정 이용을 막으려고 세는 횟수(IP 주소 포함): 최대 1시간</li>
           <li>
@@ -154,19 +160,29 @@ export function TermsOfService() {
         </ul>
         <p>이런 일이 있으면 계정 이용을 막을 수 있습니다.</p>
       </LegalSection>
-      <LegalSection title="4. 변경과 종료">
+      <LegalSection title="4. 별점과 리뷰">
+        <p>
+          상품을 산 회원만 상품마다 하나씩 쓸 수 있고, 닉네임과 함께 누구에게나 보입니다. 직접
+          고치거나 지울 수 있습니다. 쓴 글의 책임은 쓴 사람에게 있습니다.
+        </p>
+        <p>
+          욕설, 광고, 다른 사람의 개인정보, 상품과 관계없는 글은 알리지 않고 숨길 수 있습니다. 숨긴
+          리뷰에 이의가 있거나 삭제하고 싶으면 <ContactLink /> 로 알려 주세요.
+        </p>
+      </LegalSection>
+      <LegalSection title="5. 변경과 종료">
         <p>
           무료 데모라 예고 없이 멈추거나, 바뀌거나, 끝날 수 있고 저장된 내용이 지워질 수 있습니다.
           중요한 정보를 보관하는 데 쓰지 마세요.
         </p>
       </LegalSection>
-      <LegalSection title="5. 책임">
+      <LegalSection title="6. 책임">
         <p>
           서비스는 있는 그대로 제공합니다. 운영자의 고의나 큰 잘못이 아니면, 무료 데모를 쓰다가 생긴
           손해는 법이 허용하는 범위에서 책임지지 않습니다. 이 약관은 대한민국 법을 따릅니다.
         </p>
       </LegalSection>
-      <LegalSection title="6. 그만 쓰기와 문의">
+      <LegalSection title="7. 그만 쓰기와 문의">
         <p>
           언제든 그만 쓸 수 있습니다. 계정 삭제와 문의는 <ContactLink /> 로 보내 주세요.
         </p>

@@ -1,0 +1,127 @@
+package com.klmin.commerce.orderservice.review.adapter.out.persistence;
+
+import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
+import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
+import com.klmin.commerce.orderservice.review.application.port.out.ReviewPort;
+import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+@Component
+class ReviewPersistenceAdapter implements ReviewPort {
+
+    private static final String COLUMNS =
+            "id, product_id, user_id, rating, body, created_at, updated_at, hidden_at is not null as hidden";
+
+    private final JdbcClient jdbc;
+
+    ReviewPersistenceAdapter(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public List<RatingResult> ratings(Set<UUID> productIds) {
+        return jdbc.sql("""
+                        select product_id, count(*) filter (where body <> '') as reviews,
+                               count(*) filter (where rating = 1) as r1, count(*) filter (where rating = 2) as r2,
+                               count(*) filter (where rating = 3) as r3, count(*) filter (where rating = 4) as r4,
+                               count(*) filter (where rating = 5) as r5
+                        from reviews where product_id = any(:ids) and hidden_at is null
+                        group by product_id
+                        """)
+                .param("ids", productIds.toArray(UUID[]::new))
+                .query((rs, n) -> new RatingResult(
+                        rs.getObject("product_id", UUID.class),
+                        List.of(
+                                rs.getLong("r1"),
+                                rs.getLong("r2"),
+                                rs.getLong("r3"),
+                                rs.getLong("r4"),
+                                rs.getLong("r5")),
+                        rs.getLong("reviews")))
+                .list();
+    }
+
+    @Override
+    public List<ReviewResult> findVisible(UUID productId, long offset, int limit) {
+        return jdbc.sql("select " + COLUMNS + " from reviews where product_id = ? and body <> '' and hidden_at is null"
+                        + " order by created_at desc, id limit ? offset ?")
+                .params(productId, limit, offset)
+                .query(ReviewPersistenceAdapter::review)
+                .list();
+    }
+
+    @Override
+    public List<ReviewResult> findAll(long offset, int limit) {
+        return jdbc.sql("select " + COLUMNS + " from reviews order by updated_at desc, id limit ? offset ?")
+                .params(limit, offset)
+                .query(ReviewPersistenceAdapter::review)
+                .list();
+    }
+
+    @Override
+    public Optional<ReviewResult> find(UUID userId, UUID productId) {
+        return jdbc.sql("select " + COLUMNS + " from reviews where product_id = ? and user_id = ?")
+                .params(productId, userId)
+                .query(ReviewPersistenceAdapter::review)
+                .optional();
+    }
+
+    @Override
+    public Optional<ReviewResult> save(UUID newId, UUID userId, UUID productId, ReviewContent content, Instant now) {
+        return jdbc.sql("""
+                        insert into reviews (id, product_id, user_id, rating, body, created_at, updated_at)
+                        values (:id, :productId, :userId, :rating, :body, :now, :now)
+                        on conflict (product_id, user_id) do update
+                            set rating = excluded.rating, body = excluded.body, updated_at = excluded.updated_at
+                            where reviews.hidden_at is null
+                        returning
+                        """ + " " + COLUMNS)
+                .param("id", newId)
+                .param("productId", productId)
+                .param("userId", userId)
+                .param("rating", content.rating())
+                .param("body", content.body())
+                .param("now", Timestamp.from(now))
+                .query(ReviewPersistenceAdapter::review)
+                .optional();
+    }
+
+    @Override
+    public void deleteVisible(UUID userId, UUID productId) {
+        jdbc.sql("delete from reviews where product_id = ? and user_id = ? and hidden_at is null")
+                .params(productId, userId)
+                .update();
+    }
+
+    // 이미 숨긴 리뷰를 다시 숨겨도 처음 숨긴 시각과 관리자가 남는다
+    @Override
+    public boolean setHidden(UUID reviewId, boolean hidden, UUID adminId, Instant now) {
+        String change = hidden
+                ? "hidden_at = coalesce(hidden_at, :now), hidden_by = coalesce(hidden_by, :admin)"
+                : "hidden_at = null, hidden_by = null";
+        JdbcClient.StatementSpec update =
+                jdbc.sql("update reviews set " + change + " where id = :id").param("id", reviewId);
+        return (hidden ? update.param("now", Timestamp.from(now)).param("admin", adminId) : update).update() == 1;
+    }
+
+    private static ReviewResult review(ResultSet rs, int n) throws SQLException {
+        return new ReviewResult(
+                rs.getObject("id", UUID.class),
+                rs.getObject("product_id", UUID.class),
+                rs.getObject("user_id", UUID.class),
+                rs.getInt("rating"),
+                rs.getString("body"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getBoolean("hidden"));
+    }
+}

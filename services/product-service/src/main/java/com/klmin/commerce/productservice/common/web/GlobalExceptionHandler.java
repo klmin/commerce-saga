@@ -1,8 +1,11 @@
 package com.klmin.commerce.productservice.common.web;
 
+import com.klmin.commerce.productservice.common.error.ConflictException;
 import com.klmin.commerce.productservice.common.error.DomainValidationException;
 import com.klmin.commerce.productservice.common.error.NotFoundException;
 import com.klmin.commerce.productservice.common.error.ServiceUnavailableException;
+import java.util.List;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -19,9 +22,6 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-import java.util.List;
-import java.util.stream.Stream;
-
 // 오류 응답은 RFC 9457 Problem Details 형식으로 통일
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -33,6 +33,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DomainValidationException.class)
     ProblemDetail handleDomainValidation(DomainValidationException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    ProblemDetail handleConflict(ConflictException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     @ExceptionHandler(NotFoundException.class)
@@ -83,14 +88,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static Stream<FieldError> toFieldErrors(ParameterValidationResult result) {
         if (result instanceof ParameterErrors errors) {
-            return errors.getFieldErrors().stream()
-                    .map(e -> new FieldError(e.getField(), e.getDefaultMessage()));
+            return errors.getFieldErrors().stream().map(e -> new FieldError(e.getField(), e.getDefaultMessage()));
         }
         String name = result.getMethodParameter().getParameterName();
-        return result.getResolvableErrors().stream()
-                .map(e -> new FieldError(name, e.getDefaultMessage()));
+        return result.getResolvableErrors().stream().map(e -> new FieldError(name, e.getDefaultMessage()));
     }
 
-    record FieldError(String field, String message) {
-    }
+    record FieldError(String field, String message) {}
 }

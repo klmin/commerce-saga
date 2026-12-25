@@ -1,0 +1,30 @@
+package com.klmin.commerce.orderservice.review.application.port.out;
+
+import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
+import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
+import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+public interface ReviewPort {
+
+    List<RatingResult> ratings(Set<UUID> productIds);
+
+    List<ReviewResult> findVisible(UUID productId, long offset, int limit);
+
+    List<ReviewResult> findAll(long offset, int limit);
+
+    Optional<ReviewResult> find(UUID userId, UUID productId);
+
+    /** 없으면 넣고 있으면 고친다. 숨긴 리뷰면 바꾸지 않고 빈 값 */
+    Optional<ReviewResult> save(UUID newId, UUID userId, UUID productId, ReviewContent content, Instant now);
+
+    /** 숨긴 리뷰는 지우지 않는다 */
+    void deleteVisible(UUID userId, UUID productId);
+
+    /** 없는 리뷰면 false */
+    boolean setHidden(UUID reviewId, boolean hidden, UUID adminId, Instant now);
+}

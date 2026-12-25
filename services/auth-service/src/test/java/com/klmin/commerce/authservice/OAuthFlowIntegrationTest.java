@@ -229,6 +229,19 @@ class OAuthFlowIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void 리뷰_옆에_보일_닉네임은_로그인_없이_읽고_다른_정보는_주지_않는다() throws Exception {
+        String nickname = jdbc.sql("select nickname from users where id = ?")
+                .param(userId)
+                .query(String.class)
+                .single();
+        JsonNode names = json(mvc.perform(get("/users/nicknames?ids=" + userId))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertThat(names.size()).isEqualTo(1);
+        assertThat(names.get(userId.toString()).asString()).isEqualTo(nickname);
+    }
+
     private static MockHttpServletRequestBuilder userInfo(Tokens tokens) {
         return get("/userinfo").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken());
     }

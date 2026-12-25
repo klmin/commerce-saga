@@ -18,6 +18,7 @@ import { HomePage } from "@/pages/home-page";
 import { ErrorPage, NotFoundPage } from "@/pages/not-found-page";
 import { ProductPage } from "@/pages/product-page";
 import { ProductsPage } from "@/pages/products-page";
+import { ReviewsPage } from "@/pages/reviews-page";
 import {
   CustomerPage,
   CustomersPage,
@@ -61,6 +62,14 @@ function SiteHeader() {
                 className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
               >
                 쿠폰 관리
+              </NavLink>
+            </Button>
+            <Button variant="ghost" size="sm" asChild>
+              <NavLink
+                to="/reviews"
+                className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
+              >
+                리뷰 관리
               </NavLink>
             </Button>
             <span className="hidden px-2 text-sm text-zinc-400 sm:inline" title={me.data.userId}>
@@ -134,6 +143,7 @@ export const router = createBrowserRouter(
         { path: "stats/products", element: <ProductSalesPage /> },
         { path: "stats/products/:productId", element: <ProductStatsPage /> },
         { path: "coupons", element: <CouponsPage /> },
+        { path: "reviews", element: <ReviewsPage /> },
         { path: "*", element: <NotFoundPage /> },
       ],
     },

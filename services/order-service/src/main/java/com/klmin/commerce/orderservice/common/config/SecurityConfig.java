@@ -1,9 +1,12 @@
 package com.klmin.commerce.orderservice.common.config;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -13,9 +16,6 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.web.SecurityFilterChain;
-
-import java.util.Set;
-import java.util.UUID;
 
 /**
  * access token(JWT) 검증 (ADR 0008). Gateway 가 이미 검증했어도 내부망을 무조건 믿지 않고 여기서 다시 검증한다.
@@ -33,16 +33,20 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        return http
-                .csrf(csrf -> csrf.requireCsrfProtectionMatcher(SecurityConfig::stateChangeWithCookie))
+        return http.csrf(csrf -> csrf.requireCsrfProtectionMatcher(SecurityConfig::stateChangeWithCookie))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .httpBasic(basic -> basic.disable())
                 .formLogin(form -> form.disable())
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus", "/error")
+                .authorizeHttpRequests(auth -> auth.requestMatchers(
+                                "/actuator/health/**", "/actuator/info", "/actuator/prometheus", "/error")
                         .permitAll()
-                        .requestMatchers("/admin/**").hasRole("ADMIN")
-                        .anyRequest().authenticated())
+                        .requestMatchers("/admin/**")
+                        .hasRole("ADMIN")
+                        // 상품 화면의 평점·리뷰는 로그인 없이 (ADR 0051). /reviews/me/** 는 로그인
+                        .requestMatchers(HttpMethod.GET, "/reviews", "/reviews/ratings")
+                        .permitAll()
+                        .anyRequest()
+                        .authenticated())
                 .oauth2ResourceServer(rs -> rs.jwt(Customizer.withDefaults()))
                 .build();
     }

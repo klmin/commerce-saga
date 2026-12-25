@@ -70,6 +70,25 @@ spring:
                 - Path=/api/products,/api/products/**
                 - Method=GET
               filters: *user-api
+            # 찜 → product-service /wishes/** (로그인, ADR 0050)
+            - id: wishes
+              uri: ${PRODUCT_SERVICE_URL:http://localhost:8087}
+              predicates:
+                - Path=/api/wishes,/api/wishes/**
+              filters: *user-api
+            # 상품 평점·리뷰 → order-service /reviews/** (읽기는 로그인 없이 GatewaySecurityConfig, ADR 0051)
+            - id: reviews
+              uri: ${ORDER_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/reviews,/api/reviews/**
+              filters: *user-api
+            # 리뷰 옆에 보일 닉네임 → auth-service /users/nicknames (로그인 없이, ADR 0051)
+            - id: nicknames
+              uri: ${AUTH_INTERNAL_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/users/nicknames
+                - Method=GET
+              filters: *user-api
             # 상품 검색은 로그인 없이 (GatewaySecurityConfig). /api/search/** → search-service /search/** (ADR 0010)
             - id: search
               uri: ${SEARCH_SERVICE_URL:http://localhost:8089}
@@ -139,6 +158,12 @@ spring:
               uri: ${AUTH_INTERNAL_URL:http://localhost:8086}
               predicates:
                 - Path=/api/admin/users/**
+              filters: *user-api
+            # 리뷰 숨기기: /api/admin/reviews/** → order-service /admin/reviews/** (ADMIN 역할, ADR 0051)
+            - id: admin-reviews
+              uri: ${ORDER_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/admin/reviews,/api/admin/reviews/**
               filters: *user-api
 
 # 이 주소에서 온 연결만 X-Forwarded-For 를 믿는다 (rate limit 의 IP, ADR 0011). 화면의 BFF(Next 서버) 주소·대역.

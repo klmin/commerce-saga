@@ -1,0 +1,158 @@
+import { browser } from "@commerce/bff/api";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, expect, it, type Mock, vi } from "vitest";
+
+import { ProductReviews } from "./product-reviews";
+
+const PRODUCT = "01900000-0000-7000-8000-000000000002";
+const ME = "01900000-0000-7000-8001-000000000001";
+
+let signedIn: boolean;
+let mine: { canWrite: boolean; review: unknown };
+let writes: string[];
+let items: unknown[];
+let failNames: boolean;
+let scroll: Mock<Element["scrollIntoView"]>;
+
+const summary = { average: 4.333, ratings: 3, reviews: 1, counts: [0, 0, 1, 0, 2] };
+
+function serve(input: string, init?: RequestInit): Response {
+  const { pathname } = new URL(input, "http://localhost");
+  const method = init?.method ?? "GET";
+  if (pathname === "/api/me") {
+    return signedIn
+      ? Response.json({ userId: ME, nickname: "나", roles: ["USER"] })
+      : new Response("", { status: 401 });
+  }
+  if (pathname === "/api/reviews") {
+    return Response.json({ rating: { productId: PRODUCT, ...summary }, items, hasNext: false });
+  }
+  if (pathname === "/api/users/nicknames") {
+    return failNames ? new Response("", { status: 503 }) : Response.json({ [ME]: "단골" });
+  }
+  if (pathname === `/api/reviews/me/${PRODUCT}`) {
+    if (method === "GET") {
+      return Response.json(mine);
+    }
+    writes.push(`${method} ${typeof init?.body === "string" ? init.body : ""}`);
+    if (method === "DELETE") {
+      mine = { canWrite: true, review: null };
+      return new Response(null, { status: 204 });
+    }
+    mine = { canWrite: true, review: { rating: 4, body: "좋아요", hidden: false } };
+    return Response.json({ rating: 4, body: "좋아요", hidden: false });
+  }
+  return new Response("", { status: 404 });
+}
+
+function open(path = `/products/${PRODUCT}`) {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter initialEntries={[path]}>
+        <ProductReviews productId={PRODUCT} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  signedIn = true;
+  mine = { canWrite: true, review: null };
+  writes = [];
+  failNames = false;
+  items = [
+    {
+      id: "01900000-0000-7000-8003-000000000001",
+      userId: ME,
+      rating: 5,
+      body: "튼튼해요",
+      createdAt: "2026-12-25T00:00:00Z",
+      edited: true,
+    },
+  ];
+  scroll = vi.fn<Element["scrollIntoView"]>();
+  Element.prototype.scrollIntoView = scroll;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string, init?: RequestInit) => Promise.resolve(serve(input, init))),
+  );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("평균·평가 수·리뷰 수와 점수별 분포, 닉네임이 붙은 리뷰가 보인다", async () => {
+  open();
+  expect(await screen.findByTestId("rating-average")).toHaveTextContent("4.3");
+  expect(screen.getByText("평가 3 · 리뷰 1")).toBeInTheDocument();
+  const counts = within(screen.getByRole("list", { name: "점수별 평가 수" }));
+  expect(counts.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "5점2",
+    "4점0",
+    "3점1",
+    "2점0",
+    "1점0",
+  ]);
+  const review = within(screen.getByRole("list", { name: "리뷰" }));
+  expect(await review.findByText("단골")).toBeInTheDocument();
+  expect(review.getByText("튼튼해요")).toBeInTheDocument();
+  expect(review.getByText(/고침/)).toBeInTheDocument();
+});
+
+it("닉네임을 못 읽어도 리뷰는 보인다", async () => {
+  failNames = true;
+  open();
+  expect(await screen.findByText("회원 #00000001")).toBeInTheDocument();
+  expect(screen.getByText("튼튼해요")).toBeInTheDocument();
+});
+
+it("별점을 골라야 등록되고, 쓴 뒤에는 고치고 지울 수 있다", async () => {
+  open(`/products/${PRODUCT}#reviews`);
+  // 주문 내역에서 오면 쓰는 칸이 열려 있고 그 자리로 간다
+  fireEvent.click(await screen.findByRole("button", { name: "등록" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("별점을 골라 주세요.");
+  expect(writes).toEqual([]);
+  expect(scroll).toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("radio", { name: "4점" }));
+  fireEvent.change(screen.getByLabelText("리뷰 (선택)"), { target: { value: "좋아요" } });
+  fireEvent.click(screen.getByRole("button", { name: "등록" }));
+  fireEvent.click(await screen.findByRole("button", { name: "내 리뷰 고치기" }));
+  expect(screen.getByRole("radio", { name: "4점" })).toBeChecked();
+  expect(screen.getByLabelText("리뷰 (선택)")).toHaveValue("좋아요");
+
+  fireEvent.click(screen.getByRole("button", { name: "리뷰 삭제" }));
+  expect(await screen.findByRole("button", { name: "리뷰 쓰기" })).toBeInTheDocument();
+  expect(writes).toEqual(['PUT {"rating":4,"body":"좋아요"}', "DELETE "]);
+});
+
+it("산 적이 없거나 숨겨진 리뷰면 쓰는 칸 대신 이유를 보인다", async () => {
+  mine = { canWrite: false, review: null };
+  open(`/products/${PRODUCT}#reviews`);
+  expect(await screen.findByText("이 상품을 산 회원만 평가할 수 있습니다.")).toBeInTheDocument();
+  expect(screen.queryByRole("form", { name: "리뷰 쓰기" })).not.toBeInTheDocument();
+});
+
+it("관리자가 숨긴 내 리뷰는 고칠 수 없다", async () => {
+  mine = { canWrite: false, review: { rating: 1, body: "x", hidden: true } };
+  open();
+  expect(await screen.findByText(/관리자가 숨겼습니다/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /고치기/ })).not.toBeInTheDocument();
+});
+
+it("로그인하지 않았으면 내 리뷰를 읽지 않고 로그인으로 안내한다", async () => {
+  signedIn = false;
+  const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "로그인하고 평가하기" }));
+  await waitFor(() => expect(assign).toHaveBeenCalled());
+  expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContain(
+    `/api/reviews/me/${PRODUCT}`,
+  );
+});
