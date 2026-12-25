@@ -170,6 +170,15 @@ export async function apiIfSignedIn<T>(path: string): Promise<T | null> {
   return res.status === 401 ? null : read<T>(res);
 }
 
+/** 결과를 기다리거나 보여 주지 않는 기록용 POST. 실패해도(401 포함) 화면은 그대로다 */
+export async function report(path: string): Promise<void> {
+  try {
+    await send(path, { method: "POST" });
+  } catch {
+    // 방문 기록 같은 것은 못 남겨도 쓰는 사람에게 알릴 일이 아니다
+  }
+}
+
 function send(path: string, init: RequestInit = {}): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
