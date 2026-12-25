@@ -22,7 +22,7 @@ import {
 } from "@/api/admin";
 import { formatTime, pageNumber } from "@/lib/format";
 import {
-  AUDIT_ACTION_LABEL,
+  auditActionLabel,
   auditChanges,
   checkImageFile,
   parseDescribeInput,
@@ -161,7 +161,7 @@ function ProductManagement({ productId }: { productId: ProductId }) {
               {audit.data.items.map((entry, i) => (
                 <li key={`${entry.changedAt}-${i}`} className="flex flex-col gap-1 py-2">
                   <span className="flex flex-wrap items-baseline gap-x-2">
-                    <strong>{AUDIT_ACTION_LABEL[entry.action]}</strong>
+                    <strong>{auditActionLabel(entry.action)}</strong>
                     <span className="text-muted-foreground" title={entry.changedBy}>
                       {formatTime(entry.changedAt)} · 관리자 #{shortId(entry.changedBy)}
                     </span>

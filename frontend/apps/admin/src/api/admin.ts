@@ -5,12 +5,7 @@ import { z } from "zod";
 import type { CreateCouponInput } from "@/lib/coupon-input";
 import { FAULT_MODES, type FaultSettings } from "@/lib/fault-input";
 import type { StockAdjustInput } from "@/lib/stock-input";
-import {
-  AUDIT_ACTIONS,
-  type AuditEntry,
-  type DescribeInput,
-  type RegisterInput,
-} from "@/lib/product-input";
+import { type AuditEntry, type DescribeInput, type RegisterInput } from "@/lib/product-input";
 
 // 관리자 API (Gateway /api/admin/** = ADMIN 역할, 서비스도 토큰으로 다시 검사). ADMIN 이 아니면 ApiError(403)
 
@@ -69,7 +64,8 @@ const snapshot = z.object({
 const auditPage = z.object({
   items: z.array(
     z.object({
-      action: z.enum(AUDIT_ACTIONS),
+      // 서비스가 먼저 배포돼 모르는 종류가 와도 상품 화면 전체가 막히지 않게 글자로 받는다
+      action: z.string(),
       before: snapshot.nullable(),
       after: snapshot,
       // 바꾼 관리자 userId: UUID 문자열 (ADR 0018)

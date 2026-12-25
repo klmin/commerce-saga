@@ -6,5 +6,6 @@ public enum ProductAction {
     DESCRIBED,
     PRICE_CHANGED,
     SALE_STATUS_CHANGED,
-    IMAGE_CHANGED
+    IMAGE_CHANGED,
+    DETAIL_CHANGED
 }

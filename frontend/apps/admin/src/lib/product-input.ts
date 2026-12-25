@@ -95,22 +95,19 @@ export function parseSaleInput(formData: FormData): Parsed<boolean> {
 
 // --- 관리 이력 (GET /admin/products/{id}/audit-log) ---
 
-export const AUDIT_ACTIONS = [
-  "REGISTERED",
-  "DESCRIBED",
-  "PRICE_CHANGED",
-  "SALE_STATUS_CHANGED",
-  "IMAGE_CHANGED",
-] as const;
-export type AuditAction = (typeof AUDIT_ACTIONS)[number];
-
-export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
+const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   REGISTERED: "등록",
   DESCRIBED: "정보 수정",
   PRICE_CHANGED: "가격 변경",
   SALE_STATUS_CHANGED: "판매 상태 변경",
   IMAGE_CHANGED: "이미지 변경",
+  DETAIL_CHANGED: "상세 정보 변경",
 };
+
+/** 이 화면이 모르는 종류는 코드 그대로 */
+export function auditActionLabel(action: string): string {
+  return AUDIT_ACTION_LABELS[action] ?? action;
+}
 
 /** 그 시점 값. 관리 이력 이전의 가격 변경(가격 이력에서 옮긴 것)은 가격 외 값이 null */
 export type AuditSnapshot = {
@@ -125,7 +122,7 @@ export type AuditSnapshot = {
 };
 
 export type AuditEntry = {
-  action: AuditAction;
+  action: string;
   /** 등록이면 null */
   before: AuditSnapshot | null;
   after: AuditSnapshot;
