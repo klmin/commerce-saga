@@ -12,7 +12,7 @@ const PRODUCT = {
   onSale: true,
   inStock: true,
 };
-const PRIVATE = /^\/api\/(me|cart|points|restock)/;
+const PRIVATE = /^\/api\/(me|cart|points|restock|wishes)/;
 
 let called: string[];
 let available: number;
@@ -98,6 +98,7 @@ it("홈은 로그인하지 않아도 상품이 보이고, 내 정보는 읽지 �
 
 it.each([
   ["담기", 5, "장바구니 담기"],
+  ["찜", 5, "무선 마우스 찜"],
   ["재입고 알림", 0, "재입고 알림 신청"],
 ])("상세에서 %s 를 누르면 로그인하고 그 상품으로 돌아온다", async (_, stock, button) => {
   available = stock;
@@ -118,7 +119,7 @@ it("바로 주문은 고른 수량의 주문 화면으로 돌아오게 로그인
   );
 });
 
-it.each(["/cart", "/orders", "/points", "/notifications"])(
+it.each(["/wishes", "/cart", "/orders", "/points", "/notifications"])(
   "%s 는 화면을 보이지 않고 바로 로그인으로 보낸다",
   async (path) => {
     await open(path);

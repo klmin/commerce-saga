@@ -12,6 +12,7 @@ import { getProduct, stocksByProduct } from "@/api/products";
 import { ProductDetailInfo } from "@/components/product-detail-info";
 import { ProductImage } from "@/components/product-image";
 import { RestockButton } from "@/components/restock-button";
+import { WishButton } from "@/components/wish-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
 import { categoryUrl } from "@/lib/search";
@@ -57,7 +58,10 @@ function Detail({ product }: { product: Product }) {
             {category.name}
           </Link>
         )}
-        <h1 className="text-2xl font-bold">{product.name}</h1>
+        <div className="flex items-start justify-between gap-4">
+          <h1 className="text-2xl font-bold">{product.name}</h1>
+          <WishButton product={product} className="shrink-0" />
+        </div>
         <p className="text-2xl font-semibold" data-testid="detail-price">
           {won(product.price)}
         </p>

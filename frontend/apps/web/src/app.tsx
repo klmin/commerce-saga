@@ -24,6 +24,7 @@ import { OrdersPage } from "@/pages/orders-page";
 import { PaymentFailPage, PaymentSuccessPage } from "@/pages/payment-return-pages";
 import { ProductDetailPage } from "@/pages/product-detail-page";
 import { ErrorPage, NotFoundPage } from "@/pages/not-found-page";
+import { WishesPage } from "@/pages/wishes-page";
 
 export const queryClient = createQueryClient();
 
@@ -103,6 +104,7 @@ export const router = createBrowserRouter(
         // 토스 결제창에서 돌아오는 주소 (ADR 0043)
         { path: "orders/:orderId/payment/success", element: <PaymentSuccessPage /> },
         { path: "orders/:orderId/payment/fail", element: <PaymentFailPage /> },
+        { path: "wishes", element: <WishesPage /> },
         { path: "points", element: <PointsPage /> },
         { path: "coupons", element: <CouponsPage /> },
         { path: "payments", element: <PaymentsPage /> },
