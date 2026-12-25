@@ -70,6 +70,12 @@ spring:
                 - Path=/api/products,/api/products/**
                 - Method=GET
               filters: *user-api
+            # 찜 → product-service /wishes/** (로그인, ADR 0050)
+            - id: wishes
+              uri: ${PRODUCT_SERVICE_URL:http://localhost:8087}
+              predicates:
+                - Path=/api/wishes,/api/wishes/**
+              filters: *user-api
             # 상품 검색은 로그인 없이 (GatewaySecurityConfig). /api/search/** → search-service /search/** (ADR 0010)
             - id: search
               uri: ${SEARCH_SERVICE_URL:http://localhost:8089}

@@ -188,6 +188,9 @@ class GatewayRoutingTest {
         assertThat(LAST_REQUEST.get()).contains("path=/payments");
         assertThat(get("/api/cart", token).statusCode()).isEqualTo(200);
         assertThat(LAST_REQUEST.get()).contains("path=/cart");
+        assertThat(get("/api/wishes", token).statusCode()).isEqualTo(200);
+        assertThat(LAST_REQUEST.get()).contains("path=/wishes");
+        assertThat(get("/api/wishes", null).statusCode()).isEqualTo(401);
     }
 
     @Test
