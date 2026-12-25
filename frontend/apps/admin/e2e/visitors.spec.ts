@@ -2,8 +2,8 @@ import { devices, expect, test } from "@playwright/test";
 
 import { login, WEB_URL } from "./helpers";
 
-// 하루 방문자 수 (ADR 0048): 로그인하지 않은 방문도 관리자 홈의 오늘 방문자에 들어간다
-test("쇼핑몰을 열면 관리자 홈의 오늘 방문자에 세어진다", async ({ page, browser }) => {
+// 하루 방문자 수 (ADR 0048): 로그인하지 않은 방문도 관리자 통계의 오늘 방문자에 들어간다
+test("쇼핑몰을 열면 관리자 통계의 오늘 방문자에 세어진다", async ({ page, browser }) => {
   const context = await browser.newContext({
     baseURL: WEB_URL,
     // Gateway 는 HeadlessChrome 을 로봇으로 보고 세지 않는다
@@ -26,6 +26,6 @@ test("쇼핑몰을 열면 관리자 홈의 오늘 방문자에 세어진다", as
   expect(second?.value).toBe(first?.value);
   await context.close();
 
-  await login(page, "admin");
+  await login(page, "admin", "/stats");
   await expect(page.getByTestId("visitors-today")).toHaveText(/^[1-9][\d,]*명$/);
 });

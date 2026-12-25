@@ -249,6 +249,20 @@ class GatewayRoutingTest {
                         .statusCode())
                 .isEqualTo(200);
         assertThat(LAST_REQUEST.get()).contains("path=/admin/coupons");
+
+        // 매출 통계 → order-service, 회원 이름 → auth-service (ADR 0049)
+        for (String path : List.of("/admin/sales", "/admin/sales/customers", "/admin/users/nicknames")) {
+            assertThat(get("/api" + path, null).statusCode()).isEqualTo(401);
+            assertThat(get("/api" + path, token(KEY, "01900000-0000-7000-8001-000000000009", List.of("USER"), 300))
+                            .statusCode())
+                    .isEqualTo(403);
+            assertThat(get(
+                                    "/api" + path,
+                                    token(KEY, "01900000-0000-7000-8001-000000000100", List.of("ADMIN", "USER"), 300))
+                            .statusCode())
+                    .isEqualTo(200);
+            assertThat(LAST_REQUEST.get()).contains("path=" + path);
+        }
     }
 
     @Test
