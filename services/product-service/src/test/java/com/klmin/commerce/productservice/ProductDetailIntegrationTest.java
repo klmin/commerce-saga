@@ -45,12 +45,12 @@ class ProductDetailIntegrationTest {
         return manage.register(new RegisterProductCommand("상세 상품", "한 줄", 7_000, ADMIN));
     }
 
-    private static ChangeProductDetailCommand change(UUID id, String body, String... specs) {
-        List<ChangeProductDetailCommand.Spec> list = new ArrayList<>();
-        for (int i = 0; i < specs.length; i += 2) {
-            list.add(new ChangeProductDetailCommand.Spec(specs[i], specs[i + 1]));
-        }
-        return new ChangeProductDetailCommand(id, body, list, ADMIN);
+    private static ChangeProductDetailCommand change(UUID id, String body, ChangeProductDetailCommand.Spec... specs) {
+        return new ChangeProductDetailCommand(id, body, List.of(specs), ADMIN);
+    }
+
+    private static ChangeProductDetailCommand.Spec spec(String name, String value) {
+        return new ChangeProductDetailCommand.Spec(name, value);
     }
 
     @Test
@@ -59,7 +59,8 @@ class ProductDetailIntegrationTest {
         assertThat(details.detail(created.id())).isEqualTo(new ProductDetailResult("", List.of()));
         ProductResult before = query.get(created.id());
 
-        details.changeDetail(change(created.id(), "첫 줄\n둘째 줄", "용량", "1L", "소재", "유리", "가격대", "\"중\""));
+        details.changeDetail(
+                change(created.id(), "첫 줄\n둘째 줄", spec("용량", "1L"), spec("소재", "유리"), spec("가격대", "\"중\"")));
 
         assertThat(details.detail(created.id()))
                 .isEqualTo(new ProductDetailResult(
@@ -75,8 +76,8 @@ class ProductDetailIntegrationTest {
     @Test
     void 바뀐_때만_전후_값이_관리_이력에_남고_다른_이력에는_상세_정보가_없다() {
         ProductResult created = product();
-        details.changeDetail(change(created.id(), "처음", "용량", "1L"));
-        details.changeDetail(change(created.id(), " 처음 ", "용량", "1L"));
+        details.changeDetail(change(created.id(), "처음", spec("용량", "1L")));
+        details.changeDetail(change(created.id(), " 처음 ", spec("용량", "1L")));
         details.changeDetail(change(created.id(), "나중"));
 
         List<ProductAuditResult> audit = query.auditLog(created.id(), 0, 10).items();
@@ -123,7 +124,7 @@ class ProductDetailIntegrationTest {
                 .isInstanceOf(ProductNotFoundException.class);
 
         ProductResult created = product();
-        assertThatThrownBy(() -> details.changeDetail(change(created.id(), "내용", "소재", "면", "소재", "마")))
+        assertThatThrownBy(() -> details.changeDetail(change(created.id(), "내용", spec("소재", "면"), spec("소재", "마"))))
                 .isInstanceOf(DomainValidationException.class);
         assertThat(details.detail(created.id()).body()).isEmpty();
     }
