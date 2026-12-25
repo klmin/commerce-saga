@@ -2,12 +2,16 @@ package com.klmin.commerce.productservice.product.adapter.in.web;
 
 import com.klmin.commerce.productservice.product.application.port.in.GetProductUseCase;
 import com.klmin.commerce.productservice.product.application.port.in.ListProductsQuery;
+import com.klmin.commerce.productservice.product.application.port.in.ProductDetailUseCase;
 import com.klmin.commerce.productservice.product.application.port.in.ProductImageResult;
 import com.klmin.commerce.productservice.product.application.port.in.ProductImageUseCase;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -16,10 +20,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.time.Duration;
-import java.util.List;
-import java.util.UUID;
 
 /**
  * 공개 상품 조회 (로그인 없이). 화면 목록·상세와 order-service 의 가격 확인(ids)이 쓴다 (ADR 0016).
@@ -31,10 +31,15 @@ class ProductController {
 
     private final GetProductUseCase getProductUseCase;
     private final ProductImageUseCase productImageUseCase;
+    private final ProductDetailUseCase productDetailUseCase;
 
-    ProductController(GetProductUseCase getProductUseCase, ProductImageUseCase productImageUseCase) {
+    ProductController(
+            GetProductUseCase getProductUseCase,
+            ProductImageUseCase productImageUseCase,
+            ProductDetailUseCase productDetailUseCase) {
         this.getProductUseCase = getProductUseCase;
         this.productImageUseCase = productImageUseCase;
+        this.productDetailUseCase = productDetailUseCase;
     }
 
     /** 판매 중인 상품 목록 (id 순, 페이지) */
@@ -49,13 +54,17 @@ class ProductController {
     @GetMapping(params = "ids")
     ProductListResponse findByIds(
             @RequestParam @Size(min = 1, max = GetProductUseCase.MAX_IDS) List<@NotNull UUID> ids) {
-        return new ProductListResponse(getProductUseCase.findByIds(ids).stream().map(ProductResponse::from).toList());
+        return new ProductListResponse(getProductUseCase.findByIds(ids).stream()
+                .map(ProductResponse::from)
+                .toList());
     }
 
     /** 카테고리 고정 목록 (정해 둔 순서, ADR 0021) */
     @GetMapping("/categories")
     List<CategoryResponse> categories() {
-        return getProductUseCase.categories().stream().map(CategoryResponse::from).toList();
+        return getProductUseCase.categories().stream()
+                .map(CategoryResponse::from)
+                .toList();
     }
 
     /**
@@ -67,10 +76,17 @@ class ProductController {
         ProductImageResult image = productImageUseCase.image(productId, fileName);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(image.contentType()))
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
+                .cacheControl(
+                        CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
                 .body(image.data());
+    }
+
+    /** 상세 설명·상품 정보 표 (ADR 0047). 상세 화면만 읽는다. 아직 쓰지 않은 상품은 빈 값 */
+    @GetMapping("/{productId}/detail")
+    ProductDetailResponse detail(@PathVariable UUID productId) {
+        return ProductDetailResponse.from(productDetailUseCase.detail(productId));
     }
 
     @GetMapping("/{productId}")

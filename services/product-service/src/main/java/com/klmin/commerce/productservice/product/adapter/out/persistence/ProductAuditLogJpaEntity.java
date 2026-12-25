@@ -1,14 +1,18 @@
 package com.klmin.commerce.productservice.product.adapter.out.persistence;
 
+import com.klmin.commerce.productservice.product.domain.ProductAction;
+import com.klmin.commerce.productservice.product.domain.ProductDetailChange;
+import com.klmin.commerce.productservice.product.domain.ProductSnapshot;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /** 상품 관리 이력. INSERT 만 한다. before_* 는 등록이면 null, 옮겨 온 옛 가격 이력은 가격만 있다 */
 @Entity
@@ -63,19 +67,40 @@ class ProductAuditLogJpaEntity {
     @Column(name = "after_image_key", updatable = false)
     private String afterImageKey;
 
+    // 상세 정보 변경(ADR 0047, V7)에만 있고 다른 이력은 null
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "before_detail", updatable = false)
+    private DetailJson beforeDetail;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "after_detail", updatable = false)
+    private DetailJson afterDetail;
+
     @Column(name = "changed_by", nullable = false, updatable = false)
     private UUID changedBy;
 
     @Column(name = "changed_at", nullable = false, updatable = false)
     private Instant changedAt;
 
-    protected ProductAuditLogJpaEntity() {
-    }
+    protected ProductAuditLogJpaEntity() {}
 
-    ProductAuditLogJpaEntity(UUID productId, String action, String beforeName, String beforeDescription,
-                             Long beforePrice, Boolean beforeOnSale, String beforeCategoryCode, String beforeImageKey,
-                             String afterName, String afterDescription, Long afterPrice, Boolean afterOnSale,
-                             String afterCategoryCode, String afterImageKey, UUID changedBy, Instant changedAt) {
+    ProductAuditLogJpaEntity(
+            UUID productId,
+            String action,
+            String beforeName,
+            String beforeDescription,
+            Long beforePrice,
+            Boolean beforeOnSale,
+            String beforeCategoryCode,
+            String beforeImageKey,
+            String afterName,
+            String afterDescription,
+            Long afterPrice,
+            Boolean afterOnSale,
+            String afterCategoryCode,
+            String afterImageKey,
+            UUID changedBy,
+            Instant changedAt) {
         this.beforeImageKey = beforeImageKey;
         this.afterImageKey = afterImageKey;
         this.beforeCategoryCode = beforeCategoryCode;
@@ -92,6 +117,41 @@ class ProductAuditLogJpaEntity {
         this.afterOnSale = afterOnSale;
         this.changedBy = changedBy;
         this.changedAt = changedAt;
+    }
+
+    /** 상세 정보만 바뀐 이력. 상품 값은 전·후가 같다 */
+    static ProductAuditLogJpaEntity detailChanged(ProductDetailChange change) {
+        ProductSnapshot p = change.product();
+        String imageKey = p.image() == null ? null : p.image().value();
+        String category = p.category().value();
+        ProductAuditLogJpaEntity entity = new ProductAuditLogJpaEntity(
+                change.productId().value(),
+                ProductAction.DETAIL_CHANGED.name(),
+                p.name(),
+                p.description(),
+                p.price().value(),
+                p.onSale(),
+                category,
+                imageKey,
+                p.name(),
+                p.description(),
+                p.price().value(),
+                p.onSale(),
+                category,
+                imageKey,
+                change.changedBy().value(),
+                change.changedAt());
+        entity.beforeDetail = DetailJson.from(change.before());
+        entity.afterDetail = DetailJson.from(change.after());
+        return entity;
+    }
+
+    DetailJson getBeforeDetail() {
+        return beforeDetail;
+    }
+
+    DetailJson getAfterDetail() {
+        return afterDetail;
     }
 
     String getAction() {
