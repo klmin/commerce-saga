@@ -32,9 +32,12 @@ else
 fi
 
 echo "== ArgoCD (chart $ARGOCD_CHART_VERSION, 알림 ${ARGOCD_NOTIFY:-false})"
+# redis 는 차트 기본값(ecr-public.aws.com)이 로그인 없이 받는 양을 IP 별로 제한해 CI 에서 toomanyrequests 로 실패한다.
+# 같은 공식 이미지를 Docker Hub 에서 받는다. 태그는 차트가 정한 값 그대로
 helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
   --version "$ARGOCD_CHART_VERSION" -n argocd --create-namespace --wait --timeout 8m \
   --set dex.enabled=false "${notify_args[@]}" \
+  --set redis.image.repository=docker.io/library/redis \
   --set 'configs.params.server\.insecure=true' > /dev/null
 
 echo "== root Application (revision $REVISION, image.tag $TAG, namespace $NAMESPACE)"
