@@ -12,6 +12,7 @@ import { createBrowserRouter, Outlet, useMatches } from "react-router";
 
 import { LegalLinks } from "@/components/legal-links";
 import { SiteHeader } from "@/components/site-header";
+import { useVisit } from "@/hooks/use-visit";
 import { CartPage } from "@/pages/cart-page";
 import { CouponsPage } from "@/pages/coupons-page";
 import { NotificationsPage, PaymentsPage, PointsPage } from "@/pages/history-pages";
@@ -38,6 +39,11 @@ function LoginFailedNotice() {
   return !useSignedIn() && loginFailed() ? <LoginFailed /> : null;
 }
 
+function VisitReporter() {
+  useVisit();
+  return null;
+}
+
 /**
  * 상품은 로그인하지 않아도 보고, 장바구니·주문·내 정보는 로그인이 필요하다(지금 사용자를 /api/me 로 확인).
  * 확인 전에는 화면 틀도 그리지 않는다(SessionReady): 로그인 화면으로 넘어갈 때 헤더·푸터가 잠깐 보이지 않게
@@ -46,6 +52,7 @@ function Layout() {
   const guest = useGuestRoute();
   return (
     <SessionReady guest={guest}>
+      <VisitReporter />
       <div className="flex min-h-svh flex-col">
         <SiteHeader />
         <div className="flex flex-1 flex-col">

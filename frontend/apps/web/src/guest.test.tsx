@@ -87,6 +87,8 @@ it("홈은 로그인하지 않아도 상품이 보이고, 내 정보는 읽지 �
   expect(await screen.findByRole("button", { name: "무선 마우스 장바구니 담기" })).toBeEnabled();
   expect(screen.queryByText("내 포인트")).not.toBeInTheDocument();
   expect(called.filter((path) => PRIVATE.test(path))).toEqual(["/api/me"]);
+  // 방문 기록(ADR 0048)은 한 번, 거절(401)돼도 로그인으로 보내지 않는다
+  expect(called.filter((path) => path === "/api/visits")).toHaveLength(1);
   expect(assign).not.toHaveBeenCalled();
   expect(replace).not.toHaveBeenCalled();
 

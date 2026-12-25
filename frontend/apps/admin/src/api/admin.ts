@@ -19,6 +19,17 @@ const faultSettings = z.object({
   delayMillis: z.number().int().nonnegative(),
 });
 
+const visitors = z.object({
+  days: z.array(z.object({ date: z.string(), visitors: z.number() })).nonempty(),
+});
+
+export type VisitorDay = z.infer<typeof visitors>["days"][number];
+
+/** 최근 30일의 하루 방문자 수, 오래된 날부터. 마지막이 오늘(한국 시간) (ADR 0048) */
+export async function getVisitors(): Promise<VisitorDay[]> {
+  return visitors.parse(await api<unknown>("/api/admin/visitors")).days;
+}
+
 /** 가짜 PG 장애 설정 (payment-service) */
 export async function getPaymentFaults(): Promise<FaultSettings> {
   return faultSettings.parse(await api<unknown>("/api/admin/payment-faults"));

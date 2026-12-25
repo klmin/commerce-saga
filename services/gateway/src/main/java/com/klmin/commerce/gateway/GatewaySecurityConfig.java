@@ -1,13 +1,15 @@
 package com.klmin.commerce.gateway;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
@@ -34,9 +36,6 @@ import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import reactor.core.publisher.Mono;
 
-import java.time.Duration;
-import java.util.Set;
-
 /**
  * Gateway 의 인증 (ADR 0008 의 1차 검증 + ADR 0017 의 BFF). 서비스가 다시 검증한다.
  * <p>
@@ -48,7 +47,7 @@ import java.util.Set;
  * </ul>
  * 경로 규칙:
  * <ul>
- *   <li>{@code GET /api/stocks/**}, {@code GET /api/products/**}, {@code GET /api/search/**}: 로그인 없이</li>
+ *   <li>{@code GET /api/stocks/**}, {@code GET /api/products/**}, {@code GET /api/search/**}, {@code POST /api/visits}: 로그인 없이</li>
  *   <li>{@code /api/admin/**}: ADMIN 역할(세션은 ID 토큰의 roles, Bearer 는 access token 의 roles)</li>
  *   <li>그 밖의 {@code /api/**}: 로그인. 없으면 리다이렉트가 아니라 <b>401</b>(SPA 가 로그인 시작 주소로 화면을 옮긴다)</li>
  * </ul>
@@ -63,8 +62,8 @@ import java.util.Set;
 @EnableWebFluxSecurity
 class GatewaySecurityConfig {
 
-    private static final Set<HttpMethod> SAFE_METHODS = Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS,
-            HttpMethod.TRACE);
+    private static final Set<HttpMethod> SAFE_METHODS =
+            Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS, HttpMethod.TRACE);
 
     @Bean
     BffLoginFlow bffLoginFlow(BffProperties properties, ReactiveClientRegistrationRepository registrations) {
@@ -73,63 +72,74 @@ class GatewaySecurityConfig {
 
     /** SSO 세션 ↔ Gateway 세션 목록 (ADR 0034). 보존은 로그인 최대 수명(refresh token 14일) */
     @Bean
-    ReactiveOidcSessionRegistry oidcSessionRegistry(ReactiveStringRedisTemplate redis,
-                                                    @Value("${gateway.bff.backchannel.registry-ttl:14d}") Duration ttl) {
+    ReactiveOidcSessionRegistry oidcSessionRegistry(
+            ReactiveStringRedisTemplate redis, @Value("${gateway.bff.backchannel.registry-ttl:14d}") Duration ttl) {
         return new RedisOidcSessionRegistry(redis, ttl);
     }
 
     /** 로그아웃한 로그인의 Bearer 토큰 (ADR 0038). 보존은 access token 수명 + JWT 만료 허용 오차 */
     @Bean
-    BearerRevocations bearerRevocations(ReactiveStringRedisTemplate redis, MeterRegistry meters,
-                                        @Value("${gateway.bff.backchannel.access-token-ttl:15m}") Duration accessTokenTtl) {
+    BearerRevocations bearerRevocations(
+            ReactiveStringRedisTemplate redis,
+            MeterRegistry meters,
+            @Value("${gateway.bff.backchannel.access-token-ttl:15m}") Duration accessTokenTtl) {
         return new BearerRevocations(redis, accessTokenTtl, meters);
     }
 
     @Bean
-    SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, BffLoginFlow flow,
-                                                  ServerOAuth2AuthorizedClientRepository authorizedClients,
-                                                  ReactiveOidcSessionRegistry oidcSessions,
-                                                  ReactiveSessionRepository<? extends Session> sessions,
-                                                  ReactiveJwtDecoder jwtDecoder, BearerRevocations revocations) {
+    SecurityWebFilterChain securityWebFilterChain(
+            ServerHttpSecurity http,
+            BffLoginFlow flow,
+            ServerOAuth2AuthorizedClientRepository authorizedClients,
+            ReactiveOidcSessionRegistry oidcSessions,
+            ReactiveSessionRepository<? extends Session> sessions,
+            ReactiveJwtDecoder jwtDecoder,
+            BearerRevocations revocations) {
         CookieServerCsrfTokenRepository csrfTokens = CookieServerCsrfTokenRepository.withHttpOnlyFalse();
         csrfTokens.setCookiePath("/");
-        return http
-                .csrf(csrf -> csrf
-                        .requireCsrfProtectionMatcher(GatewaySecurityConfig::stateChangeWithCookie)
+        return http.csrf(csrf -> csrf.requireCsrfProtectionMatcher(GatewaySecurityConfig::stateChangeWithCookie)
                         .csrfTokenRepository(csrfTokens)
                         // SPA 는 쿠키 값을 그대로 헤더에 넣는다(마스킹하지 않는 처리기)
                         .csrfTokenRequestHandler(new ServerCsrfTokenRequestAttributeHandler()))
                 .httpBasic(basic -> basic.disable())
                 .formLogin(form -> form.disable())
-                .authorizeExchange(exchange -> exchange
-                        .pathMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
-                        .pathMatchers("/oauth2/authorization/**", "/login/oauth2/code/**").permitAll()
+                .authorizeExchange(exchange -> exchange.pathMatchers(
+                                "/actuator/health/**", "/actuator/info", "/actuator/prometheus")
+                        .permitAll()
+                        .pathMatchers("/oauth2/authorization/**", "/login/oauth2/code/**")
+                        .permitAll()
                         // 클라이언트 인증 공개키 (ADR 0033). auth-service 가 내부 주소로 읽는다
-                        .pathMatchers(HttpMethod.GET, ClientJwksController.PATH).permitAll()
-                        .pathMatchers(HttpMethod.GET, "/api/stocks/**", "/api/products", "/api/products/**", "/api/search/**").permitAll()
-                        .pathMatchers("/api/admin/**").hasRole("ADMIN")
-                        .pathMatchers("/api/**").authenticated()
-                        .anyExchange().denyAll())
-                .oauth2Login(login -> login
-                        .authorizationRequestResolver(flow.authorizationRequestResolver())
+                        .pathMatchers(HttpMethod.GET, ClientJwksController.PATH)
+                        .permitAll()
+                        .pathMatchers(
+                                HttpMethod.GET, "/api/stocks/**", "/api/products", "/api/products/**", "/api/search/**")
+                        .permitAll()
+                        // 사용자 화면의 방문 기록 (ADR 0048)
+                        .pathMatchers(HttpMethod.POST, VisitsController.PATH)
+                        .permitAll()
+                        .pathMatchers("/api/admin/**")
+                        .hasRole("ADMIN")
+                        .pathMatchers("/api/**")
+                        .authenticated()
+                        .anyExchange()
+                        .denyAll())
+                .oauth2Login(login -> login.authorizationRequestResolver(flow.authorizationRequestResolver())
                         .authorizedClientRepository(authorizedClients)
                         .oidcSessionRegistry(oidcSessions)
                         .authenticationSuccessHandler(flow.successHandler())
                         .authenticationFailureHandler(flow.failureHandler()))
-                .logout(logout -> logout
-                        .logoutUrl("/logout")
-                        .logoutHandler(new DelegatingServerLogoutHandler(new SecurityContextServerLogoutHandler(),
-                                new WebSessionServerLogoutHandler()))
+                .logout(logout -> logout.logoutUrl("/logout")
+                        .logoutHandler(new DelegatingServerLogoutHandler(
+                                new SecurityContextServerLogoutHandler(), new WebSessionServerLogoutHandler()))
                         .logoutSuccessHandler(flow.logoutSuccessHandler()))
-                .oidcLogout(oidc -> oidc
-                        .oidcSessionRegistry(oidcSessions)
-                        .backChannel(back -> back.logoutHandler(new DelegatingServerLogoutHandler(revocations.recorder(),
-                                new BackChannelSessionDeleter(oidcSessions, sessions)))))
-                .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt
-                        .jwtDecoder(revocations.checking(jwtDecoder))
-                        .jwtAuthenticationConverter(rolesConverter())))
+                .oidcLogout(oidc -> oidc.oidcSessionRegistry(oidcSessions)
+                        .backChannel(back -> back.logoutHandler(new DelegatingServerLogoutHandler(
+                                revocations.recorder(), new BackChannelSessionDeleter(oidcSessions, sessions)))))
+                .oauth2ResourceServer(rs -> rs.jwt(jwt ->
+                        jwt.jwtDecoder(revocations.checking(jwtDecoder)).jwtAuthenticationConverter(rolesConverter())))
                 // 화면이 아니라 API 라 로그인 화면으로 보내지 않는다
-                .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusServerEntryPoint(HttpStatus.UNAUTHORIZED)))
+                .exceptionHandling(
+                        e -> e.authenticationEntryPoint(new HttpStatusServerEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .addFilterAfter(csrfCookie(), SecurityWebFiltersOrder.CSRF)
                 .build();
     }

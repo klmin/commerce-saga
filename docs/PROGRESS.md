@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #342 | [ADR 0048](adr/0048-daily-visitors.md) 하루 방문자 수: 사용자 화면이 `POST /api/visits`, Gateway 가 Redis HyperLogLog 로 날짜마다 셈, 관리자 홈에 오늘·최근 30일. 처리방침에 방문 쿠키 추가 |
 | #341 | k8s CI(kind)의 ArgoCD redis 이미지를 Docker Hub 에서 받는다. 차트 기본 저장소(ECR Public)의 익명 다운로드 한도로 main 배포가 두 번 멈춰서 |
 | #340 | [ADR 0047](adr/0047-product-detail-content.md) 상품 상세 정보 화면: 사용자 상세에 "상세 설명"·"상품 정보" 표, 관리자 상품 화면에서 입력·수정, 관리 이력 표시 |
 | #339 | [ADR 0047](adr/0047-product-detail-content.md) 상품 상세 정보 백엔드: `product_details`(상세 설명·상품 정보 표), `GET /products/{id}/detail`(공개)·`PUT /admin/products/{id}/detail`(ADMIN), 관리 이력 `DETAIL_CHANGED`, 시드 25개 예시 내용 |
