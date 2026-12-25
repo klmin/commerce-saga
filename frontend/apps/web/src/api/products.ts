@@ -36,6 +36,20 @@ const searchItem = z
 
 const productList = z.object({ items: z.array(product) });
 
+const productDetail = z.object({
+  body: z.string(),
+  specs: z.array(z.object({ name: z.string(), value: z.string() })),
+});
+
+export type ProductDetail = z.infer<typeof productDetail>;
+
+/** 상세 설명·상품 정보 표 (ADR 0047). 아직 쓰지 않은 상품은 빈 값 */
+export async function getProductDetail(productId: ProductId): Promise<ProductDetail> {
+  return productDetail.parse(
+    await api<unknown>(`/api/products/${encodeURIComponent(productId)}/detail`),
+  );
+}
+
 const category = z.object({ code: z.string(), name: z.string() });
 
 export type Category = z.infer<typeof category>;

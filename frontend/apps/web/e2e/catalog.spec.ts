@@ -13,6 +13,11 @@ test("로그인하지 않아도 상품을 보고, 장바구니에 담으려면 �
   await products(page).getByRole("link", { name: "무선 마우스" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "무선 마우스" })).toBeVisible();
   await expect(page.getByTestId("detail-stock")).not.toHaveText("재고 확인 중");
+  // 상세 설명과 상품 정보 표 (ADR 0047, 시드 내용)
+  await expect(page.getByRole("region", { name: "상세 설명" })).toContainText("무선 마우스입니다");
+  const specs = page.getByRole("region", { name: "상품 정보" });
+  await expect(specs.getByRole("term").filter({ hasText: "색상" })).toBeVisible();
+  await expect(specs.getByRole("definition").filter({ hasText: "블랙" })).toBeVisible();
 
   await page.getByRole("button", { name: "바로 주문" }).click();
   await expect(page).toHaveURL(/\/signin/);

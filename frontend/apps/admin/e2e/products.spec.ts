@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { login, SEED_PRODUCT } from "./helpers";
+import { login, SEED_PRODUCT, WEB_URL } from "./helpers";
 
 // 관리자 상품 관리·관리 이력 (후속 4-3). 시드 상품 5개(SEED_PRODUCT)는 다른 시나리오가 쓰므로 새 상품을 등록해 바꾼다.
 // 가격은 검색 시나리오의 가격 범위(15,000~30,000) 밖으로 둔다
@@ -68,6 +68,52 @@ test("관리자가 상품을 등록하고 바꾸면 누가·무엇을 바꿨는�
     .getByRole("listitem")
     .filter({ hasText: name });
   await expect(row).toContainText("60,000원 · 판매 중지");
+});
+
+// 상세 정보 (ADR 0047): 관리자가 적은 상세 설명과 상품 정보 표가 사용자 화면에 그대로 보인다
+test("관리자가 상세 설명과 상품 정보를 쓰면 사용자 화면에 보이고 관리 이력에 남는다", async ({
+  page,
+  browser,
+}) => {
+  await login(page, "admin");
+  await page.goto("/products");
+  const register = page.getByRole("form", { name: "상품 등록" });
+  await register.getByLabel("상품 이름").fill(`e2e 상세 상품 ${Date.now().toString(36)}`);
+  await register.getByLabel("카테고리").selectOption({ label: "주방" });
+  await register.getByLabel("가격 (원)").fill("50000");
+  await register.getByRole("button", { name: "등록" }).click();
+  await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+  const productPath = new URL(page.url()).pathname.match(/\/products\/[0-9a-f-]{36}$/)![0];
+
+  const detail = page.getByRole("form", { name: "상세 정보" });
+  await detail.getByLabel("상세 설명").fill("첫 줄\n둘째 줄");
+  await detail.getByRole("button", { name: "줄 추가" }).click();
+  await detail.getByLabel("항목 1").fill("소재");
+  await detail.getByRole("button", { name: "상세 정보 저장" }).click();
+  await expect(detail.getByRole("alert")).toContainText("항목과 내용을 모두");
+  await detail.getByLabel("내용 1").fill("유리");
+  await detail.getByRole("button", { name: "줄 추가" }).click();
+  await detail.getByLabel("항목 2").fill("용량");
+  await detail.getByLabel("내용 2").fill("1L");
+  await detail.getByRole("button", { name: "상세 정보 저장" }).click();
+  await expect(detail.getByRole("status")).toHaveText("상세 정보를 저장했습니다.");
+  await expect(history(page).first()).toContainText("상세 정보 변경");
+  await expect(history(page).first()).toContainText("소재: 유리, 용량: 1L");
+
+  // 로그인하지 않은 사용자 화면
+  const guest = await browser.newPage();
+  await guest.goto(`${WEB_URL}${productPath}`);
+  await expect(guest.getByRole("region", { name: "상세 설명" })).toContainText("둘째 줄");
+  const specs = guest.getByRole("region", { name: "상품 정보" });
+  await expect(specs.getByRole("definition")).toHaveText(["유리", "1L"]);
+
+  // 줄을 빼고 저장하면 사용자 화면에서도 빠진다
+  await detail.getByRole("button", { name: "1번째 줄 빼기" }).click();
+  await detail.getByRole("button", { name: "상세 정보 저장" }).click();
+  await expect(history(page)).toHaveCount(3);
+  await guest.reload();
+  await expect(specs.getByRole("definition")).toHaveText(["1L"]);
+  await guest.close();
 });
 
 // 재고 조정 (ADR 0019): 새로 등록한 상품은 재고가 없고(입고 전), 입고해야 주문할 수 있다

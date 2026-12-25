@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { getProduct, stocksByProduct } from "@/api/products";
+import { ProductDetailInfo } from "@/components/product-detail-info";
 import { ProductImage } from "@/components/product-image";
 import { RestockButton } from "@/components/restock-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
@@ -165,7 +166,10 @@ export function ProductDetailPage() {
       ) : product.isPending ? (
         <FormSkeleton fields={4} />
       ) : (
-        <Detail product={product.data} />
+        <>
+          <Detail product={product.data} />
+          <ProductDetailInfo productId={productId} />
+        </>
       )}
     </Page>
   );

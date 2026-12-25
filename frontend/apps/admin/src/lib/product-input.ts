@@ -27,9 +27,57 @@ export function parseDescribeInput(formData: FormData): Parsed<DescribeInput> {
     return { ok: false, error: `상품 이름은 ${MAX_NAME_LENGTH}자까지입니다.` };
   }
   if (description.length > MAX_DESCRIPTION_LENGTH) {
-    return { ok: false, error: `설명은 ${MAX_DESCRIPTION_LENGTH}자까지입니다.` };
+    return { ok: false, error: `한 줄 설명은 ${MAX_DESCRIPTION_LENGTH}자까지입니다.` };
   }
   return { ok: true, value: { name, description, categoryCode } };
+}
+
+// --- 상세 정보 (PUT /admin/products/{id}/detail, ADR 0047) ---
+
+/** product-service ProductDetail·ProductSpec 의 한계 */
+export const MAX_BODY_LENGTH = 2_000;
+export const MAX_SPECS = 20;
+export const MAX_SPEC_NAME_LENGTH = 30;
+export const MAX_SPEC_VALUE_LENGTH = 200;
+
+export type ProductSpec = { name: string; value: string };
+export type ProductDetail = { body: string; specs: ProductSpec[] };
+
+/** 정보 표는 같은 이름의 칸(specName·specValue)이 줄 순서대로 온다. 둘 다 빈 줄은 없는 것으로 본다 */
+export function parseDetailInput(formData: FormData): Parsed<ProductDetail> {
+  const body = String(formData.get("body") ?? "").trim();
+  if (body.length > MAX_BODY_LENGTH) {
+    return {
+      ok: false,
+      error: `상세 설명은 ${MAX_BODY_LENGTH.toLocaleString("ko-KR")}자까지입니다.`,
+    };
+  }
+  const values = formData.getAll("specValue");
+  const specs = formData
+    .getAll("specName")
+    .map((name, i) => ({ name: String(name).trim(), value: String(values[i] ?? "").trim() }))
+    .filter((spec) => spec.name || spec.value);
+  if (specs.some((spec) => !spec.name || !spec.value)) {
+    return { ok: false, error: "상품 정보는 항목과 내용을 모두 입력하세요." };
+  }
+  if (specs.length > MAX_SPECS) {
+    return { ok: false, error: `상품 정보는 ${MAX_SPECS}줄까지입니다.` };
+  }
+  if (
+    specs.some(
+      (spec) =>
+        spec.name.length > MAX_SPEC_NAME_LENGTH || spec.value.length > MAX_SPEC_VALUE_LENGTH,
+    )
+  ) {
+    return {
+      ok: false,
+      error: `상품 정보의 항목은 ${MAX_SPEC_NAME_LENGTH}자, 내용은 ${MAX_SPEC_VALUE_LENGTH}자까지입니다.`,
+    };
+  }
+  if (new Set(specs.map((spec) => spec.name)).size !== specs.length) {
+    return { ok: false, error: "상품 정보에 같은 항목이 두 번 있습니다." };
+  }
+  return { ok: true, value: { body, specs } };
 }
 
 // --- 대표 이미지 (POST /admin/products/{id}/image, ADR 0021) ---
@@ -119,6 +167,8 @@ export type AuditSnapshot = {
   categoryCode: string | null;
   /** 대표 이미지 읽기 경로. 이미지가 없거나 그 열 전의 이력이면 null */
   imagePath: string | null;
+  /** 상세 정보 변경에만 있다 (ADR 0047) */
+  detail: ProductDetail | null;
 };
 
 export type AuditEntry = {
@@ -133,7 +183,9 @@ export type AuditEntry = {
 
 export type FieldChange = { label: string; before: string | null; after: string };
 
-const FIELDS: { key: keyof AuditSnapshot; label: string }[] = [
+type FieldKey = Exclude<keyof AuditSnapshot, "imagePath" | "detail">;
+
+const FIELDS: { key: FieldKey; label: string }[] = [
   { key: "name", label: "이름" },
   { key: "description", label: "설명" },
   { key: "price", label: "가격" },
@@ -142,7 +194,7 @@ const FIELDS: { key: keyof AuditSnapshot; label: string }[] = [
 ];
 
 function show(
-  key: keyof AuditSnapshot,
+  key: FieldKey,
   value: string | number | boolean,
   categoryNames: ReadonlyMap<string, string>,
 ): string {
@@ -161,6 +213,39 @@ function show(
 /** 이미지 경로의 파일 이름 (이력에는 어떤 파일로 바뀌었는지만) */
 function imageFileName(imagePath: string | null): string {
   return imagePath === null ? "(없음)" : (imagePath.split("/").pop() ?? imagePath);
+}
+
+const AUDIT_BODY_PREVIEW = 80;
+
+/** 상세 설명은 길어 앞부분과 글자 수만 */
+function showBody(body: string): string {
+  if (body.length <= AUDIT_BODY_PREVIEW) {
+    return body || "(없음)";
+  }
+  return `${body.slice(0, AUDIT_BODY_PREVIEW)}… (${body.length.toLocaleString("ko-KR")}자)`;
+}
+
+function showSpecs(specs: ProductSpec[]): string {
+  return specs.map((spec) => `${spec.name}: ${spec.value}`).join(", ") || "(없음)";
+}
+
+function detailChanges(before: ProductDetail, after: ProductDetail): FieldChange[] {
+  const changes: FieldChange[] = [];
+  if (before.body !== after.body) {
+    changes.push({
+      label: "상세 설명",
+      before: showBody(before.body),
+      after: showBody(after.body),
+    });
+  }
+  if (showSpecs(before.specs) !== showSpecs(after.specs)) {
+    changes.push({
+      label: "상품 정보",
+      before: showSpecs(before.specs),
+      after: showSpecs(after.specs),
+    });
+  }
+  return changes;
 }
 
 /**
@@ -197,6 +282,9 @@ export function auditChanges(
       before: imageFileName(entry.before?.imagePath ?? null),
       after: imageFileName(entry.after.imagePath),
     });
+  }
+  if (entry.before?.detail && entry.after.detail) {
+    changes.push(...detailChanges(entry.before.detail, entry.after.detail));
   }
   return changes;
 }
