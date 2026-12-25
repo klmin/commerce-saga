@@ -229,6 +229,14 @@ function showSpecs(specs: ProductSpec[]): string {
   return specs.map((spec) => `${spec.name}: ${spec.value}`).join(", ") || "(없음)";
 }
 
+/** 표시 글자는 내용에 쉼표·쌍점이 있으면 겹칠 수 있어 줄마다 비교한다 */
+function sameSpecs(a: ProductSpec[], b: ProductSpec[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((spec, i) => spec.name === b[i]?.name && spec.value === b[i]?.value)
+  );
+}
+
 function detailChanges(before: ProductDetail, after: ProductDetail): FieldChange[] {
   const changes: FieldChange[] = [];
   if (before.body !== after.body) {
@@ -238,7 +246,7 @@ function detailChanges(before: ProductDetail, after: ProductDetail): FieldChange
       after: showBody(after.body),
     });
   }
-  if (showSpecs(before.specs) !== showSpecs(after.specs)) {
+  if (!sameSpecs(before.specs, after.specs)) {
     changes.push({
       label: "상품 정보",
       before: showSpecs(before.specs),

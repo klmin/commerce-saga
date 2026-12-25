@@ -291,5 +291,19 @@ describe("상세 정보 (ADR 0047)", () => {
     expect(entry({ body: "같음", specs }, { body: "같음", specs: [] })).toEqual([
       { label: "상품 정보", before: "소재: 유리", after: "(없음)" },
     ]);
+    // 표시 글자가 같아도 줄이 나뉘었으면 바뀐 것이다
+    expect(
+      entry(
+        { body: "", specs: [{ name: "소재", value: "면, 색상: 흰색" }] },
+        {
+          body: "",
+          specs: [
+            { name: "소재", value: "면" },
+            { name: "색상", value: "흰색" },
+          ],
+        },
+      ).map((change) => change.label),
+    ).toEqual(["상품 정보"]);
+    expect(entry({ body: "같음", specs }, { body: "같음", specs: [...specs] })).toEqual([]);
   });
 });
