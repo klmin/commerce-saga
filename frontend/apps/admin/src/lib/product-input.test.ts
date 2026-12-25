@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   type AuditEntry,
+  auditActionLabel,
   auditChanges,
   checkImageFile,
   imageUrl,
@@ -200,4 +201,9 @@ describe("imageUrl", () => {
     expect(imageUrl(null)).toBeUndefined();
     expect(imageUrl("https://evil.example/a.png")).toBeUndefined();
   });
+});
+
+it("관리 이력의 종류 이름. 모르는 종류는 코드 그대로 보인다", () => {
+  expect(auditActionLabel("DETAIL_CHANGED")).toBe("상세 정보 변경");
+  expect(auditActionLabel("NEW_KIND")).toBe("NEW_KIND");
 });
