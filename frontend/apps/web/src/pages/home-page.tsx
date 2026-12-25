@@ -7,6 +7,7 @@ import { listProducts, searchProducts, stocksByProduct } from "@/api/products";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
+import { useSignedIn } from "@commerce/bff/session";
 import { AppliedFilters, ProductFilters, SortSelect } from "@/components/product-filters";
 import { ProductImage } from "@/components/product-image";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
@@ -229,11 +230,14 @@ function useListingTitle(): string {
 
 export function HomePage() {
   const title = useListingTitle();
+  const signedIn = useSignedIn();
   return (
     <Page wide>
-      <Section title="내 포인트">
-        <PointBalance />
-      </Section>
+      {signedIn && (
+        <Section title="내 포인트">
+          <PointBalance />
+        </Section>
+      )}
       {/* 고른 카테고리·검색어가 바뀌는 목록 제목 (화면 읽기 프로그램이 제목으로 찾게) */}
       <Section title={<h2>{title}</h2>}>
         <p className="text-sm text-muted-foreground">

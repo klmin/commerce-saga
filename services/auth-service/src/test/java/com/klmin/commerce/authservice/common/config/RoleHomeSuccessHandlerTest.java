@@ -1,5 +1,7 @@
 package com.klmin.commerce.authservice.common.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -8,14 +10,12 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
 class RoleHomeSuccessHandlerTest {
 
     static final String WEB = "https://app.example.com/";
     static final String ADMIN = "https://admin.example.com/";
 
-    private final RoleHomeSuccessHandler handler = new RoleHomeSuccessHandler(new RoleHome(WEB, ADMIN));
+    private final RoleHomeSuccessHandler handler = new RoleHomeSuccessHandler(RoleHome.ofHomes(WEB, ADMIN));
 
     @Test
     void 저장된_인가_요청이_없으면_ADMIN_은_관리자_화면으로() throws Exception {
@@ -24,8 +24,9 @@ class RoleHomeSuccessHandlerTest {
     }
 
     @Test
-    void 저장된_인가_요청이_없으면_일반_사용자는_사용자_화면으로() throws Exception {
-        assertThat(redirect(new MockHttpServletRequest("POST", "/login"), user("ROLE_USER"))).isEqualTo(WEB);
+    void 저장된_인가_요청이_없으면_일반_사용자는_사용자_화면의_로그인_시작으로() throws Exception {
+        assertThat(redirect(new MockHttpServletRequest("POST", "/login"), user("ROLE_USER")))
+                .isEqualTo("https://app.example.com/oauth2/authorization/auto");
     }
 
     @Test

@@ -1,7 +1,14 @@
 import { routerBasename } from "@commerce/bff/base";
-import { createQueryClient, SessionGate, SessionReady } from "@commerce/bff/session";
+import { loginFailed } from "@commerce/bff/api";
+import {
+  createQueryClient,
+  LoginFailed,
+  SessionGate,
+  SessionReady,
+  useSignedIn,
+} from "@commerce/bff/session";
 import { ErrorAlertHost } from "@commerce/ui/error-alert";
-import { createBrowserRouter, Outlet } from "react-router";
+import { createBrowserRouter, Outlet, useMatches } from "react-router";
 
 import { LegalLinks } from "@/components/legal-links";
 import { SiteHeader } from "@/components/site-header";
@@ -19,19 +26,39 @@ import { ErrorPage, NotFoundPage } from "@/pages/not-found-page";
 
 export const queryClient = createQueryClient();
 
+/** 로그인하지 않아도 보는 화면 (라우트 handle). 표시하지 않은 화면은 로그인이 필요하다 */
+const GUEST = { guest: true };
+
+function useGuestRoute(): boolean {
+  return useMatches().some((match) => match.handle === GUEST);
+}
+
+/** 로그인이 실패하면 Gateway 가 홈으로 돌려보낸다. 상품은 그대로 보이고 위에 안내만 */
+function LoginFailedNotice() {
+  return !useSignedIn() && loginFailed() ? <LoginFailed /> : null;
+}
+
 /**
- * 처리방침·약관을 뺀 모든 화면은 로그인이 필요하다(지금 사용자를 /api/me 로 확인, 없으면 로그인 시작).
+ * 상품은 로그인하지 않아도 보고, 장바구니·주문·내 정보는 로그인이 필요하다(지금 사용자를 /api/me 로 확인).
  * 확인 전에는 화면 틀도 그리지 않는다(SessionReady): 로그인 화면으로 넘어갈 때 헤더·푸터가 잠깐 보이지 않게
  */
 function Layout() {
+  const guest = useGuestRoute();
   return (
-    <SessionReady>
+    <SessionReady guest={guest}>
       <div className="flex min-h-svh flex-col">
         <SiteHeader />
         <div className="flex flex-1 flex-col">
-          <SessionGate>
-            <Outlet />
-          </SessionGate>
+          {guest ? (
+            <>
+              <LoginFailedNotice />
+              <Outlet />
+            </>
+          ) : (
+            <SessionGate>
+              <Outlet />
+            </SessionGate>
+          )}
         </div>
         <footer className="border-t">
           <div className="mx-auto flex w-full max-w-6xl flex-wrap justify-between gap-x-6 gap-y-2 px-4 py-6 text-xs text-muted-foreground">
@@ -60,8 +87,8 @@ export const router = createBrowserRouter(
       element: <Layout />,
       errorElement: <ErrorPage />,
       children: [
-        { index: true, element: <HomePage /> },
-        { path: "products/:productId", element: <ProductDetailPage /> },
+        { index: true, element: <HomePage />, handle: GUEST },
+        { path: "products/:productId", element: <ProductDetailPage />, handle: GUEST },
         { path: "cart", element: <CartPage /> },
         { path: "orders", element: <OrdersPage /> },
         { path: "orders/new", element: <NewOrderPage /> },
@@ -73,7 +100,7 @@ export const router = createBrowserRouter(
         { path: "coupons", element: <CouponsPage /> },
         { path: "payments", element: <PaymentsPage /> },
         { path: "notifications", element: <NotificationsPage /> },
-        { path: "*", element: <NotFoundPage /> },
+        { path: "*", element: <NotFoundPage />, handle: GUEST },
       ],
     },
   ],

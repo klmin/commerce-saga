@@ -1,3 +1,4 @@
+import { startLogin } from "@commerce/bff/api";
 import { LogoutForm, useMe } from "@commerce/bff/session";
 import { displayName } from "@commerce/bff/me";
 import { Brand } from "@commerce/ui/brand";
@@ -188,6 +189,29 @@ export function SiteHeader() {
               {displayName(me.data)}
             </span>
             <LogoutForm />
+          </nav>
+        )}
+        {me.data === undefined && me.isError && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            disabled={me.isFetching}
+            onClick={() => void me.refetch()}
+          >
+            로그인 확인 다시 시도
+          </Button>
+        )}
+        {me.data === null && (
+          <nav aria-label="내 메뉴" className="ml-auto flex items-center gap-1">
+            <Button variant="ghost" size="sm" asChild>
+              <Link to="/cart">장바구니</Link>
+            </Button>
+            {/* 가입은 로그인 화면에서 이어진다. 둘 다 끝나면 보던 화면으로 돌아온다 */}
+            <Button type="button" size="sm" onClick={() => void startLogin(true)}>
+              로그인 / 회원가입
+            </Button>
           </nav>
         )}
       </div>

@@ -469,10 +469,11 @@ class OAuthFlowIntegrationTest {
         assertThat(location(browser.perform(get("/login").accept(MediaType.TEXT_HTML))))
                 .isEqualTo("/signin");
         // GET /login 을 저장하지 않아 로그인 뒤에는 역할 화면으로 바로 (GET /login 으로 되돌아오지 않는다)
-        assertThat(location(browser.submitLogin(loginId, "password1"))).isEqualTo("http://localhost:5173/");
+        assertThat(location(browser.submitLogin(loginId, "password1")))
+                .isEqualTo("http://localhost:5173/oauth2/authorization/auto");
         // 이미 로그인한 브라우저는 로그인 창 대신 역할 화면으로
         assertThat(location(browser.perform(get("/login").accept(MediaType.TEXT_HTML))))
-                .isEqualTo("http://localhost:5173/");
+                .isEqualTo("http://localhost:5173/oauth2/authorization/auto");
 
         jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN')")
                 .param(userId)

@@ -1,10 +1,33 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { SEED_PRODUCT, signUpFresh } from "./helpers";
+import { DEV_PASSWORD, expectSignedIn, SEED_PRODUCT, signUpFresh } from "./helpers";
 
 // 상품 카드·상세 (후속 9-5b, ADR 0021). 시드 상품은 카테고리·시드 이미지(SVG)가 있다
 const products = (page: Page) =>
   page.getByRole("list", { name: "상품 목록" }).getByRole("listitem");
+
+test("로그인하지 않아도 상품을 보고, 장바구니에 담으려면 로그인하고 보던 상품으로 돌아온다", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await products(page).getByRole("link", { name: "무선 마우스" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "무선 마우스" })).toBeVisible();
+  await expect(page.getByTestId("detail-stock")).not.toHaveText("재고 확인 중");
+
+  await page.getByRole("button", { name: "바로 주문" }).click();
+  await expect(page).toHaveURL(/\/signin/);
+  // 로그인하지 않기로 하고 뒤로 가면 보던 상품
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "무선 마우스" })).toBeVisible();
+
+  await page.getByRole("button", { name: "장바구니 담기" }).click();
+  await expect(page).toHaveURL(/\/signin/);
+  await page.getByLabel("아이디").fill("user1");
+  await page.getByLabel("비밀번호", { exact: true }).fill(DEV_PASSWORD);
+  await page.getByRole("button", { name: "로그인" }).click();
+  await expectSignedIn(page);
+  await expect(page).toHaveURL(new RegExp(`/products/${SEED_PRODUCT.mouse}$`));
+});
 
 test("카드에서 상세로 가서 수량을 정해 장바구니에 담거나 바로 주문한다", async ({ page }) => {
   await signUpFresh(page);

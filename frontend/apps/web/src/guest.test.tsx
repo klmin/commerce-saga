@@ -1,0 +1,147 @@
+import { browser } from "@commerce/bff/api";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { RouterProvider } from "react-router";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const PRODUCT = {
+  id: "01900000-0000-7000-8000-000000000002",
+  name: "무선 마우스",
+  description: "",
+  price: 1_000,
+  onSale: true,
+  inStock: true,
+};
+const PRIVATE = /^\/api\/(me|cart|points|restock)/;
+
+let called: string[];
+let available: number;
+let meStatus: number;
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+
+function serve(input: RequestInfo | URL) {
+  const { pathname } = new URL(String(input), "http://localhost");
+  called.push(pathname);
+  if (pathname === "/api/search/products") {
+    return json({ items: [PRODUCT], total: 1 });
+  }
+  if (pathname === "/api/products/categories") {
+    return json([]);
+  }
+  if (pathname.startsWith("/api/products/")) {
+    return json(PRODUCT);
+  }
+  if (pathname.startsWith("/api/stocks/")) {
+    return json({ productId: PRODUCT.id, available, reserved: 0 });
+  }
+  return new Response("", { status: pathname === "/api/me" ? meStatus : 401 });
+}
+
+async function open(path: string) {
+  window.history.replaceState(null, "", path);
+  const { queryClient, router } = await import("@/app");
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+let assign: ReturnType<typeof vi.spyOn>;
+let replace: ReturnType<typeof vi.spyOn>;
+
+beforeEach(async () => {
+  called = [];
+  available = 5;
+  meStatus = 401;
+  document.head.innerHTML = '<base href="/">';
+  vi.resetModules();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => Promise.resolve(serve(input))),
+  );
+  // 모듈을 새로 읽으므로 화면이 쓰는 것과 같은 browser 를 바꾼다
+  const { browser: current } = (await import("@commerce/bff/api")) as { browser: typeof browser };
+  assign = vi.spyOn(current, "assign").mockImplementation(() => {});
+  replace = vi.spyOn(current, "replace").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.head.innerHTML = "";
+  window.history.replaceState(null, "", "/");
+});
+
+const login = (returnTo: string) =>
+  `/oauth2/authorization/auto?return_to=${encodeURIComponent(returnTo)}`;
+
+it("홈은 로그인하지 않아도 상품이 보이고, 내 정보는 읽지 않는다", async () => {
+  await open("/?q=마우스");
+  expect(await screen.findByRole("button", { name: "무선 마우스 장바구니 담기" })).toBeEnabled();
+  expect(screen.queryByText("내 포인트")).not.toBeInTheDocument();
+  expect(called.filter((path) => PRIVATE.test(path))).toEqual(["/api/me"]);
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "로그인 / 회원가입" }));
+  expect(assign).toHaveBeenCalledWith(login(window.location.pathname + window.location.search));
+});
+
+it.each([
+  ["담기", 5, "장바구니 담기"],
+  ["재입고 알림", 0, "재입고 알림 신청"],
+])("상세에서 %s 를 누르면 로그인하고 그 상품으로 돌아온다", async (_, stock, button) => {
+  available = stock;
+  await open(`/products/${PRODUCT.id}`);
+  fireEvent.click(await screen.findByRole("button", { name: button }));
+  expect(assign).toHaveBeenCalledExactlyOnceWith(login(`/products/${PRODUCT.id}`));
+  expect(called.filter((path) => PRIVATE.test(path))).toEqual(["/api/me"]);
+});
+
+it("바로 주문은 고른 수량의 주문 화면으로 돌아오게 로그인한다", async () => {
+  await open(`/products/${PRODUCT.id}`);
+  fireEvent.change(await screen.findByLabelText("수량"), { target: { value: "3" } });
+  const order = screen.getByRole("button", { name: "바로 주문" });
+  await waitFor(() => expect(order).toBeEnabled());
+  fireEvent.click(order);
+  await waitFor(() =>
+    expect(replace).toHaveBeenCalledWith(login(`/orders/new?productId=${PRODUCT.id}&quantity=3`)),
+  );
+});
+
+it.each(["/cart", "/orders", "/points", "/notifications"])(
+  "%s 는 화면을 보이지 않고 바로 로그인으로 보낸다",
+  async (path) => {
+    await open(path);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(login(path)));
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+    expect(called).toEqual(["/api/me"]);
+  },
+);
+
+it("로그인 확인이 실패해도 상품은 보이고 로그인으로 보내지 않는다. 헤더에서 다시 확인한다", async () => {
+  meStatus = 400;
+  await open("/");
+  const retry = await screen.findByRole("button", { name: "로그인 확인 다시 시도" });
+  expect(await screen.findByRole("list", { name: "상품 목록" })).toBeInTheDocument();
+  expect(called.filter((path) => PRIVATE.test(path))).toEqual(["/api/me"]);
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
+
+  meStatus = 401;
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", { name: "로그인 / 회원가입" })).toBeInTheDocument();
+});
+
+it("로그인이 실패해 돌아오면 안내를 보이고 자동으로 다시 가지 않는다", async () => {
+  await open("/?login_error");
+  expect(await screen.findByRole("alert")).toHaveTextContent("로그인하지 못했습니다");
+  expect(await screen.findByRole("list", { name: "상품 목록" })).toBeInTheDocument();
+  expect(replace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "다시 로그인" }));
+  expect(assign).toHaveBeenCalledWith(login("/"));
+});

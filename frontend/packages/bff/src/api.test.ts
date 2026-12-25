@@ -103,6 +103,19 @@ describe("api", () => {
   });
 });
 
+it("로그인으로 떠난 화면이 뒤로 가기로 되살아나면 새로 읽는다", () => {
+  vi.spyOn(browser, "currentPath").mockReturnValue("/");
+  vi.spyOn(browser, "assign").mockImplementation(() => {});
+  const reload = vi.spyOn(browser, "reload").mockImplementation(() => {});
+  void startLogin(true);
+  const show = (persisted: boolean) =>
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+  show(false);
+  expect(reload).not.toHaveBeenCalled();
+  show(true);
+  expect(reload).toHaveBeenCalled();
+});
+
 describe("세션 저장소를 잠시 쓸 수 없음 (503, ADR 0036)", () => {
   const unavailable = () =>
     new Response(

@@ -17,12 +17,21 @@ export const SEED_PRODUCT = {
   monitorArm: "01900000-0000-7000-8000-000000000005",
 } as const;
 
+/** 상품 화면은 로그인하지 않아도 보인다. 헤더의 로그인 버튼으로 Gateway 로그인 → SAS 로그인 화면(/signin)으로 간다 */
+export async function openSignIn(page: Page) {
+  await page.getByRole("banner").getByRole("button", { name: "로그인 / 회원가입" }).click();
+  await expect(page).toHaveURL(/\/signin/);
+}
+
 /**
- * 화면을 열면 세션이 없어 Gateway 로그인 → SAS 로그인 화면(/signin, 인증 화면 SPA)으로 간다 (ADR 0017).
+ * 홈은 로그인 버튼으로, 로그인이 필요한 화면은 열면 세션이 없어 바로 Gateway 로그인 → SAS 로그인 화면(/signin, 인증 화면 SPA)으로 간다 (ADR 0017).
  * 로그인하면 돌아가려던 화면으로 돌아온다
  */
 export async function login(page: Page, path = "/", loginId = "user1", password = DEV_PASSWORD) {
   await page.goto(path);
+  if (path === "/") {
+    await openSignIn(page);
+  }
   await expect(page).toHaveURL(/\/signin/);
   await page.getByLabel("아이디").fill(loginId);
   await page.getByLabel("비밀번호", { exact: true }).fill(password);
@@ -48,7 +57,7 @@ export async function signUpFresh(page: Page): Promise<string> {
   const loginId = `e2e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
   const email = `${loginId}@example.com`;
   await page.goto("/");
-  await expect(page).toHaveURL(/\/signin/);
+  await openSignIn(page);
   await page.getByRole("link", { name: "회원가입" }).click();
   // 로그인·가입 화면 모두 "아이디" 칸이 있어, 가입 화면으로 바뀌기 전에 입력하면 로그인 화면 칸에 들어간다
   await expect(page.getByRole("heading", { name: "회원가입" })).toBeVisible();
