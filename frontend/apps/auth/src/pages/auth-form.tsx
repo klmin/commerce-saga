@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { type CsrfToken, useCsrf } from "@/lib/csrf";
 
+import { LegalLinks } from "./legal-links";
 import { SocialButtons } from "./social-buttons";
 
 /**
@@ -112,6 +113,9 @@ export function AuthForm({
               <div className="text-sm text-muted-foreground">{footer}</div>
             </CardContent>
           </Card>
+          <div className="flex justify-center text-xs text-muted-foreground">
+            <LegalLinks />
+          </div>
         </main>
       </div>
     </div>
