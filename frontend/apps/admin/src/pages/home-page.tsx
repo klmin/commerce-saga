@@ -9,6 +9,7 @@ import { type FormEvent, useId, useState } from "react";
 import { Link } from "react-router";
 
 import { getPaymentFaults, setPaymentFaults } from "@/api/admin";
+import { Visitors } from "@/components/visitors";
 import {
   FAULT_MODE_LABEL,
   FAULT_MODES,
@@ -142,6 +143,9 @@ function PaymentFaults() {
 export function HomePage() {
   return (
     <Page>
+      <Section title="오늘 방문자">
+        <Visitors />
+      </Section>
       <Section title="상품 관리">
         <p className="text-sm text-muted-foreground">
           상품 등록·이름·설명·카테고리·대표 이미지·가격·판매 상태를 바꾸고, 상품마다
