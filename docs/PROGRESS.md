@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #343 | [ADR 0049](adr/0049-sales-statistics.md) 매출 통계: 주문 장부 뷰 `sales_ledger`(order V15)에서 총·계정별·물품별 매출(`GET /admin/sales/**`), 회원 이름 `GET /admin/users/nicknames`(auth), 관리자 "통계" 메뉴 |
 | #342 | [ADR 0048](adr/0048-daily-visitors.md) 하루 방문자 수: 사용자 화면이 `POST /api/visits`, Gateway 가 Redis HyperLogLog 로 날짜마다 셈, 관리자 홈에 오늘·최근 30일. 처리방침에 방문 쿠키 추가 |
 | #341 | k8s CI(kind)의 ArgoCD redis 이미지를 Docker Hub 에서 받는다. 차트 기본 저장소(ECR Public)의 익명 다운로드 한도로 main 배포가 두 번 멈춰서 |
 | #340 | [ADR 0047](adr/0047-product-detail-content.md) 상품 상세 정보 화면: 사용자 상세에 "상세 설명"·"상품 정보" 표, 관리자 상품 화면에서 입력·수정, 관리 이력 표시 |

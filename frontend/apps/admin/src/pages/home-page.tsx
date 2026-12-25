@@ -9,7 +9,7 @@ import { type FormEvent, useId, useState } from "react";
 import { Link } from "react-router";
 
 import { getPaymentFaults, setPaymentFaults } from "@/api/admin";
-import { Visitors } from "@/components/visitors";
+import { Today } from "@/components/today";
 import {
   FAULT_MODE_LABEL,
   FAULT_MODES,
@@ -143,8 +143,11 @@ function PaymentFaults() {
 export function HomePage() {
   return (
     <Page>
-      <Section title="오늘 방문자">
-        <Visitors />
+      <Section title="오늘">
+        <Today />
+        <Link to="/stats" className="mt-2 self-start text-sm underline underline-offset-4">
+          통계 자세히 보기
+        </Link>
       </Section>
       <Section title="상품 관리">
         <p className="text-sm text-muted-foreground">

@@ -18,6 +18,13 @@ import { HomePage } from "@/pages/home-page";
 import { ErrorPage, NotFoundPage } from "@/pages/not-found-page";
 import { ProductPage } from "@/pages/product-page";
 import { ProductsPage } from "@/pages/products-page";
+import {
+  CustomerPage,
+  CustomersPage,
+  ProductSalesPage,
+  ProductStatsPage,
+} from "@/pages/stats-detail-pages";
+import { StatsPage } from "@/pages/stats-page";
 
 export const queryClient = createQueryClient();
 
@@ -32,6 +39,14 @@ function SiteHeader() {
         </Link>
         {me.data && (
           <nav className="flex flex-wrap items-center justify-end gap-x-1 gap-y-2">
+            <Button variant="ghost" size="sm" asChild>
+              <NavLink
+                to="/stats"
+                className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
+              >
+                통계
+              </NavLink>
+            </Button>
             <Button variant="ghost" size="sm" asChild>
               <NavLink
                 to="/products"
@@ -113,6 +128,11 @@ export const router = createBrowserRouter(
         { index: true, element: <HomePage /> },
         { path: "products", element: <ProductsPage /> },
         { path: "products/:productId", element: <ProductPage /> },
+        { path: "stats", element: <StatsPage /> },
+        { path: "stats/customers", element: <CustomersPage /> },
+        { path: "stats/customers/:userId", element: <CustomerPage /> },
+        { path: "stats/products", element: <ProductSalesPage /> },
+        { path: "stats/products/:productId", element: <ProductStatsPage /> },
         { path: "coupons", element: <CouponsPage /> },
         { path: "*", element: <NotFoundPage /> },
       ],

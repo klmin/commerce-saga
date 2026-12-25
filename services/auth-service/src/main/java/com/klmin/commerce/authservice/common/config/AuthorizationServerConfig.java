@@ -15,9 +15,11 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
@@ -29,6 +31,8 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.oidc.web.authentication.OidcLogoutAuthenticationSuccessHandler;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.ExceptionMappingAuthenticationFailureHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
@@ -49,8 +53,9 @@ import org.springframework.session.web.http.CookieSerializer;
 import org.springframework.session.web.http.DefaultCookieSerializer;
 
 /**
- * OIDC 인가 서버(Spring Authorization Server)와 로그인 화면의 보안 설정 (ADR 0017, 설계 문서 4·7절). 필터 체인 둘 (순서 1·3. 2번은 소셜 로그인, {@code SocialLoginConfig}):
- * <ol>
+ * OIDC 인가 서버(Spring Authorization Server)와 로그인 화면의 보안 설정 (ADR 0017, 설계 문서 4·7절). 필터 체인 셋 (순서 0·1·3. 2번은 소셜 로그인, {@code SocialLoginConfig}):
+ * <ol start="0">
+ *   <li><b>관리자 API</b> {@code /admin/**}: access token 의 ADMIN 역할만 (ADR 0049)</li>
  *   <li><b>SAS 표준 엔드포인트</b> ({@code /oauth2/*}, {@code /.well-known/openid-configuration}, {@code /userinfo},
  *       {@code /connect/logout}). 로그인이 안 된 브라우저는 로그인 화면 {@code /signin} 으로</li>
  *   <li><b>로그인·가입 처리</b>: 처리 {@code POST /login}·{@code POST /signup},
@@ -77,9 +82,6 @@ public class AuthorizationServerConfig {
         // 인가 기록을 먼저 지우고(로그인 사용자가 필요) 세션을 끝낸다
         logoutSuccess.setLogoutHandler(
                 new CompositeLogoutHandler(ssoLogoutHandler, new SecurityContextLogoutHandler()));
-        NimbusJwtDecoder userInfoDecoder =
-                NimbusJwtDecoder.withJwkSource(jwkSource).build();
-        userInfoDecoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(settings.getIssuer()));
         http.oauth2AuthorizationServer(as -> {
                     http.securityMatcher(as.getEndpointsMatcher());
                     as.oidc(oidc -> oidc.userInfoEndpoint(endpoint -> endpoint.userInfoMapper(userInfo))
@@ -91,8 +93,38 @@ public class AuthorizationServerConfig {
                         new LoginUrlAuthenticationEntryPoint("/signin"),
                         new MediaTypeRequestMatcher(MediaType.TEXT_HTML)))
                 // /userinfo 는 SAS 가 발급한 access token 으로
-                .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.decoder(userInfoDecoder)));
+                .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.decoder(accessTokenDecoder(jwkSource, settings))));
         return http.build();
+    }
+
+    /**
+     * 관리자 API {@code /admin/**} (ADR 0049). 다른 서비스처럼 Gateway 가 넘긴 access token 의 ADMIN 역할만 받는다.
+     * SSO 로그인 세션은 쓰지 않는다: 세션 쿠키로는 열리지 않는다
+     */
+    @Bean
+    @Order(0)
+    SecurityFilterChain adminApiFilterChain(
+            HttpSecurity http, JWKSource<SecurityContext> jwkSource, AuthorizationServerSettings settings)
+            throws Exception {
+        JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
+        roles.setAuthoritiesClaimName("roles");
+        roles.setAuthorityPrefix("ROLE_");
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(roles);
+        return http.securityMatcher("/admin/**")
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().hasRole("ADMIN"))
+                .oauth2ResourceServer(rs -> rs.jwt(jwt ->
+                        jwt.decoder(accessTokenDecoder(jwkSource, settings)).jwtAuthenticationConverter(converter)))
+                .build();
+    }
+
+    /** 이 서버가 발급한 토큰의 서명·만료·발급자를 본다 */
+    private static JwtDecoder accessTokenDecoder(
+            JWKSource<SecurityContext> jwkSource, AuthorizationServerSettings settings) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(jwkSource).build();
+        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(settings.getIssuer()));
+        return decoder;
     }
 
     @Bean
