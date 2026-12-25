@@ -1,4 +1,5 @@
 import { Button } from "@commerce/ui/button";
+import { formatRating } from "@commerce/ui/stars";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
@@ -7,6 +8,7 @@ import { ProductImage } from "@/components/product-image";
 import { WishButton } from "@/components/wish-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
+import { useRatings } from "@/hooks/use-ratings";
 import { type Product, won } from "@/lib/products";
 import { stockLabel, stockState, stockStateOf } from "@/lib/stock";
 
@@ -14,6 +16,7 @@ import { stockLabel, stockState, stockStateOf } from "@/lib/stock";
 export function ProductList({ products }: { products: Product[] }) {
   const { add, adding } = useAddToCart();
   const categories = useCategories();
+  const ratings = useRatings(products.map((p) => p.id));
   // 검색 결과면 inStock 이 함께 온다. product 목록(검색 503 대체)일 때만 상품별 재고를 읽는다
   const fromSearch = products.every((p) => p.inStock !== undefined);
   const stocks = useQuery({
@@ -29,6 +32,7 @@ export function ProductList({ products }: { products: Product[] }) {
           p.inStock !== undefined
             ? stockStateOf(p.inStock)
             : stockState(stocks.data?.[p.id], stocks.isPending);
+        const rating = ratings.get(p.id);
         const detail = `/products/${encodeURIComponent(p.id)}`;
         const category = categories.data?.find((c) => c.code === p.categoryCode)?.name;
         return (
@@ -54,6 +58,16 @@ export function ProductList({ products }: { products: Product[] }) {
                 </Link>
               </h3>
               <p className="font-semibold">{won(p.price)}</p>
+              {rating && (
+                <p className="text-xs text-muted-foreground">
+                  <span aria-hidden className="text-amber-500">
+                    ★
+                  </span>{" "}
+                  <span className="sr-only">평점 </span>
+                  {formatRating(rating.average)}{" "}
+                  <span>({rating.ratings.toLocaleString("ko-KR")})</span>
+                </p>
+              )}
               <p
                 className={`text-xs ${
                   !p.onSale || state.kind === "soldOut" || state.kind === "low"

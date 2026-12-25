@@ -170,6 +170,14 @@ export async function apiIfSignedIn<T>(path: string): Promise<T | null> {
   return res.status === 401 ? null : read<T>(res);
 }
 
+/**
+ * 로그인하지 않아도 보는 화면의 곁들임 정보(평점 등). 401 도 다른 실패처럼 ApiError 로 낸다: 배포 중이거나 되돌린
+ * 옛 서버가 아직 로그인을 요구해도 보던 화면이 로그인으로 넘어가지 않게
+ */
+export async function publicApi<T>(path: string): Promise<T> {
+  return read<T>(await send(path));
+}
+
 /** 결과를 기다리거나 보여 주지 않는 기록용 POST. 실패해도(401 포함) 화면은 그대로다 */
 export async function report(path: string): Promise<void> {
   try {

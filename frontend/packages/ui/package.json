@@ -14,6 +14,7 @@
     "./legal": "./src/legal.tsx",
     "./sheet": "./src/sheet.tsx",
     "./skeleton": "./src/skeleton.tsx",
+    "./stars": "./src/stars.tsx",
     "./styles.css": "./src/styles.css",
     "./page": "./src/page.tsx",
     "./skeletons": "./src/skeletons.tsx",

@@ -69,6 +69,8 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
 @Configuration(proxyBeanMethods = false)
 public class AuthorizationServerConfig {
 
+    private static final String NICKNAMES = "/users/nicknames";
+
     @Bean
     @Order(1)
     SecurityFilterChain authorizationServerFilterChain(
@@ -99,7 +101,8 @@ public class AuthorizationServerConfig {
 
     /**
      * 관리자 API {@code /admin/**} (ADR 0049). 다른 서비스처럼 Gateway 가 넘긴 access token 의 ADMIN 역할만 받는다.
-     * SSO 로그인 세션은 쓰지 않는다: 세션 쿠키로는 열리지 않는다
+     * SSO 로그인 세션은 쓰지 않는다: 세션 쿠키로는 열리지 않는다.
+     * 리뷰 옆에 보일 닉네임(ADR 0051)만 로그인 없이 읽는다
      */
     @Bean
     @Order(0)
@@ -111,9 +114,12 @@ public class AuthorizationServerConfig {
         roles.setAuthorityPrefix("ROLE_");
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(roles);
-        return http.securityMatcher("/admin/**")
+        return http.securityMatcher("/admin/**", NICKNAMES)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth.anyRequest().hasRole("ADMIN"))
+                .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.GET, NICKNAMES)
+                        .permitAll()
+                        .anyRequest()
+                        .hasRole("ADMIN"))
                 .oauth2ResourceServer(rs -> rs.jwt(jwt ->
                         jwt.decoder(accessTokenDecoder(jwkSource, settings)).jwtAuthenticationConverter(converter)))
                 .build();

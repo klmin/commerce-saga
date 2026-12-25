@@ -12,11 +12,12 @@ const PRODUCT = {
   onSale: true,
   inStock: true,
 };
-const PRIVATE = /^\/api\/(me|cart|points|restock|wishes)/;
+const PRIVATE = /^\/api\/(me|cart|points|restock|wishes|reviews\/me)/;
 
 let called: string[];
 let available: number;
 let meStatus: number;
+let reviewsDown: boolean;
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -26,6 +27,16 @@ function serve(input: RequestInfo | URL) {
   called.push(pathname);
   if (pathname === "/api/search/products") {
     return json({ items: [PRODUCT], total: 1 });
+  }
+  if (reviewsDown && /^\/api\/(reviews|users)/.test(pathname)) {
+    return new Response("", { status: 401 });
+  }
+  if (pathname === "/api/reviews") {
+    const none = { average: 0, ratings: 0, reviews: 0, counts: [0, 0, 0, 0, 0] };
+    return json({ rating: { productId: PRODUCT.id, ...none }, items: [], hasNext: false });
+  }
+  if (pathname === "/api/reviews/ratings") {
+    return json([]);
   }
   if (pathname === "/api/products/categories") {
     return json([]);
@@ -59,6 +70,7 @@ beforeEach(async () => {
   called = [];
   available = 5;
   meStatus = 401;
+  reviewsDown = false;
   document.head.innerHTML = '<base href="/">';
   vi.resetModules();
   vi.stubGlobal(
@@ -99,6 +111,7 @@ it("홈은 로그인하지 않아도 상품이 보이고, 내 정보는 읽지 �
 it.each([
   ["담기", 5, "장바구니 담기"],
   ["찜", 5, "무선 마우스 찜"],
+  ["평가", 5, "로그인하고 평가하기"],
   ["재입고 알림", 0, "재입고 알림 신청"],
 ])("상세에서 %s 를 누르면 로그인하고 그 상품으로 돌아온다", async (_, stock, button) => {
   available = stock;
@@ -107,6 +120,21 @@ it.each([
   expect(assign).toHaveBeenCalledExactlyOnceWith(login(`/products/${PRODUCT.id}`));
   expect(called.filter((path) => PRIVATE.test(path))).toEqual(["/api/me"]);
 });
+
+it.each(["/", `/products/${PRODUCT.id}`])(
+  "평점·리뷰가 401 이어도 %s 는 그대로 보이고 로그인으로 보내지 않는다",
+  async (path) => {
+    reviewsDown = true;
+    await open(path);
+    expect(await screen.findByRole("button", { name: /장바구니 담기$/ })).toBeEnabled();
+    await waitFor(() => expect(called.some((p) => p.startsWith("/api/reviews"))).toBe(true));
+    // 실패한 조회의 재시도까지 지나도 화면이 넘어가지 않는다
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(screen.getByRole("button", { name: /장바구니 담기$/ })).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  },
+);
 
 it("바로 주문은 고른 수량의 주문 화면으로 돌아오게 로그인한다", async () => {
   await open(`/products/${PRODUCT.id}`);

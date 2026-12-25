@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { getProduct, stocksByProduct } from "@/api/products";
 import { ProductDetailInfo } from "@/components/product-detail-info";
 import { ProductImage } from "@/components/product-image";
+import { ProductReviews } from "@/components/product-reviews";
 import { RestockButton } from "@/components/restock-button";
 import { WishButton } from "@/components/wish-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
@@ -173,6 +174,7 @@ export function ProductDetailPage() {
         <>
           <Detail product={product.data} />
           <ProductDetailInfo productId={productId} />
+          <ProductReviews key={productId} productId={productId} />
         </>
       )}
     </Page>
