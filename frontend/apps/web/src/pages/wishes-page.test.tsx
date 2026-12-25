@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ErrorAlertHost } from "@commerce/ui/error-alert";
+import { closeError, ErrorAlertHost } from "@commerce/ui/error-alert";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -82,7 +82,11 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  // 알림 창은 화면 밖(모듈)에 남아 다음 테스트의 화면을 가린다
+  closeError();
+  vi.unstubAllGlobals();
+});
 
 it("찜한 순서대로 보이고, 지워도 자리에 남아 다시 찜할 수 있다", async () => {
   open();
