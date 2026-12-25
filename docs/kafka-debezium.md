@@ -186,6 +186,6 @@ sequenceDiagram
 ## 7. 운영할 때 볼 것
 
 - **커넥터 상태:** `curl localhost:8088/connectors?expand=status` (compose. 컨테이너 8083 을 호스트 `CONNECT_PORT`, 기본 8088 로 연다), `kubectl -n commerce get kafkaconnector` (EKS)
-- **slot 지연:** 커넥터가 멈추면 slot 이 WAL 을 붙잡아 디스크가 찬다. `pg_replication_slots` 의 `confirmed_flush_lsn` 을 본다. Debezium 모드에서 slot(커넥터)이 아직 없으면 서비스는 기동 때 경고만 남기고, 그 사이의 outbox 쓰기는 `OutboxNotReadyException` 으로 롤백해 메시지를 잃지 않는다(`libs/outbox` 의 `DebeziumSlotCheck`·`OutboxWriter`). 순서: 서비스 기동 → 커넥터 등록 → 트래픽
+- **slot 지연:** 커넥터가 멈추면 slot 이 WAL 을 붙잡아 디스크가 찬다. `pg_replication_slots` 의 `confirmed_flush_lsn` 을 본다. Debezium 모드에서 slot(커넥터)이 아직 없거나 만드는 중이면(`confirmed_flush_lsn` 이 비어 있음) 서비스는 기동 때 경고만 남기고, 그 사이의 outbox 쓰기는 `OutboxNotReadyException` 으로 롤백해 메시지를 잃지 않는다(`libs/outbox` 의 `DebeziumSlotCheck`·`OutboxWriter`). 순서: 서비스 기동 → 커넥터 등록 → 트래픽
 - **컨슈머 지연·DLT:** Grafana 대시보드 `commerce-saga` (kafka-exporter 의 lag, DLT 메시지 수)
 - **DLT 재처리:** `scripts/dlt.sh` ([시나리오 6](scenarios/06-poison-message-dlt.md))
