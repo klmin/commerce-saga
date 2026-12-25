@@ -1,10 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { devices, expect, test } from "@playwright/test";
 
 import { login, WEB_URL } from "./helpers";
 
 // 하루 방문자 수 (ADR 0048): 로그인하지 않은 방문도 관리자 홈의 오늘 방문자에 들어간다
 test("쇼핑몰을 열면 관리자 홈의 오늘 방문자에 세어진다", async ({ page, browser }) => {
-  const context = await browser.newContext({ baseURL: WEB_URL });
+  const context = await browser.newContext({
+    baseURL: WEB_URL,
+    // Gateway 는 HeadlessChrome 을 로봇으로 보고 세지 않는다
+    userAgent: devices["Desktop Chrome"].userAgent,
+  });
   const guest = await context.newPage();
   const recorded = guest.waitForResponse((res) => new URL(res.url()).pathname === "/api/visits");
   await guest.goto("/");
