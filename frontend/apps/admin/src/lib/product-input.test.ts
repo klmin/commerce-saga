@@ -7,6 +7,7 @@ import {
   checkImageFile,
   imageUrl,
   parseDescribeInput,
+  parseDetailInput,
   parsePriceInput,
   parseRegisterInput,
   parseSaleInput,
@@ -75,6 +76,7 @@ describe("auditChanges", () => {
     onSale: true,
     categoryCode: "digital",
     imagePath: null,
+    detail: null,
   };
   const entry = (e: Partial<AuditEntry>): AuditEntry => ({
     action: "PRICE_CHANGED",
@@ -112,6 +114,7 @@ describe("auditChanges", () => {
       onSale: null,
       categoryCode: null,
       imagePath: null,
+      detail: null,
     };
     expect(
       auditChanges(entry({ before: priceOnly, after: { ...priceOnly, price: 12_000 } })),
@@ -127,6 +130,7 @@ describe("auditChanges 카테고리·이미지 (ADR 0021)", () => {
     onSale: true,
     categoryCode: "etc",
     imagePath: null,
+    detail: null,
   };
   const names = new Map([
     ["digital", "디지털"],
@@ -203,7 +207,103 @@ describe("imageUrl", () => {
   });
 });
 
-it("관리 이력의 종류 이름. 모르는 종류는 코드 그대로 보인다", () => {
-  expect(auditActionLabel("DETAIL_CHANGED")).toBe("상세 정보 변경");
-  expect(auditActionLabel("NEW_KIND")).toBe("NEW_KIND");
+describe("상세 정보 (ADR 0047)", () => {
+  function detailForm(body: string, specs: [string, string][]): FormData {
+    const data = form({ body });
+    for (const [name, value] of specs) {
+      data.append("specName", name);
+      data.append("specValue", value);
+    }
+    return data;
+  }
+
+  it("줄 순서대로 읽고 빈 줄은 뺀다", () => {
+    expect(
+      parseDetailInput(
+        detailForm(" 첫 줄\n둘째 줄 ", [
+          [" 용량 ", " 1L "],
+          ["", " "],
+          ["소재", "유리"],
+        ]),
+      ),
+    ).toEqual({
+      ok: true,
+      value: {
+        body: "첫 줄\n둘째 줄",
+        specs: [
+          { name: "용량", value: "1L" },
+          { name: "소재", value: "유리" },
+        ],
+      },
+    });
+    expect(parseDetailInput(form({}))).toEqual({ ok: true, value: { body: "", specs: [] } });
+  });
+
+  it.each([
+    ["반만 채운 줄", detailForm("", [["소재", ""]])],
+    [
+      "같은 항목",
+      detailForm("", [
+        ["소재", "면"],
+        ["소재 ", "마"],
+      ]),
+    ],
+    ["긴 설명", detailForm("가".repeat(2_001), [])],
+    ["긴 항목", detailForm("", [["가".repeat(31), "값"]])],
+    ["긴 내용", detailForm("", [["소재", "가".repeat(201)]])],
+    [
+      "많은 줄",
+      detailForm(
+        "",
+        Array.from({ length: 21 }, (_, i) => [`항목${i}`, "값"]),
+      ),
+    ],
+  ])("%s 은 보내기 전에 막는다", (_, data) => {
+    expect(parseDetailInput(data).ok).toBe(false);
+  });
+
+  it("모르는 이력 종류는 코드 그대로 보인다", () => {
+    expect(auditActionLabel("DETAIL_CHANGED")).toBe("상세 정보 변경");
+    expect(auditActionLabel("NEW_KIND")).toBe("NEW_KIND");
+  });
+
+  it("관리 이력에는 바뀐 쪽만, 긴 설명은 앞부분과 글자 수로", () => {
+    const base = {
+      name: "키보드",
+      description: "",
+      price: 1,
+      onSale: true,
+      categoryCode: "etc",
+      imagePath: null,
+    };
+    const entry = (before: AuditEntry["after"]["detail"], after: AuditEntry["after"]["detail"]) =>
+      auditChanges({
+        action: "DETAIL_CHANGED",
+        before: { ...base, detail: before },
+        after: { ...base, detail: after },
+        changedBy: "01900000-0000-7000-8001-000000000100",
+        changedAt: "2026-12-25T00:00:00Z",
+      });
+    const specs = [{ name: "소재", value: "유리" }];
+    expect(entry({ body: "", specs: [] }, { body: "가".repeat(1_500), specs: [] })).toEqual([
+      { label: "상세 설명", before: "(없음)", after: `${"가".repeat(80)}… (1,500자)` },
+    ]);
+    expect(entry({ body: "같음", specs }, { body: "같음", specs: [] })).toEqual([
+      { label: "상품 정보", before: "소재: 유리", after: "(없음)" },
+    ]);
+    // 표시 글자가 같아도 줄이 나뉘었으면 바뀐 것이다
+    expect(
+      entry(
+        { body: "", specs: [{ name: "소재", value: "면, 색상: 흰색" }] },
+        {
+          body: "",
+          specs: [
+            { name: "소재", value: "면" },
+            { name: "색상", value: "흰색" },
+          ],
+        },
+      ).map((change) => change.label),
+    ).toEqual(["상품 정보"]);
+    expect(entry({ body: "같음", specs }, { body: "같음", specs: [...specs] })).toEqual([]);
+  });
 });

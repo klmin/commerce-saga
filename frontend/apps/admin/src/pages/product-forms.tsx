@@ -9,6 +9,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useRef,
   useState,
 } from "react";
 
@@ -17,8 +18,13 @@ import { failureMessage } from "@/lib/format";
 import {
   IMAGE_TYPES,
   imageUrl,
+  MAX_BODY_LENGTH,
   MAX_DESCRIPTION_LENGTH,
   MAX_NAME_LENGTH,
+  MAX_SPEC_NAME_LENGTH,
+  MAX_SPEC_VALUE_LENGTH,
+  MAX_SPECS,
+  type ProductDetail,
 } from "@/lib/product-input";
 
 /** 저장 결과: 성공 문구 또는 화면에서 걸러낸 입력 오류 */
@@ -123,7 +129,7 @@ function NameFields({ product, categories }: { product?: Product; categories: Ca
         />
       </div>
       <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-description`}>설명</Label>
+        <Label htmlFor={`${id}-description`}>한 줄 설명</Label>
         <Textarea
           id={`${id}-description`}
           name="description"
@@ -169,17 +175,86 @@ export function RegisterProductForm({
   );
 }
 
+/** 상세 설명과 상품 정보 표 (ADR 0047). 줄은 이 폼에서 더하고 빼며, 저장하면 통째로 바뀐다 */
+function DetailFields({ detail }: { detail: ProductDetail }) {
+  const id = useId();
+  const nextKey = useRef(detail.specs.length);
+  const [rows, setRows] = useState(() => detail.specs.map((spec, key) => ({ key, ...spec })));
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`${id}-body`}>상세 설명</Label>
+        <Textarea
+          id={`${id}-body`}
+          name="body"
+          maxLength={MAX_BODY_LENGTH}
+          rows={8}
+          defaultValue={detail.body}
+        />
+        <p className="text-xs text-muted-foreground">
+          상품 화면 아래쪽에 적은 그대로 보입니다. {MAX_BODY_LENGTH.toLocaleString("ko-KR")}자까지
+        </p>
+      </div>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">상품 정보</legend>
+        {rows.map((row, i) => (
+          <div key={row.key} className="flex gap-2">
+            <Input
+              name="specName"
+              aria-label={`항목 ${i + 1}`}
+              placeholder="소재"
+              maxLength={MAX_SPEC_NAME_LENGTH}
+              className="w-28 shrink-0 sm:w-40"
+              defaultValue={row.name}
+            />
+            <Input
+              name="specValue"
+              aria-label={`내용 ${i + 1}`}
+              placeholder="면 100%"
+              maxLength={MAX_SPEC_VALUE_LENGTH}
+              defaultValue={row.value}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={`${i + 1}번째 줄 빼기`}
+              onClick={() => setRows(rows.filter((r) => r.key !== row.key))}
+            >
+              빼기
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          disabled={rows.length >= MAX_SPECS}
+          onClick={() => setRows([...rows, { key: nextKey.current++, name: "", value: "" }])}
+        >
+          줄 추가
+        </Button>
+      </fieldset>
+    </>
+  );
+}
+
 /** 상품 정보·가격·판매 상태 폼. 값이 바뀌면 key 로 입력을 다시 그린다 */
 export function ProductEditForms({
   product,
+  detail,
   categories,
   onDescribe,
+  onDetail,
   onImage,
   onPrice,
   onSale,
 }: {
   product: Product;
+  detail: ProductDetail;
   categories: Category[];
+  onDetail: (formData: FormData) => Promise<SubmitResult>;
   onImage: (formData: FormData) => Promise<SubmitResult>;
   onDescribe: (formData: FormData) => Promise<SubmitResult>;
   onPrice: (formData: FormData) => Promise<SubmitResult>;
@@ -193,6 +268,9 @@ export function ProductEditForms({
           product={product}
           categories={categories}
         />
+      </ActionForm>
+      <ActionForm onSubmit={onDetail} submitLabel="상세 정보 저장" label="상세 정보">
+        <DetailFields key={JSON.stringify(detail)} detail={detail} />
       </ActionForm>
       <ActionForm onSubmit={onImage} submitLabel="이미지 올리기" label="대표 이미지">
         <ImageField key={product.imagePath ?? ""} product={product} />

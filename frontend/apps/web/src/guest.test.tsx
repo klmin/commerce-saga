@@ -30,6 +30,9 @@ function serve(input: RequestInfo | URL) {
   if (pathname === "/api/products/categories") {
     return json([]);
   }
+  if (pathname === `/api/products/${PRODUCT.id}/detail`) {
+    return json({ body: "조용한 버튼", specs: [] });
+  }
   if (pathname.startsWith("/api/products/")) {
     return json(PRODUCT);
   }

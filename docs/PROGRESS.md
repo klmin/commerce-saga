@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #340 | [ADR 0047](adr/0047-product-detail-content.md) 상품 상세 정보 화면: 사용자 상세에 "상세 설명"·"상품 정보" 표, 관리자 상품 화면에서 입력·수정, 관리 이력 표시 |
 | #339 | [ADR 0047](adr/0047-product-detail-content.md) 상품 상세 정보 백엔드: `product_details`(상세 설명·상품 정보 표), `GET /products/{id}/detail`(공개)·`PUT /admin/products/{id}/detail`(ADMIN), 관리 이력 `DETAIL_CHANGED`, 시드 25개 예시 내용 |
 | #338 | 상품 둘러보기는 로그인 없이(사용자 결정 2026-12-25): 홈·검색·상품 상세를 열고, 장바구니·주문·내 정보에서 로그인. 비회원 주문·비로그인 장바구니는 하지 않음. 관리자는 그대로(로그인 하나 + `ADMIN` 역할) |
 | #337 | 후속 30: 개인정보 처리방침(`/privacy`)·이용약관(`/terms`). 로그인 없이 보이고 로그인·가입 화면과 푸터에서 연결. 본문은 `packages/ui/src/legal.tsx` 하나 |
