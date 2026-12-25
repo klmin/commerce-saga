@@ -244,16 +244,41 @@ jobs:
           [ "$all" = "$distinct" ] && [ "$distinct" = "$series" ]
           [ "$(q 'ALERTS{alertname="CollectorPeerMissing"}')" = none ]
 
+      # 메시지가 어디서 멈췄는지: outbox 를 쓴 쪽(재고 version) → slot 위치 → 토픽 → 컨슈머 그룹 → 검색 색인
+      - name: 메시지 흐름 진단 (실패 시)
+        if: failure()
+        run: |
+          psql() { kubectl -n commerce exec statefulset/postgres -- psql -U postgres "$@" || true; }
+          kafka() { local tool=$1; shift; kubectl -n commerce exec commerce-dual-role-0 -- "/opt/kafka/bin/$tool" --bootstrap-server localhost:9092 "$@" || true; }
+          echo "===== replication slot"
+          psql -c "select slot_name, active, restart_lsn, confirmed_flush_lsn, pg_current_wal_lsn() from pg_replication_slots order by 1"
+          # slot 을 만든 시각과 읽기 시작한 위치. 생성이 두 번이거나 시작 위치가 slot 보다 뒤면 그 사이의 outbox 를 잃는다 (ADR 0004 위험 4)
+          kubectl -n commerce logs -l strimzi.io/kind=KafkaConnect --tail=-1 \
+            | grep -E 'Creating replication slot|Obtained valid replication slot|xlogStart|Starting streaming' | cut -c1-300 || true
+          echo "===== 재고 version (0 = 처음 알림 전)"
+          psql -d inventory_db -c "select product_id, available, reserved, availability_version, updated_at from stocks order by 1"
+          echo "===== 토픽 끝 오프셋"
+          kafka kafka-get-offsets.sh
+          echo "===== inventory.events"
+          kafka kafka-console-consumer.sh --topic inventory.events --from-beginning --timeout-ms 10000 \
+            --formatter-property print.timestamp=true --formatter-property print.partition=true --formatter-property print.key=true
+          echo "===== 컨슈머 그룹"
+          kafka kafka-consumer-groups.sh --describe --all-groups
+          echo "===== 검색 색인"
+          kubectl -n commerce exec elasticsearch-0 -- curl -s 'http://localhost:9200/products/_search?size=100&_source=name,in_stock,stock_version,product_version' || true
+
       - name: 상태·로그
         if: always()
         run: |
           kubectl -n commerce get pods,kafka,kafkatopic,kafkaconnect,kafkaconnector -o wide || true
           # Strimzi 는 Deployment 대신 StrimziPodSet 으로 Pod 를 띄운다
-          kubectl -n commerce logs -l strimzi.io/kind=KafkaConnect --tail=80 || true
+          # slot 생성·스냅샷 시각이 남게 probe 접근 로그와 주기적인 오프셋 커밋 로그는 뺀다
+          kubectl -n commerce logs -l strimzi.io/kind=KafkaConnect --tail=-1 | grep -vE '"GET /health|Committing offsets for' | tail -200 || true
           kubectl -n commerce get events --sort-by=.lastTimestamp | tail -40 || true
           for d in auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway web admin auth; do
             echo "===== $d"
-            kubectl -n commerce logs deployment/$d --tail=80 || true
+            # Kafka 클라이언트가 찍는 설정 값(탭 + "이름 = 값")이 앞쪽 로그를 밀어내지 않게 뺀다 (스택 트레이스는 남는다)
+            kubectl -n commerce logs deployment/$d --tail=-1 | grep -vP '^\t[a-z][a-z0-9._]* = |^$' | tail -150 || true
           done
           for d in alloy loki tempo prometheus; do
             echo "===== $d"
