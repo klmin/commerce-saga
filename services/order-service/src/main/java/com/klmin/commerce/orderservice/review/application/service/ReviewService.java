@@ -1,5 +1,6 @@
 package com.klmin.commerce.orderservice.review.application.service;
 
+import com.github.f4b6a3.uuid.UuidCreator;
 import com.klmin.commerce.orderservice.common.error.DomainValidationException;
 import com.klmin.commerce.orderservice.order.application.port.in.CheckPurchaseUseCase;
 import com.klmin.commerce.orderservice.review.application.NotPurchasedException;
@@ -71,7 +72,7 @@ class ReviewService implements ReadReviewsUseCase, MyReviewUseCase, ModerateRevi
         if (reviews.find(userId, productId).isEmpty() && !purchases.hasPurchased(userId, productId)) {
             throw new NotPurchasedException();
         }
-        return reviews.save(UUID.randomUUID(), userId, productId, content, clock.instant())
+        return reviews.save(UuidCreator.getTimeOrderedEpoch(), userId, productId, content, clock.instant())
                 .orElseThrow(ReviewHiddenException::new);
     }
 

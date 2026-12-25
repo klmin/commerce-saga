@@ -76,6 +76,7 @@ class ReviewIntegrationTest {
                 .update();
         ReviewResult edited = mine.write(me, product, new ReviewContent(4, "다시 보니 좋음"));
 
+        assertThat(first.id().version()).isEqualTo(7);
         assertThat(edited.id()).isEqualTo(first.id());
         assertThat(edited.createdAt()).isEqualTo(first.createdAt());
         assertThat(reviews.rating(product)).isEqualTo(new RatingResult(product, List.of(0L, 0L, 0L, 1L, 0L), 1));
