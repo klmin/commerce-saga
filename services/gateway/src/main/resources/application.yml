@@ -128,6 +128,18 @@ spring:
               predicates:
                 - Path=/api/admin/coupons,/api/admin/coupons/**
               filters: *user-api
+            # 매출 통계: /api/admin/sales/** → order-service /admin/sales/** (ADMIN 역할, ADR 0049)
+            - id: admin-sales
+              uri: ${ORDER_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/admin/sales,/api/admin/sales/**
+              filters: *user-api
+            # 관리자 화면에 보일 회원 이름: /api/admin/users/** → auth-service /admin/users/** (ADMIN 역할, ADR 0049)
+            - id: admin-users
+              uri: ${AUTH_INTERNAL_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/admin/users/**
+              filters: *user-api
 
 # 이 주소에서 온 연결만 X-Forwarded-For 를 믿는다 (rate limit 의 IP, ADR 0011). 화면의 BFF(Next 서버) 주소·대역.
 # 로컬은 Next 가 같은 PC 에서 돈다. 배포에서는 BFF 대역만 둔다. 비우면 아무도 믿지 않는다

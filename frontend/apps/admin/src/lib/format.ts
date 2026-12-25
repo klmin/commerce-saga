@@ -4,6 +4,15 @@ export function won(amount: number): string {
   return `${amount.toLocaleString("ko-KR")}원`;
 }
 
+export function count(n: number): string {
+  return n.toLocaleString("ko-KR");
+}
+
+/** "2026. 12. 25." (한국 시간) */
+export function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
+}
+
 /** 서버(UTC)와 상관없이 같은 글자가 나오게 시간대를 정해 둔다 */
 export function formatTime(iso: string): string {
   return new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour12: false });

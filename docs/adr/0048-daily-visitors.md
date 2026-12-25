@@ -15,7 +15,7 @@
 3. 브라우저는 쿠키 `VISIT_ID`(무작위 UUID, HttpOnly, `/api/visits` 에만 실림)로 구분한다. **한국 시간 자정에 사라진다**: 하루 안의 중복만 빼면 되므로
    여러 날의 방문을 이을 수 있는 값을 두지 않는다. 회원·IP 와 엮지 않는다
 4. 날짜마다 HyperLogLog 하나(`gateway:visitors:<날짜>`). 방문자가 늘어도 키 하나가 최대 12KB 이고 표준 오차는 0.81%. 400일 보존(모두 차도 5MB 이하)
-5. `GET /api/admin/visitors`(ADMIN)가 최근 30일을 준다. 관리자 홈에 오늘·어제와 막대그래프로 보인다
+5. `GET /api/admin/visitors`(ADMIN)가 최근 30일을 준다. 관리자 화면의 통계에 오늘·어제와 막대그래프로 보인다(홈에는 숫자만, [ADR 0049](0049-sales-statistics.md))
 6. 로봇은 User-Agent 로 스스로 밝히는 것만 뺀다. 화면을 실행하지 않는 로봇은 처음부터 세어지지 않는다
 7. 로그인 없이 Redis 에 쓰는 주소라 IP 별 rate limit(초당 5, 최대 20)을 건다
 

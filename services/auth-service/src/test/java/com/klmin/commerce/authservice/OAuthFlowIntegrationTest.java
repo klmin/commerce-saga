@@ -197,6 +197,38 @@ class OAuthFlowIntegrationTest {
         mvc.perform(userInfo(tokens)).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void 회원_이름은_ADMIN_토큰으로만_읽고_없는_회원은_빠진다() throws Exception {
+        String nickname = jdbc.sql("select nickname from users where id = ?")
+                .param(userId)
+                .query(String.class)
+                .single();
+        String path = "/admin/users/nicknames?ids=" + userId + "," + java.util.UUID.randomUUID();
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path)
+                        .header(
+                                HttpHeaders.AUTHORIZATION,
+                                "Bearer " + loginAndExchange().accessToken()))
+                .andExpect(status().isForbidden());
+
+        jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN')")
+                .param(userId)
+                .update();
+        String admin = "Bearer " + loginAndExchange().accessToken();
+        JsonNode names = json(mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertThat(names.size()).isEqualTo(1);
+        assertThat(names.get(userId.toString()).asString()).isEqualTo(nickname);
+
+        String tooMany = java.util.stream.Stream.generate(
+                        () -> java.util.UUID.randomUUID().toString())
+                .limit(101)
+                .collect(java.util.stream.Collectors.joining(","));
+        mvc.perform(get("/admin/users/nicknames?ids=" + tooMany).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isBadRequest());
+    }
+
     private static MockHttpServletRequestBuilder userInfo(Tokens tokens) {
         return get("/userinfo").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken());
     }
