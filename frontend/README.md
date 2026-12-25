@@ -2,20 +2,20 @@
 
 화면 SPA workspace (pnpm). 설계는 [ADR 0017](../docs/adr/0017-auth-sas-gateway-bff-spa.md)·[인증 재구성 설계](../docs/auth-sas-bff-design.md).
 
-| 경로 | 내용 |
-|---|---|
-| `apps/web` | 사용자 화면 (Vite + React 19 + TypeScript + Tailwind 4 + shadcn/ui, React Router, TanStack Query): 헤더·카테고리 메뉴, 상품 카드 그리드·검색, 상품 상세, 장바구니·주문(쿠폰 선택)·주문 취소, 쿠폰함(받기·내 쿠폰), 포인트·결제 내역·알림. 5-3a, 후속 9·16 |
-| `apps/admin` | 관리자 화면: 상품 등록·수정(카테고리)·대표 이미지 업로드·관리 이력, 재고 입고·차감, 쿠폰 만들기·발급 현황, 결제 장애 주입(로컬 :5174, 로그인 클라이언트 `gateway-admin`). 5-5, 후속 7·9·16 |
-| `apps/auth` | 인증 화면: SAS 의 로그인(`/signin`)·회원가입(`/register`)·로그인 기기(`/devices`, 5-6). 폼은 auth-service 로 그대로 POST(`login`·`signup`, CSRF 는 `GET csrf` 본문). 로컬 :5175 = 로컬 issuer. 5-4 |
-| `packages/bff` | 화면들이 Gateway(BFF)를 부르는 공용 코드: `/api` 호출(CSRF·401 → 로그인), `<base href>` 앞 경로, `/api/me`, 로그인 확인(`SessionGate`), 로그아웃 폼 |
-| `packages/ui` | 화면들이 같이 쓰는 shadcn/ui 컴포넌트와 테마(브랜드 색·공용 로고 `Brand`). 빌드 없이 소스를 내보내고 각 앱의 Vite 가 함께 묶는다 |
+| 경로           | 내용                                                                                                                                                                                                                                                      |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`     | 사용자 화면 (Vite + React 19 + TypeScript + Tailwind 4 + shadcn/ui, React Router, TanStack Query): 헤더·카테고리 메뉴, 상품 카드 그리드·검색, 상품 상세, 장바구니·주문(쿠폰 선택)·주문 취소, 쿠폰함(받기·내 쿠폰), 포인트·결제 내역·알림. 5-3a, 후속 9·16 |
+| `apps/admin`   | 관리자 화면: 상품 등록·수정(카테고리)·대표 이미지 업로드·관리 이력, 재고 입고·차감, 쿠폰 만들기·발급 현황, 결제 장애 주입(로컬 :5174, 로그인 클라이언트 `gateway-admin`). 5-5, 후속 7·9·16                                                                |
+| `apps/auth`    | 인증 화면: SAS 의 로그인(`/signin`)·회원가입(`/register`)·로그인 기기(`/devices`, 5-6). 폼은 auth-service 로 그대로 POST(`login`·`signup`, CSRF 는 `GET csrf` 본문). 로컬 :5175 = 로컬 issuer. 5-4                                                        |
+| `packages/bff` | 화면들이 Gateway(BFF)를 부르는 공용 코드: `/api` 호출(CSRF·401 → 로그인), `<base href>` 앞 경로, `/api/me`, 로그인 확인(`SessionGate`), 로그아웃 폼                                                                                                       |
+| `packages/ui`  | 화면들이 같이 쓰는 shadcn/ui 컴포넌트와 테마(브랜드 색·공용 로고 `Brand`). 빌드 없이 소스를 내보내고 각 앱의 Vite 가 함께 묶는다                                                                                                                          |
 
 ## 구조
 
 - 화면은 **토큰을 모른다.** 같은 출처의 `/api/**` 를 세션 쿠키(`GW_SESSION`, httpOnly)로 부르고, Gateway(BFF)가 세션의 토큰을 `Authorization: Bearer` 로 붙여 서비스로 넘긴다
 - 로그인: API 가 401 이면 `/oauth2/authorization/auto?return_to=<지금 경로>` 로 화면을 옮긴다 → Gateway → SAS 로그인 화면 → 돌아오기. SSO 세션이 남아 있으면 화면 없이 바로 돌아온다
 - 상태를 바꾸는 요청은 쿠키 `XSRF-TOKEN` 값을 헤더 `X-XSRF-TOKEN` 으로 보낸다(Gateway CSRF). 로그아웃은 `/logout` 폼 POST(`_csrf`, `return_to`)
-- 지금 사용자는 `GET /api/me`(Gateway 가 세션으로 답함: `userId`, `roles`)
+- 지금 사용자는 `GET /api/me`(Gateway 가 세션으로 답함: `userId`, `roles`). 사용자 화면에서 상품(홈·검색·상세)은 로그인 없이 보고 나머지는 로그인으로 보낸다. 로그인 없이 볼 화면은 라우트에 `handle: GUEST` 로 표시한다. 로그인한 채 쓰다가 세션이 끝나면 상품 화면이라도 내 정보(포인트·장바구니 수)를 읽다가 401 로 다시 로그인한다(SSO 세션이 남아 있으면 바로 돌아온다)
 - **앱은 항상 루트(`/`)에서 돈다고 생각한다.** 빌드는 상대 경로(`base: "./"`), 앞 경로는 `index.html` 의 `<base href>` 로 받는다(경로 방식 배포에서 nginx 가 `BASE_PATH` 로 바꿈, 5-3b). Gateway 경로(`/api`, `/oauth2/authorization`, `/logout`)는 루트 절대 경로로 부르고, 화면 링크는 라우터(`basename` = `<base>`)로
 - 화면 경로는 Gateway·SAS 경로(설계 문서 7-1)를 쓰지 않는다
 

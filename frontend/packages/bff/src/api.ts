@@ -91,6 +91,13 @@ export const browser = {
   assign(url: string): void {
     window.location.assign(url);
   },
+  /** 지금 주소를 기록에 남기지 않고 이동 */
+  replace(url: string): void {
+    window.location.replace(url);
+  },
+  reload(): void {
+    window.location.reload();
+  },
 };
 
 /** 로그인이 실패해 돌아왔다(Gateway 가 홈의 ?login_error 로 보냄). 다시 자동으로 로그인하지 않는다 */
@@ -110,6 +117,11 @@ function splitPath(path: string): { pathname: string; params: URLSearchParams } 
     : { pathname: path.slice(0, i), params: new URLSearchParams(path.slice(i + 1)) };
 }
 
+/** 로그인이 실패해 돌아온 화면인지 */
+export function loginFailed(): boolean {
+  return splitPath(browser.currentPath()).params.has(LOGIN_ERROR);
+}
+
 /** ?login_error 를 뺀 경로 (다시 로그인한 뒤 돌아올 곳) */
 export function withoutLoginError(path: string): string {
   const { pathname, params } = splitPath(path);
@@ -122,21 +134,43 @@ export function withoutLoginError(path: string): string {
  * 세션이 없거나 끝났다(401). 로그인을 시작한다. SSO 세션이 남아 있으면 화면 없이 바로 돌아온다.
  * 로그인이 실패해 ?login_error 로 돌아온 화면이면 자동으로 다시 가지 않고 LoginFailedError 를 낸다:
  * 토큰 교환이 계속 실패하는데 SSO 세션이 남아 있으면 로그인과 콜백 사이를 끝없이 오가기 때문이다.
- * 사용자가 "다시 로그인"을 누르면 force 로 부른다
+ * 사용자가 "로그인"을 누르면 force 로 부른다
  */
-export function startLogin(force = false): Promise<never> {
-  const path = browser.currentPath();
-  if (!force && splitPath(path).params.has(LOGIN_ERROR)) {
+export function startLogin(force = false, { replace = false } = {}): Promise<never> {
+  if (!force && loginFailed()) {
     return Promise.reject(new LoginFailedError());
   }
-  browser.assign(loginUrl(withoutLoginError(path)));
+  // 뒤로 가기로 이 화면이 그대로 되살아나면 끝나지 않는 아래 Promise 를 기다리던 버튼이 잠긴 채라 새로 읽는다
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      browser.reload();
+    }
+  });
+  const url = loginUrl(withoutLoginError(browser.currentPath()));
+  if (replace) {
+    browser.replace(url);
+  } else {
+    browser.assign(url);
+  }
   // 화면이 넘어갈 때까지 기다린다 (오류 화면이 잠깐 보이지 않게)
   return new Promise<never>(() => {});
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/** 세션이 없으면(401) 로그인을 시작한다 */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await send(path, init);
+  return res.status === 401 ? startLogin() : read<T>(res);
+}
+
+/** 세션이 없으면(401) 로그인을 시작하지 않고 null */
+export async function apiIfSignedIn<T>(path: string): Promise<T | null> {
+  const res = await send(path);
+  return res.status === 401 ? null : read<T>(res);
+}
+
+function send(path: string, init: RequestInit = {}): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
@@ -154,10 +188,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const timeout = AbortSignal.timeout(10_000);
   const signal = init.signal ? AbortSignal.any([timeout, init.signal]) : timeout;
 
-  const res = await fetch(path, { ...init, method, headers, signal, credentials: "same-origin" });
-  if (res.status === 401) {
-    return startLogin();
-  }
+  return fetch(path, { ...init, method, headers, signal, credentials: "same-origin" });
+}
+
+async function read<T>(res: Response): Promise<T> {
   if (!res.ok) {
     throw await toApiError(res);
   }

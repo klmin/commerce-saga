@@ -55,6 +55,8 @@ export async function signUp(user: Page) {
   const loginId = `e2e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
   const email = `${loginId}@example.com`;
   await user.goto("/");
+  // 사용자 화면의 홈은 로그인하지 않아도 보인다
+  await user.getByRole("banner").getByRole("button", { name: "로그인 / 회원가입" }).click();
   await expect(user).toHaveURL(/\/signin/);
   await user.getByRole("link", { name: "회원가입" }).click();
   // 로그인·가입 화면 모두 "아이디" 칸이 있어, 가입 화면으로 바뀌기 전에 입력하면 로그인 화면 칸에 들어간다

@@ -7,6 +7,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import {
   ApiError,
   isSessionStoreUnavailable,
+  loginFailed,
   LoginFailedError,
   startLogin,
   xsrfToken,
@@ -39,7 +40,7 @@ export function createQueryClient(): QueryClient {
 }
 
 /**
- * 지금 로그인한 사용자 (Gateway /api/me). 세션이 없으면 api() 가 로그인을 시작한다.
+ * 지금 로그인한 사용자 (Gateway /api/me). 로그인하지 않았으면 null 이고, 로그인을 시작할지는 화면이 정한다(SessionReady).
  * 실패한 조회를 화면 조각이 마운트될 때마다 다시 하지 않는다(retryOnMount: false): 다시 하면 데이터가 없어 pending 으로 돌아가
  * SessionReady 가 화면을 지웠다 다시 그리는 반복이 생기고, 오류 안내도 자리를 잡지 못한다. 다시 시도는 SessionGate 의 버튼(refetch)으로
  */
@@ -52,13 +53,25 @@ export function useMe() {
   });
 }
 
+/** 로그인한 것이 확인됐는지. 로그인하지 않았거나 확인에 실패했으면 false: 그때 내 정보를 읽으면 401 로 로그인이 시작된다 */
+export function useSignedIn(): boolean {
+  return Boolean(useMe().data);
+}
+
 /**
- * 세션을 확인하기 전(/api/me 응답 전)에는 아무것도 그리지 않는다. 로그인이 필요하면 api() 가 곧 인증 화면으로 넘기는데,
- * 그 사이 화면 틀(헤더·스켈레톤·푸터)이 잠깐 보였다 사라지지 않게 한다. 넘어가는 동안 요청은 끝나지 않으므로 계속 빈 화면이다.
- * 확인이 끝나면(성공·실패 모두) children 을 그리고, 실패 안내·다시 로그인은 안쪽 SessionGate 가 맡는다.
+ * 세션을 확인하기 전(/api/me 응답 전)에는 아무것도 그리지 않는다. 로그인하지 않았으면 guest 화면은 그대로 그리고,
+ * 아니면 화면 틀(헤더·스켈레톤·푸터)을 보이지 않고 바로 로그인으로 보낸다.
+ * 확인이 끝나면(성공·실패 모두) children 을 그리고, 실패 안내는 안쪽 SessionGate 가 맡는다.
  * 헤더처럼 세션 확인 전에 API 를 부르는 부분도 이 안에 둬야 401 로 로그인이 두 번 시작되지 않는다
  */
-export function SessionReady({ children }: { children: ReactNode }) {
+export function SessionReady({
+  children,
+  guest = false,
+}: {
+  children: ReactNode;
+  /** 로그인하지 않아도 보이는 화면 */
+  guest?: boolean;
+}) {
   const me = useMe();
   const queries = useQueryClient();
   // 내 계정에서 닉네임을 바꾸고 뒤로 가기로 오면 브라우저가 떠날 때의 화면을 그대로 되살린다
@@ -76,12 +89,42 @@ export function SessionReady({ children }: { children: ReactNode }) {
   if (!me.isPending && !settled) {
     setSettled(true);
   }
+  if (me.data === null && !guest) {
+    return <LoginRedirect />;
+  }
   return settled || !me.isPending ? children : null;
 }
 
 /**
- * 로그인해야 보이는 화면. 처음에 /api/me 로 세션을 확인하고, 없으면(401) api() 가 이 주소로 돌아오게 로그인을 시작한다.
- * 로그인이 실패해 돌아왔으면(?login_error) 자동으로 다시 가지 않고 "다시 로그인" 을 보여 준다.
+ * 이 주소로 돌아오게 로그인을 시작한다. 기록을 남기지 않아, 로그인 화면에서 뒤로 가면 보던 화면으로 돌아간다.
+ * 로그인이 실패해 돌아왔으면(?login_error) 자동으로 다시 가지 않는다
+ */
+function LoginRedirect() {
+  const failed = loginFailed();
+  useEffect(() => {
+    if (!failed) {
+      void startLogin(false, { replace: true });
+    }
+  }, [failed]);
+  return failed ? <LoginFailed /> : null;
+}
+
+/** 로그인이 실패해 돌아왔다는 안내와 "다시 로그인" */
+export function LoginFailed() {
+  return (
+    <Page>
+      <div role="alert" className="flex flex-col items-start gap-3">
+        <p className="text-sm text-destructive">{new LoginFailedError().message}</p>
+        <Button type="button" onClick={() => void startLogin(true)}>
+          다시 로그인
+        </Button>
+      </div>
+    </Page>
+  );
+}
+
+/**
+ * 로그인해야 보이는 화면. SessionReady 안에 둔다(로그인하지 않았으면 거기서 로그인으로 보낸다).
  * allow 가 false 면(예: 관리자 화면에 관리자가 아닌 사용자) denied 를 그린다. 권한 검사는 Gateway·서비스가 토큰으로 한다
  */
 export function SessionGate({
@@ -94,20 +137,8 @@ export function SessionGate({
   denied?: ReactNode;
 }) {
   const me = useMe();
-  if (me.isSuccess) {
+  if (me.data) {
     return allow(me.data) ? children : denied;
-  }
-  if (me.error instanceof LoginFailedError) {
-    return (
-      <Page>
-        <div role="alert" className="flex flex-col items-start gap-3">
-          <p className="text-sm text-destructive">{me.error.message}</p>
-          <Button type="button" onClick={() => void startLogin(true)}>
-            다시 로그인
-          </Button>
-        </div>
-      </Page>
-    );
   }
   if (me.isError) {
     return (

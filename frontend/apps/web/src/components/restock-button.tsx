@@ -1,4 +1,5 @@
-import { ApiError } from "@commerce/bff/api";
+import { ApiError, startLogin } from "@commerce/bff/api";
+import { useSignedIn } from "@commerce/bff/session";
 import { Button } from "@commerce/ui/button";
 import { showError } from "@commerce/ui/error-alert";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,17 +10,21 @@ import type { ProductId } from "@/lib/products";
 
 /**
  * 품절 상품의 재입고 알림 신청·취소 (ADR 0026). 입고되면 알림 화면에 한 번 알림이 오고 신청은 끝난다.
+ * 로그인하지 않았으면 신청 버튼이 로그인을 시작한다.
  * 이미 살 수 있게 됐으면(409 ALREADY_IN_STOCK) 재고를 다시 읽어 주문할 수 있게 한다
  */
 export function RestockButton({ productId }: { productId: ProductId }) {
   const queryClient = useQueryClient();
+  const signedIn = useSignedIn();
   const subscriptions = useQuery({
     queryKey: ["restock-subscriptions"],
     queryFn: myRestockSubscriptions,
+    enabled: signedIn,
   });
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string>();
-  const subscribed = subscriptions.data?.some((s) => s.productId === productId) ?? false;
+  const subscribed =
+    signedIn && (subscriptions.data?.some((s) => s.productId === productId) ?? false);
 
   async function run(action: () => Promise<unknown>) {
     setPending(true);
@@ -39,7 +44,7 @@ export function RestockButton({ productId }: { productId: ProductId }) {
     }
   }
 
-  if (subscriptions.isPending) {
+  if (signedIn && subscriptions.isPending) {
     return null;
   }
   return (
@@ -63,7 +68,9 @@ export function RestockButton({ productId }: { productId: ProductId }) {
           variant="outline"
           className="self-start"
           disabled={pending}
-          onClick={() => void run(() => subscribeRestock(productId))}
+          onClick={() =>
+            void (signedIn ? run(() => subscribeRestock(productId)) : startLogin(true))
+          }
         >
           재입고 알림 신청
         </Button>
