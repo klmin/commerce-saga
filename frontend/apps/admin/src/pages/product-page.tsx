@@ -9,10 +9,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import {
+  changeProductDetail,
   changeProductPrice,
   changeProductSaleStatus,
   describeProduct,
   getProduct,
+  getProductDetail,
   isProductId,
   listCategories,
   productAuditLog,
@@ -26,6 +28,7 @@ import {
   auditChanges,
   checkImageFile,
   parseDescribeInput,
+  parseDetailInput,
   parsePriceInput,
   parseSaleInput,
 } from "@/lib/product-input";
@@ -41,6 +44,10 @@ function ProductManagement({ productId }: { productId: ProductId }) {
   const product = useQuery({
     queryKey: ["admin-product", productId],
     queryFn: () => getProduct(productId),
+  });
+  const detail = useQuery({
+    queryKey: ["admin-product", productId, "detail"],
+    queryFn: () => getProductDetail(productId),
   });
   const audit = useQuery({
     queryKey: ["admin-product", productId, "audit", page],
@@ -67,6 +74,15 @@ function ProductManagement({ productId }: { productId: ProductId }) {
     }
     await describeProduct(productId, input.value);
     return after("정보를 저장했습니다.");
+  }
+
+  async function onDetail(formData: FormData): Promise<SubmitResult> {
+    const input = parseDetailInput(formData);
+    if (!input.ok) {
+      return { error: input.error };
+    }
+    await changeProductDetail(productId, input.value);
+    return after("상세 정보를 저장했습니다.");
   }
 
   async function onImage(formData: FormData): Promise<SubmitResult> {
@@ -108,14 +124,14 @@ function ProductManagement({ productId }: { productId: ProductId }) {
     return after(input.value ? "판매를 다시 시작했습니다." : "판매를 중지했습니다.");
   }
 
-  const error = product.error ?? audit.error ?? categories.error;
+  const error = product.error ?? detail.error ?? audit.error ?? categories.error;
   if (error instanceof ApiError && error.status === 404) {
     return <NotFoundPage embedded />;
   }
-  if (error && !(product.data && audit.data && categories.data)) {
+  if (error && !(product.data && detail.data && audit.data && categories.data)) {
     return <LoadError error={error} retry={() => void queryClient.invalidateQueries()} />;
   }
-  if (!product.data || !audit.data || !categories.data) {
+  if (!product.data || !detail.data || !audit.data || !categories.data) {
     return <FormSkeleton fields={3} />;
   }
 
@@ -136,8 +152,10 @@ function ProductManagement({ productId }: { productId: ProductId }) {
         <CardContent>
           <ProductEditForms
             product={product.data}
+            detail={detail.data}
             categories={categories.data}
             onDescribe={onDescribe}
+            onDetail={onDetail}
             onImage={onImage}
             onPrice={onPrice}
             onSale={onSale}

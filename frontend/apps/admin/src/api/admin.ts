@@ -5,7 +5,12 @@ import { z } from "zod";
 import type { CreateCouponInput } from "@/lib/coupon-input";
 import { FAULT_MODES, type FaultSettings } from "@/lib/fault-input";
 import type { StockAdjustInput } from "@/lib/stock-input";
-import { type AuditEntry, type DescribeInput, type RegisterInput } from "@/lib/product-input";
+import {
+  type AuditEntry,
+  type DescribeInput,
+  type ProductDetail,
+  type RegisterInput,
+} from "@/lib/product-input";
 
 // 관리자 API (Gateway /api/admin/** = ADMIN 역할, 서비스도 토큰으로 다시 검사). ADMIN 이 아니면 ApiError(403)
 
@@ -45,6 +50,11 @@ export type Product = z.infer<typeof product>;
 
 const productPage = z.object({ items: z.array(product), hasNext: z.boolean() });
 
+const productDetail = z.object({
+  body: z.string(),
+  specs: z.array(z.object({ name: z.string(), value: z.string() })),
+});
+
 const snapshot = z.object({
   name: z.string().nullable(),
   description: z.string().nullable(),
@@ -59,6 +69,8 @@ const snapshot = z.object({
     .string()
     .nullish()
     .transform((v) => v ?? null),
+  // 상세 정보 변경에만 있다 (ADR 0047)
+  detail: productDetail.nullish().transform((v) => v ?? null),
 });
 
 const auditPage = z.object({
@@ -123,6 +135,24 @@ export async function listAllProducts(
 /** 상품 하나 (판매 중지 포함). 없으면 ApiError(404) */
 export async function getProduct(productId: ProductId): Promise<Product> {
   return product.parse(await api<unknown>(`/api/products/${idPath(productId)}`));
+}
+
+/** 상세 설명·상품 정보 표 (ADR 0047). 아직 쓰지 않은 상품은 빈 값 */
+export async function getProductDetail(productId: ProductId): Promise<ProductDetail> {
+  return productDetail.parse(await api<unknown>(`/api/products/${idPath(productId)}/detail`));
+}
+
+/** 상세 정보를 통째로 바꾼다 */
+export async function changeProductDetail(
+  productId: ProductId,
+  detail: ProductDetail,
+): Promise<ProductDetail> {
+  return productDetail.parse(
+    await api<unknown>(`/api/admin/products/${idPath(productId)}/detail`, {
+      method: "PUT",
+      body: JSON.stringify(detail),
+    }),
+  );
 }
 
 /** 관리 이력 (최근부터). 없는 상품이면 ApiError(404) */
