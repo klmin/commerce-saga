@@ -57,11 +57,13 @@ function serve(input: string, init?: RequestInit): Response {
   return json({ productId: pathname.split("/").at(-1), available: 5, reserved: 0 });
 }
 
-function open() {
+function open(cached?: string[]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (cached) {
+    client.setQueryData(["wishes"], cached);
+  }
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <WishesPage />
         <ErrorAlertHost />
@@ -129,4 +131,10 @@ it("찜한 상품이 없으면 상품을 보러 가게 한다", async () => {
   wished = [];
   open();
   expect(await screen.findByRole("link", { name: "상품 보러 가기" })).toHaveAttribute("href", "/");
+});
+
+it("앞서 읽은 목록이 비어 있어도 다른 기기에서 찜한 상품이 다시 읽은 뒤 보인다", async () => {
+  open([]);
+  expect(await screen.findByRole("heading", { name: "상품 1" })).toBeInTheDocument();
+  expect(screen.queryByText(/찜한 상품이 없습니다/)).not.toBeInTheDocument();
 });

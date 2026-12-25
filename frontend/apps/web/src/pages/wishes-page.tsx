@@ -33,8 +33,13 @@ export function WishesPage() {
 
 /** 하트를 지워도 화면을 떠날 때까지는 그대로 둔다: 잘못 눌렀으면 다시 누를 수 있다 */
 function WishedList({ current }: { current: ProductId[] }) {
-  const [ids] = useState(current);
+  const [ids, setIds] = useState(current);
   const [shown, setShown] = useState(STEP);
+  // 앞서 읽어 둔 목록으로 먼저 그린 뒤, 다시 읽어 보니 다른 기기 등에서 찜한 상품이 있으면 앞에 더한다
+  const added = current.filter((id) => !ids.includes(id));
+  if (added.length > 0) {
+    setIds([...added, ...ids]);
+  }
   if (ids.length === 0) {
     return (
       <div className="flex flex-col items-start gap-3">
