@@ -151,7 +151,7 @@ public class AuthorizationServerConfig {
      */
     @Bean
     RoleHome roleHome(@Value("${auth.web-home}") String webHome, @Value("${auth.admin-home}") String adminHome) {
-        return new RoleHome(webHome, adminHome);
+        return RoleHome.ofHomes(webHome, adminHome);
     }
 
     @Bean

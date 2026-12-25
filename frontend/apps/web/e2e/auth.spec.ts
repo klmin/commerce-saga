@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { DEV_PASSWORD, expectSignedIn, login, signUpFresh } from "./helpers";
+import { DEV_PASSWORD, expectSignedIn, login, openSignIn, signUpFresh } from "./helpers";
 
 test("로그인하지 않으면 SAS 로그인 화면으로, 로그인하면 가려던 화면으로 돌아온다", async ({
   page,
@@ -29,11 +29,13 @@ test("로그인하지 않으면 SAS 로그인 화면으로, 로그인하면 가�
 test("인증 화면에 바로 오면 로그인 안 했으면 로그인 화면, 했으면 로그인 창 없이 사용자 화면으로", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/orders");
   await expect(page).toHaveURL(/\/signin/);
   // 인증 화면의 첫 주소 (호스트 방식 http://auth…/, 경로 방식 …/auth/)
   const authHome = page.url().replace(/signin.*$/, "");
 
+  // 위에서 시작한 로그인(저장된 인가 요청)을 지워 주소로 바로 온 브라우저로 만든다
+  await page.context().clearCookies();
   await page.goto(authHome);
   await expect(page).toHaveURL(/\/signin$/);
   await page.getByLabel("아이디").fill("user1");
@@ -49,11 +51,13 @@ test("인증 화면에 바로 오면 로그인 안 했으면 로그인 화면, �
   }
 });
 
-test("로그아웃하면 SSO 세션까지 끝나 다시 로그인 화면이 나온다", async ({ page }) => {
+test("로그아웃하면 홈으로 돌아오고, SSO 세션까지 끝나 로그인하려면 다시 로그인 화면이 나온다", async ({
+  page,
+}) => {
   await login(page);
   await page.getByRole("button", { name: "로그아웃" }).click();
-  // Gateway 세션 삭제 → SAS OIDC 로그아웃 → 화면 홈 → 세션이 없어 다시 로그인 시작 → SAS 세션도 없어 로그인 화면
-  await expect(page).toHaveURL(/\/signin/);
+  // Gateway 세션 삭제 → SAS OIDC 로그아웃 → 화면 홈(로그인하지 않은 채) → 로그인을 눌러도 SAS 세션이 없어 로그인 화면
+  await openSignIn(page);
   await expect(page.getByLabel("아이디")).toBeVisible();
 });
 

@@ -53,6 +53,16 @@ function csrfOk({ signedIn = false, emailVerification = false } = {}) {
 }
 
 describe("로그인 화면", () => {
+  it.each(["/signin", "/register"])("%s 아래에 처리방침·약관 링크가 있다", (path) => {
+    csrfOk();
+    renderAt(path);
+    expect(screen.getByRole("link", { name: "개인정보 처리방침" })).toHaveAttribute(
+      "href",
+      "/privacy",
+    );
+    expect(screen.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms");
+  });
+
   it("CSRF 토큰을 받으면 숨은 필드에 넣고 상대 경로 login 으로 폼 POST 한다", async () => {
     csrfOk();
     const { container } = renderAt("/signin");

@@ -1,6 +1,6 @@
 # ADR 0046. EC2 배포 때 Gateway·auth-service 를 끊지 않는다: 호스트 포트 두 개를 ALB 에 미리 등록해 두고 번갈아 쓴다
 
-- 상태: 채택 (2026-12-24, 사용자가 B 안을 고름). 46-1~46-3 구현·배포함. auth-service 는 배포 때 끊김 0건을 확인했고, gateway 는 바뀌는 다음 배포에서 확인한다
+- 상태: 채택 (2026-12-24, 사용자가 B 안을 고름). 46-1~46-3 구현·배포함. auth-service·gateway 모두 배포 때 끊김 0건을 확인했다
 - 날짜: 2026-12-24
 - 대체(46-3 적용, 2026-12-24): [ADR 0042](0042-ec2-edge-single-cloudfront-no-caddy.md) 4절 "Gateway·auth-service 는 다시 만들고"
 - 잇는 것: [PROGRESS 4-9절](../PROGRESS.md) "EC2 콘솔 적용 현황"
@@ -102,4 +102,5 @@ ADR 0042 는 이 끊김(약 1분)을 받아들였다. 2026-12-23(UTC) 배포 로
   1초마다 부른 요청 중 auth-service 는 8초 구간에서 5건, gateway 는 10초 구간에서 5건이 502 였다. 이 배포에서만 옛 컨테이너에 대기 설정(`SHUTDOWN_DRAIN_WAIT`)이 없어
   예상한 끊김이다. 대기 설정이 있는 컨테이너를 바꾸는 다음 배포에서 0건인지 잰다
 - 2026-12-24 그다음 배포(PR #332, [시나리오 35](../scenarios/35-ec2-edge-rolling.md) 35b): auth-service 만 롤링됐고, 1초마다 부른 `/csrf` 가 롤링 1분 동안 60건 모두 200 이었다.
-  gateway 는 바뀌지 않아 아직 재지 못했다
+  gateway 는 바뀌지 않아 재지 못했다
+- 2026-12-24 그 뒤 배포 네 번([시나리오 35](../scenarios/35-ec2-edge-rolling.md) 35c): auth-service 네 번, gateway 두 번 롤링됐고 모두 끊김 0건이다
