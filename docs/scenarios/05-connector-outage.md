@@ -76,3 +76,25 @@ heartbeat 효과 (로컬, 별도 확인): 다른 DB(`postgres`)에 약 20 MB의 
 - **WAL은 클러스터 전체에서 하나다.** slot은 자기 DB의 변경만 받지만 붙잡는 WAL은 모든 DB의 것이다. 그래서 커넥터가 살아 있어도 자기 DB(그중 outbox)에 변경이 없으면 확인 위치가 안 움직이고, 다른 DB의 트래픽만큼 적체가 쌓인다. 위의 21 MB가 그 경우다
 - heartbeat: `heartbeat.interval.ms=10000` + `heartbeat.action.query = select pg_logical_emit_message(false, 'heartbeat', …)`. 10초마다 자기 DB에 논리 메시지를 하나 남겨 커넥터가 받을 변경을 만들고, heartbeat 레코드(`__debezium-heartbeat.<커넥터>` 토픽)와 함께 위치를 확인한다. 테이블을 새로 만들지 않아도 되고 outbox publication도 건드리지 않는다. 논리 메시지 자체는 `message.prefix.exclude.list=heartbeat`로 발행하지 않는다
 - 커넥터가 **멈춰 있는 동안**에는 heartbeat도 돌지 않는다. 그때 적체는 막을 수 없으므로 디스크가 차기 전에 알아채야 한다 → slot 적체 경보(후속 관측성). Postgres 13+의 `max_slot_wal_keep_size`로 상한을 둘 수 있지만, 넘으면 slot이 무효화되어 **그 사이 메시지를 잃는다**. 상한을 둘지는 운영 단계에서 경보와 함께 정한다 (ADR 0004)
+
+## 5b. 첫 offset 을 저장하기 전에 Connect 가 죽음
+
+위의 5는 이미 offset을 저장한 커넥터를 멈춘 경우다. 커넥터를 **처음 연결하는 도중**은 다르다. slot이 완성되면 서비스는 바로 outbox를 쓰는데, Connect가 첫 offset을 저장하기 전에 죽으면 다시 뜬 커넥터는 어디부터 읽을지 모른다 ([ADR 0004](../adr/0004-debezium-outbox-relay.md) 위험 5).
+
+재현: `scripts/smoke-connector-first-start.sh` (인프라만 필요, 서비스 DB는 쓰지 않는다). 시험용 DB와 커넥터를 만들고, slot이 완성된 직후 Connect를 `kill`하고, 꺼진 동안 20건을 쓴 뒤 다시 띄워 모두 발행되는지 본다. CI `e2e`의 `saga (debezium)`가 시나리오 5 뒤에 돈다.
+
+결과 (2026-12-26, 로컬 Postgres 18.7 + Kafka 4.4 + Debezium 3.7.1. DB·커넥터 8개에 outbox 쓰기를 계속 흘리면서 Connect 를 끄고 다시 띄운 뒤, 커밋한 id 와 토픽의 id 를 비교):
+
+| Connect 를 끈 때 | `initial` 유실 / 쓰기 | `no_data` 유실 / 쓰기 |
+|---|---|---|
+| slot 완성 직후 강제 종료 | **2,167** / 7,326 (커넥터 8개 모두) | 0 / 7,322 |
+| 직후 강제 종료, 다시 뜨자마자 한 번 더 | - | 0 / 7,441 |
+| 1초 뒤 강제 종료 | 0 / 7,539 | 0 / 7,319 |
+| 11초 뒤 강제 종료 | - | 0 / 7,291 |
+| 직후 정상 종료(SIGTERM) | 0 / 7,142 | 0 / 7,290 |
+| 직후 커넥터·태스크 재시작(REST) | 0 / 6,812 | 0 / 6,998 |
+| 돌고 있는 커넥터를 `initial` → `no_data` 로 바꿈 | - | 0 / 6,954 |
+
+- `initial` 이 잃은 것은 죽어 있던 동안 쓴 메시지 전부다. 저장된 offset 이 없어 스냅숏을 다시 뜨고 현재 위치부터 읽었다. 커넥터는 내내 `RUNNING` 이었다
+- 위험한 구간은 slot 완성부터 첫 offset 저장까지다. 쓰기가 이어지면 1초 안에 끝나지만, 조용한 DB 는 첫 heartbeat(10초)까지 이어진다. 위 스크립트가 조용한 DB 로 재현한다
+- `no_data` 는 강제 종료 뒤 이미 보낸 메시지를 다시 보내기도 한다(한 번에 29~302건). `id` 가 같아 컨슈머가 거른다

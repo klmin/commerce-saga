@@ -95,7 +95,7 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.service }} outbox 가 {{ $value | humanizeDuration }} 째 발행되지 않음"
-          description: "스케줄러 relay 가 Kafka 에 보내지 못하고 있다 (Debezium 모드는 항상 0)"
+          description: "스케줄러 relay 가 Kafka 에 보내지 못하고 있다. Debezium 모드면 전환 전에 쓴 행이 남은 것 (deploy/README.md 의 debezium.enabled)"
 
       - alert: ReplicationSlotLag
         expr: max by (service) (commerce_outbox_replication_slot_lag_bytes) > ${ALERT_SLOT_LAG_MIB} * 1024 * 1024

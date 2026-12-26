@@ -144,7 +144,7 @@ log "이미지 받기"
 log "키 볼륨 준비"
 "${DC[@]}" run --rm -T --no-deps keys-init
 
-# 새 토픽을 앱보다 먼저 만든다 (ADR 0054). 자동 생성을 꺼 두어서, 새 앱이 없는 토픽으로 outbox 를 쓰면 그 DB 의 커넥터가 막혀
+# 새 토픽을 앱보다 먼저 만든다 (ADR 0054). 자동 생성을 꺼 두어서, 새 앱이 없는 토픽으로 outbox 를 쓰면 그 DB 의 relay 가 막혀
 # 다른 메시지(주문 Saga 커맨드)까지 4 의 compose up 때까지 멈춘다. 있는 토픽은 건너뛴다. 처음 배포라 Kafka 가 아직 없으면 4 가 만든다
 if [ -n "$("${DC[@]}" ps -q --status running kafka)" ]; then
   log "토픽 준비"

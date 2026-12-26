@@ -53,7 +53,7 @@
 
 어느 쪽이든:
 - **백업과 복구 연습.** 백업만 있고 복구를 해본 적이 없으면 없는 것과 같다.
-- **Debezium replication slot 감시.** Connect 가 멈추면 slot 이 WAL 을 붙잡아 디스크가 찬다. `pg_replication_slots` 의 지연(바이트)에 경보를 건다. 장애 조치 후 slot 이 새 primary 에 없으면 Connect 가 다시 스냅샷을 뜰 수 있다(PG 17+ 의 failover slot 또는 관리형의 지원 여부 확인).
+- **Debezium replication slot 감시.** Connect 가 멈추면 slot 이 WAL 을 붙잡아 디스크가 찬다. `pg_replication_slots` 의 지연(바이트)에 경보를 건다. 장애 조치 후 slot 이 새 primary 에 없으면 아직 발행하지 않은 outbox 메시지를 잃는다. Debezium 모드의 outbox 는 넣고 바로 지워 테이블에도 남지 않으므로 스냅샷으로 되살릴 수 없다. slot 이 따라오게 한다(PG 17+ 의 failover slot 또는 관리형의 지원 여부 확인).
 - 디스크 사용률 경보(80%).
 
 ## 6. Redis
