@@ -2,7 +2,7 @@
 # 시나리오 5. Debezium 커넥터 중단 → 재개 후 유실 0 (docs/scenarios/05-connector-outage.md)
 #
 # 준비: Debezium relay 모드로 띄운 상태 (docs/PROGRESS.md 7절)
-#   - 네 서비스를 OUTBOX_RELAY_ENABLED=false 로 기동, scripts/register-connectors.sh 로 커넥터 등록
+#   - 네 서비스를 기본(Debezium relay)으로 기동, scripts/register-connectors.sh 로 커넥터 등록
 # 실행:
 #   scripts/smoke-connector-outage.sh
 #

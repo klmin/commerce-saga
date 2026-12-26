@@ -38,6 +38,8 @@ tasks.named("bootJar") {
 // agent 없이 테스트하면 실제 전파를 확인할 수 없다. 내보내기는 끈다(수집기가 없다)
 tasks.withType<Test>().configureEach {
     dependsOn(":otelAgent")
+    // 통합 테스트는 Kafka Connect 없이 돈다. 기본(Debezium)이면 outbox 쓰기가 롤백되므로 스케줄러 relay 로 (ADR 0004)
+    environment("OUTBOX_RELAY_ENABLED", "true")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf(
             "-javaagent:${otelAgentJar.get().asFile.absolutePath}",

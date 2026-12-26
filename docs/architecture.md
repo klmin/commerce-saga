@@ -163,8 +163,8 @@ flowchart LR
         biz[비즈니스 변경] --- ob[(outbox 행\naggregatetype = 토픽\naggregateid = 키\ntype · payload · traceparent)]
     end
     ob --> relay{relay}
-    relay -- "운영 기준" --> dbz[Debezium\nOutbox Event Router]
-    relay -- "코드 기본값" --> sch[스케줄러\nFOR UPDATE SKIP LOCKED]
+    relay -- "기본" --> dbz[Debezium\nOutbox Event Router]
+    relay -- "옵션" --> sch[스케줄러\nFOR UPDATE SKIP LOCKED]
     dbz --> k{{Kafka}}
     sch --> k
     k --> c[컨슈머\n트랜잭션 첫 줄에서\nprocessed_message INSERT]

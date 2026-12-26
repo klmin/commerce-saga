@@ -4,7 +4,7 @@
 
 ## 재현
 
-1. 측정할 모드로 네 서비스를 띄운다 (스케줄러: 기본 / Debezium: `OUTBOX_RELAY_ENABLED=false` + `scripts/register-connectors.sh`)
+1. 측정할 모드로 네 서비스를 띄운다 (Debezium: 기본 + `scripts/register-connectors.sh` / 스케줄러: `OUTBOX_RELAY_ENABLED=true`)
 2. `scripts/measure-relay.sh` (기본: 주문 30건, 진행 중 Saga 최대 5건, 유휴 측정 30초)
    - **유휴**: 트래픽 없이 30초 동안 DB 네 개의 커밋 수(`pg_stat_database.xact_commit`)와 outbox 테이블 스캔 수(`pg_stat_user_tables`)
    - **지연**: 사용자 3이 상품 1~3을 돌아가며 1개씩, 포인트 10씩 주문. 5건을 넣고 **5건이 모두 끝나면** 다음 5건을 넣는다(진행 중인 Saga가 5건을 넘지 않음, `CONCURRENCY=1`이면 하나씩 직렬). 지연은 서버 시각 `orders.updated_at − created_at`(`COMPLETED`로 바뀐 시각 − 생성 시각)이라 스크립트의 폴링 간격 오차가 없다

@@ -1,4 +1,4 @@
-# ADR 0004. Outbox relay: 운영 기준은 Debezium(CDC), 코드 기본값은 스케줄러 유지
+# ADR 0004. Outbox relay: 기본은 Debezium(CDC), 스케줄러는 옵션
 
 - 상태: 채택
 - 날짜: 2026-11-23
@@ -62,7 +62,7 @@
 ## 결정
 
 1. **운영(배포) 기준 relay는 Debezium**이다. CI e2e는 두 모드를 모두 돌리고, 장애 시나리오(5)는 Debezium 기준으로 증명한다. 이후 k8s 배포(후속 3)도 Debezium 모드로 구성한다
-2. **코드 기본값(`outbox.relay.enabled=true`, 스케줄러)은 바꾸지 않는다.** Debezium 모드는 outbox를 넣고 바로 지우므로, Connect 없이 그 모드로 띄우면 메시지가 **조용히 발행되지 않는다**(`DebeziumSlotCheck`가 경고만 남김). 기본값은 잘못 띄워도 메시지를 잃지 않는 쪽이어야 한다. 배포 설정에서 `OUTBOX_RELAY_ENABLED=false`를 명시한다. 로컬 개발·단위 테스트는 Connect 없이 스케줄러로 돈다
+2. **코드 기본값도 Debezium 이다**(`outbox.relay.enabled=false`, 2026-12-26 변경). 처음에는 스케줄러를 기본으로 뒀다. Connect 없이 Debezium 모드로 띄우면 넣고 바로 지운 메시지가 조용히 사라졌기 때문이다. 지금은 slot·publication 이 없으면 `OutboxWriter` 가 쓰기를 롤백하므로(`DebeziumRelayReadiness`) 잃지 않고 바로 드러난다. 스케줄러는 `OUTBOX_RELAY_ENABLED=true` 로 켜는 옵션이다: Connect 없이 도는 통합 테스트(Gradle 이 넣는다), 로컬에서 서비스만 띄울 때, Debezium 을 쓸 수 없는 환경. 시간 기준 작업(Saga 타임아웃·결제 보정·정리)의 스케줄러는 relay 와 상관없이 늘 돈다
 3. 커넥터 설정 (`infra/connect/<서비스>-outbox.json`)
    - `poll.interval.ms=100` — 지연 (위 측정)
    - `heartbeat.interval.ms=10000` + `heartbeat.action.query = select pg_logical_emit_message(false, 'heartbeat', …)` + `message.prefix.exclude.list=heartbeat` — outbox 변경이 없는 DB에서도 slot 확인 위치가 10초마다 앞으로 간다. 별도 heartbeat 테이블·publication 변경 없이 논리 메시지로 처리하고, 메시지 자체는 발행하지 않는다. heartbeat 토픽 `__debezium-heartbeat.<커넥터>`는 `kafka-init`이 만든다(브로커 자동 생성은 꺼 둠)
