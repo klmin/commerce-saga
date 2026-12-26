@@ -54,7 +54,8 @@ export async function toApiError(res: Response): Promise<ApiError> {
   let problem: ProblemDetail | undefined;
   try {
     problem = (await res.json()) as ProblemDetail;
-    message = problem.detail ?? problem.title ?? message;
+    // title 은 "Internal Server Error" 같은 영어 상태 이름이라 쓰지 않는다
+    message = problem.detail ?? message;
     if (problem.errors?.length) {
       message += ` (${problem.errors.map((e) => `${e.field}: ${e.message}`).join(", ")})`;
     }

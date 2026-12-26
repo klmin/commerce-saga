@@ -1,6 +1,7 @@
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
+import { useDocumentTitle } from "@commerce/ui/page";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -48,6 +49,7 @@ export function AccountPage({
   /** 화면 이동 (테스트에서 바꾼다) */
   goTo?: (url: string) => void;
 }) {
+  useDocumentTitle("내 계정");
   const [params, setParams] = useSearchParams();
   const [state, setState] = useState<State>({ status: "loading" });
   const [busy, setBusy] = useState(false);

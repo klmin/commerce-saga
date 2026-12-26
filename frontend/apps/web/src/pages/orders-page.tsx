@@ -63,10 +63,11 @@ function OrderList() {
                 decorative
                 className="w-14 shrink-0"
               />
-              <div className="flex flex-1 flex-col">
-                <span className="font-medium">{orderTitle(o, names)}</span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="line-clamp-2 font-medium break-words">{orderTitle(o, names)}</span>
                 <span className="text-sm text-muted-foreground">
-                  {formatTime(o.createdAt)} · {won(o.totalAmount)}
+                  {formatTime(o.createdAt)} ·{" "}
+                  <span className="whitespace-nowrap">{won(o.totalAmount)}</span>
                   {o.pointAmount > 0 && ` (포인트 ${o.pointAmount.toLocaleString("ko-KR")}P)`}
                 </span>
               </div>
@@ -91,7 +92,7 @@ function OrderList() {
 
 export function OrdersPage() {
   return (
-    <Page>
+    <Page title="내 주문">
       <Section
         title="내 주문"
         action={

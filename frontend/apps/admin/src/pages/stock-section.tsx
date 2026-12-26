@@ -171,7 +171,9 @@ function StockCard({ adminId, productId }: { adminId: string; productId: Product
     return (
       <Card>
         <CardHeader>
-          <CardTitle>재고</CardTitle>
+          <CardTitle>
+            <h2>재고</h2>
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <LoadError
@@ -195,7 +197,9 @@ function StockCard({ adminId, productId }: { adminId: string; productId: Product
   return (
     <Card>
       <CardHeader>
-        <CardTitle>재고</CardTitle>
+        <CardTitle>
+          <h2>재고</h2>
+        </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <p className="text-sm" aria-label="현재 재고">

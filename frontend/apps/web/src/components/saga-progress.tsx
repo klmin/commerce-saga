@@ -12,10 +12,22 @@ import {
 } from "@/lib/orders/saga-view";
 
 const STEP_STYLE: Record<StepStatus, { mark: string; className: string; text: string }> = {
-  done: { mark: "✓", className: "border-emerald-500 text-emerald-700", text: "완료" },
-  current: { mark: "…", className: "border-amber-500 text-amber-700", text: "진행 중" },
-  failed: { mark: "✕", className: "border-red-500 text-red-700", text: "실패" },
-  undone: { mark: "↺", className: "border-violet-500 text-violet-700", text: "되돌림" },
+  done: {
+    mark: "✓",
+    className: "border-emerald-500 text-emerald-700 dark:text-emerald-400",
+    text: "완료",
+  },
+  current: {
+    mark: "…",
+    className: "border-amber-500 text-amber-700 dark:text-amber-400",
+    text: "진행 중",
+  },
+  failed: { mark: "✕", className: "border-red-500 text-red-700 dark:text-red-400", text: "실패" },
+  undone: {
+    mark: "↺",
+    className: "border-violet-500 text-violet-700 dark:text-violet-400",
+    text: "되돌림",
+  },
   skipped: { mark: "–", className: "border-muted text-muted-foreground", text: "건너뜀" },
   pending: { mark: "", className: "border-muted text-muted-foreground", text: "대기" },
 };

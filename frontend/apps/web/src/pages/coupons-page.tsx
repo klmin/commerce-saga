@@ -73,7 +73,7 @@ export function CouponsPage() {
   const now = new Date();
 
   return (
-    <Page>
+    <Page title="쿠폰">
       <Section title="받을 수 있는 쿠폰">
         {claimable.isPending ? (
           <ListSkeleton />

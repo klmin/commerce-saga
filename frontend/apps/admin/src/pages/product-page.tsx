@@ -165,12 +165,14 @@ function ProductManagement({ productId }: { productId: ProductId }) {
       <StockSection productId={productId} />
       <Card>
         <CardHeader>
-          <CardTitle>관리 이력</CardTitle>
+          <CardTitle>
+            <h2>관리 이력</h2>
+          </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
-            최근 변경부터. 바꾼 사람은 관리자 계정 번호로 보인다. 관리 이력을 남기기 전의 가격
-            변경은 가격만 남아 있다.
+            최근 변경부터. 바꾼 사람은 관리자 계정 번호로 보입니다. 관리 이력을 남기기 전의 가격
+            변경은 가격만 남아 있습니다.
           </p>
           {audit.data.items.length === 0 ? (
             <p className="text-sm text-muted-foreground">이력이 없습니다.</p>
@@ -227,7 +229,7 @@ export function ProductPage() {
   const valid = isProductId(raw);
   const productId = raw.toLowerCase();
   return (
-    <Page>
+    <Page title="상품 상세">
       <Button variant="ghost" size="sm" asChild className="self-start">
         <Link to="/products">← 상품 관리</Link>
       </Button>

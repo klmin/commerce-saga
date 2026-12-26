@@ -1,6 +1,7 @@
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
+import { useDocumentTitle } from "@commerce/ui/page";
 import type { ReactNode } from "react";
 
 import { type CsrfToken, useCsrf } from "@/lib/csrf";
@@ -41,6 +42,7 @@ export function AuthForm({
   onSubmit?: (form: HTMLFormElement, csrf: CsrfToken) => void;
   footer: ReactNode;
 }) {
+  useDocumentTitle(title);
   const csrf = useCsrf();
   const token = csrf.status === "ready" ? csrf.csrf : null;
   const submit = typeof submitLabel === "function" ? submitLabel(token) : submitLabel;

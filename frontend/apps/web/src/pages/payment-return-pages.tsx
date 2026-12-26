@@ -50,7 +50,7 @@ export function PaymentSuccessPage() {
 
   if (!result) {
     return (
-      <Page>
+      <Page title="결제">
         <h1 className="text-xl font-semibold">결제 결과를 확인할 수 없습니다</h1>
         <p role="alert" className="text-sm text-destructive">
           결제창에서 돌아온 정보가 이 주문과 맞지 않습니다.
@@ -60,8 +60,10 @@ export function PaymentSuccessPage() {
     );
   }
   return (
-    <Page>
-      <h1 className="text-xl font-semibold">결제를 확인하고 있습니다</h1>
+    <Page title="결제">
+      <h1 className="text-xl font-semibold">
+        {error ? "결제를 확인하지 못했습니다" : "결제를 확인하고 있습니다"}
+      </h1>
       {error ? (
         <>
           <p role="alert" className="text-sm text-destructive">
@@ -81,7 +83,7 @@ export function PaymentFailPage() {
   const { orderId = "" } = useParams();
   const [params] = useSearchParams();
   return (
-    <Page>
+    <Page title="결제">
       <h1 className="text-xl font-semibold">결제가 끝나지 않았습니다</h1>
       <p role="alert" className="text-sm text-destructive">
         {paymentFailureText(params)}

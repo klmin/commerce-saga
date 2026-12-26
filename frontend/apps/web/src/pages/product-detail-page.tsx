@@ -162,7 +162,7 @@ export function ProductDetailPage() {
     return <NotFoundPage />;
   }
   return (
-    <Page wide>
+    <Page title={product.data?.name} wide>
       <Button variant="ghost" size="sm" asChild className="self-start">
         <Link to="/">← 상품 목록</Link>
       </Button>

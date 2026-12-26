@@ -13,6 +13,7 @@ import {
 } from "@commerce/ui/dropdown-menu";
 import { Input } from "@commerce/ui/input";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { getCart } from "@/api/cart";
@@ -138,9 +139,21 @@ function CategoryNav() {
   const params = useHomeParams();
   const active = pathname === "/" ? (params.get("category") ?? "") : null;
   const items = [{ code: "", name: "전체" }, ...(categories.data ?? [])];
+  const list = useRef<HTMLUListElement>(null);
+  const loaded = categories.data !== undefined;
+  // 좁은 화면에서 고른 카테고리가 메뉴 밖에 있으면 가운데로 옮긴다. scrollIntoView 는 화면까지 세로로 움직일 수 있어 쓰지 않는다
+  useEffect(() => {
+    const item = list.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (list.current && item) {
+      list.current.scrollLeft = item.offsetLeft - (list.current.clientWidth - item.offsetWidth) / 2;
+    }
+  }, [active, loaded]);
   return (
     <nav aria-label="카테고리" className="border-t">
-      <ul className="mx-auto flex h-10 w-full max-w-6xl items-center gap-1 overflow-x-auto px-4 text-sm whitespace-nowrap">
+      <ul
+        ref={list}
+        className="relative mx-auto flex h-10 w-full max-w-6xl items-center gap-1 overflow-x-auto px-4 text-sm whitespace-nowrap"
+      >
         {categories.data &&
           items.map((c) => {
             const current = active === c.code;

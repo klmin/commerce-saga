@@ -232,6 +232,14 @@ describe("주문서", () => {
     expect(screen.getByLabelText("마우스 수량")).toHaveValue("3");
   });
 
+  it("재고보다 많이 고르면 주문할 수 있는 수량을 알리고, 0P 인 포인트 줄은 보이지 않는다", async () => {
+    await open(`/orders/new?productId=${MOUSE}&quantity=60`);
+    expect(await screen.findByText("50개까지 주문할 수 있습니다")).toBeInTheDocument();
+    expect(screen.queryByText("-0P")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("사용할 포인트"), { target: { value: "300" } });
+    expect(screen.getByText("-300P")).toBeInTheDocument();
+  });
+
   it("고른 상품이 없으면 전체 상품 대신 안내를 보인다", async () => {
     await open("/orders/new");
     expect(await screen.findByText(/주문할 상품이 없습니다/)).toBeInTheDocument();

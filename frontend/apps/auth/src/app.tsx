@@ -31,7 +31,7 @@ export const router = createBrowserRouter(
     {
       path: "/privacy",
       element: (
-        <Page>
+        <Page title="개인정보 처리방침">
           <PrivacyPolicy />
         </Page>
       ),
@@ -39,7 +39,7 @@ export const router = createBrowserRouter(
     {
       path: "/terms",
       element: (
-        <Page>
+        <Page title="이용약관">
           <TermsOfService />
         </Page>
       ),
