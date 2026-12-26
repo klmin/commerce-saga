@@ -5,13 +5,31 @@ import { Button } from "@commerce/ui/button";
 import { LoadError } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
 import { formatRating, Stars } from "@commerce/ui/stars";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
-import { myReview, nicknames, type ProductReview, type Rating, reviewsOf } from "@/api/reviews";
+import {
+  myReview,
+  nicknames,
+  type ProductReview,
+  type Rating,
+  type ReviewSort,
+  reviewsOf,
+} from "@/api/reviews";
+import { HelpfulButton } from "@/components/helpful-button";
 import { ReviewForm } from "@/components/review-form";
 import { type ProductId, REVIEWS_HASH } from "@/lib/products";
+
+const SORTS: readonly [ReviewSort, string][] = [
+  ["latest", "최신순"],
+  ["helpful", "도움순"],
+];
 
 const count = (n: number) => n.toLocaleString("ko-KR");
 
@@ -20,9 +38,12 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
   const queryClient = useQueryClient();
   const ref = useRef<HTMLElement>(null);
   const linked = useLocation().hash === REVIEWS_HASH;
+  const [sort, setSort] = useState<ReviewSort>("latest");
   const reviews = useInfiniteQuery({
-    queryKey: ["reviews", productId],
-    queryFn: ({ pageParam }) => reviewsOf(productId, pageParam),
+    queryKey: ["reviews", productId, sort],
+    queryFn: ({ pageParam }) => reviewsOf(productId, sort, pageParam),
+    // 순서를 바꾸는 동안 평점과 앞의 목록을 그대로 둔다
+    placeholderData: keepPreviousData,
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.hasNext ? pages.length : undefined),
   });
@@ -38,6 +59,14 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
   const items = [
     ...new Map((reviews.data?.pages ?? []).flatMap((p) => p.items).map((r) => [r.id, r])).values(),
   ];
+
+  // 도움순은 그사이 순서가 바뀌었을 수 있다. 읽은 쪽부터 다시 읽어야 경계에서 빠지는 리뷰가 없다
+  async function more() {
+    if (sort === "helpful" && !(await reviews.refetch()).isSuccess) {
+      return;
+    }
+    await reviews.fetchNextPage();
+  }
 
   async function refresh() {
     await Promise.all(
@@ -68,8 +97,24 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
         <>
           <RatingSummary rating={rating} />
           <WriteReview productId={productId} open={linked} onChanged={refresh} />
-          <ReviewList items={items} />
-          {reviews.isFetchNextPageError && (
+          {items.length > 1 && (
+            <div role="group" aria-label="리뷰 순서" className="flex gap-1">
+              {SORTS.map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={sort === value ? "secondary" : "ghost"}
+                  aria-pressed={sort === value}
+                  onClick={() => setSort(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
+          <ReviewList productId={productId} items={items} />
+          {(reviews.isFetchNextPageError || (sort === "helpful" && reviews.isRefetchError)) && (
             <p role="alert" className="text-sm text-destructive">
               리뷰를 더 불러오지 못했습니다. 다시 눌러 주세요.
             </p>
@@ -80,7 +125,7 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
               variant="outline"
               className="self-center"
               disabled={reviews.isFetching}
-              onClick={() => void reviews.fetchNextPage()}
+              onClick={() => void more()}
             >
               리뷰 더 보기
             </Button>
@@ -203,7 +248,7 @@ function WriteReview({
   );
 }
 
-function ReviewList({ items }: { items: ProductReview[] }) {
+function ReviewList({ productId, items }: { productId: ProductId; items: ProductReview[] }) {
   const authors = [...new Set(items.map((r) => r.userId))];
   const names = useQuery({
     queryKey: ["nicknames", authors],
@@ -236,6 +281,7 @@ function ReviewList({ items }: { items: ProductReview[] }) {
             </span>
           </div>
           <p className="max-w-prose leading-relaxed break-words whitespace-pre-line">{r.body}</p>
+          <HelpfulButton productId={productId} review={r} />
         </li>
       ))}
     </ul>

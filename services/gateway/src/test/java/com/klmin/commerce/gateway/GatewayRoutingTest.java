@@ -200,11 +200,29 @@ class GatewayRoutingTest {
             assertThat(get("/api" + path, null).statusCode()).isEqualTo(200);
             assertThat(LAST_REQUEST.get()).contains("path=" + path);
         }
+        String user = token(KEY, "01900000-0000-7000-8001-000000000008", List.of("USER"), 300);
         String mine = "/api/reviews/me/01900000-0000-7000-8000-000000000001";
-        assertThat(get(mine, null).statusCode()).isEqualTo(401);
-        assertThat(get(mine, token(KEY, "01900000-0000-7000-8001-000000000008", List.of("USER"), 300))
+        for (String path : List.of(mine, mine + "/helpful")) {
+            assertThat(get(path, null).statusCode()).isEqualTo(401);
+            assertThat(get(path, user).statusCode()).isEqualTo(200);
+        }
+
+        // 도움돼요 (ADR 0052)
+        String helpful = "/api/reviews/01900000-0000-7000-8003-000000000001/helpful";
+        LAST_REQUEST.set(null);
+        assertThat(send(HttpRequest.newBuilder(uri(helpful))
+                                .PUT(HttpRequest.BodyPublishers.noBody())
+                                .build())
+                        .statusCode())
+                .isEqualTo(401);
+        assertThat(LAST_REQUEST.get()).isNull();
+        assertThat(send(HttpRequest.newBuilder(uri(helpful))
+                                .header("Authorization", "Bearer " + user)
+                                .PUT(HttpRequest.BodyPublishers.noBody())
+                                .build())
                         .statusCode())
                 .isEqualTo(200);
+        assertThat(LAST_REQUEST.get()).contains("path=" + helpful.substring("/api".length()));
     }
 
     @Test
