@@ -128,6 +128,15 @@ idempotency:
     batch-size: 1000
     max-batches-per-run: 100
 
+# 평점 합계 맞추기 (ADR 0054). 알린 합계와 지금 리뷰가 다른 상품을 찾아 review.events 로 알린다: 이 기능 전에 쓴 리뷰(배포 뒤 처음),
+# 롤링 중 옛 버전이 받은 리뷰. 리뷰 전체를 세므로 자주 돌리지 않는다. 평소 변경은 리뷰와 같은 트랜잭션에서 바로 알린다
+review:
+  rating:
+    reconcile:
+      enabled: ${REVIEW_RATING_RECONCILE_ENABLED:true}
+      interval: ${REVIEW_RATING_RECONCILE_INTERVAL:1m}
+      batch-size: 500
+
 management:
   endpoints:
     web:

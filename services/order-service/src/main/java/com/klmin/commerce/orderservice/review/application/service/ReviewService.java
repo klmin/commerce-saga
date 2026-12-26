@@ -31,11 +31,13 @@ class ReviewService implements ReadReviewsUseCase, MyReviewUseCase, ModerateRevi
 
     private final ReviewPort reviews;
     private final CheckPurchaseUseCase purchases;
+    private final RatingPublisher ratingPublisher;
     private final Clock clock;
 
-    ReviewService(ReviewPort reviews, CheckPurchaseUseCase purchases, Clock clock) {
+    ReviewService(ReviewPort reviews, CheckPurchaseUseCase purchases, RatingPublisher ratingPublisher, Clock clock) {
         this.reviews = reviews;
         this.purchases = purchases;
+        this.ratingPublisher = ratingPublisher;
         this.clock = clock;
     }
 
@@ -75,15 +77,19 @@ class ReviewService implements ReadReviewsUseCase, MyReviewUseCase, ModerateRevi
         if (reviews.find(userId, productId).isEmpty() && !purchases.hasPurchased(userId, productId)) {
             throw new NotPurchasedException();
         }
-        return reviews.save(UuidCreator.getTimeOrderedEpoch(), userId, productId, content, clock.instant())
+        ReviewResult saved = reviews.save(
+                        UuidCreator.getTimeOrderedEpoch(), userId, productId, content, clock.instant())
                 .orElseThrow(ReviewHiddenException::new);
+        ratingPublisher.publishIfChanged(productId);
+        return saved;
     }
 
     @Override
     @Transactional
     public void delete(UUID userId, UUID productId) {
-        reviews.deleteVisible(userId, productId);
-        if (reviews.find(userId, productId).filter(ReviewResult::hidden).isPresent()) {
+        if (reviews.deleteVisible(userId, productId)) {
+            ratingPublisher.publishIfChanged(productId);
+        } else if (reviews.find(userId, productId).isPresent()) {
             throw new ReviewHiddenException();
         }
     }
@@ -97,9 +103,9 @@ class ReviewService implements ReadReviewsUseCase, MyReviewUseCase, ModerateRevi
     @Override
     @Transactional
     public void setHidden(UUID reviewId, boolean hidden, UUID adminId) {
-        if (!reviews.setHidden(reviewId, hidden, adminId, clock.instant())) {
-            throw new ReviewNotFoundException(reviewId);
-        }
+        UUID productId = reviews.setHidden(reviewId, hidden, adminId, clock.instant())
+                .orElseThrow(() -> new ReviewNotFoundException(reviewId));
+        ratingPublisher.publishIfChanged(productId);
     }
 
     @Override

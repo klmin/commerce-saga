@@ -35,6 +35,7 @@ flowchart TB
     product -. "products 테이블 CDC" .-> kafka
     kafka -. "product.cdc.products" .-> search
     kafka -. "inventory.events" .-> search
+    kafka -. "review.events" .-> search
     kafka -. "inventory.events (재입고 알림)" .-> notification
     auth -- "auth.events" --> kafka
     inventory -- "inventory.events (품절 전환)" --> kafka
@@ -71,7 +72,7 @@ flowchart TB
 | payment-service | 8084 | PG 결제·취소(가짜 PG 기본, `payment.gateway=toss` 면 토스페이먼츠 테스트 결제, 화면 결제창 설정 `GET /payments/checkout`, ADR 0043), 서킷 브레이커, 결과 모름 보정, 장애 주입, 환불 상태 이벤트·거절된 환불의 관리자 재시도(ADR 0045) | `payment_db` | `payment.command` | `payment.reply`, `payment.events` |
 | notification-service | 8085 | 주문 결과 알림, 재입고 알림 신청·알림 (ADR 0026) | `notification_db` | `order.events`, `inventory.events` | - |
 | product-service | 8087 | 상품·가격·카테고리·대표 이미지, 관리 이력, 공개 조회 API | `product_db`, RustFS(이미지) | HTTP | (테이블 CDC 만) |
-| search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events` | - |
+| search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events`, `review.events`(별점순, ADR 0054) | - |
 | coupon-service | 8090 | 정액 쿠폰 생성(관리자)·선착순 받기, 주문의 쿠폰 사용·복원 (ADR 0028) | `coupon_db` | HTTP, `coupon.command` | `coupon.reply` |
 
 - Postgres 는 로컬에서 하나지만 서비스마다 DB 와 계정이 따로다. 다른 서비스 DB 에 접근하지 않는다
@@ -84,11 +85,11 @@ flowchart TB
 |---|---|---|---|
 | 커맨드 (명령, 응답 기대) | `<받는 서비스>.command` | 하나 | `inventory.command`: `ReserveStock`·`ReleaseStock`·`ReturnStock`·`ReturnStockLines` / `point.command`: `UsePoint`·`RefundPoint`·`RefundPointPartially` / `payment.command`: `Pay`·`CancelPayment`·`RefundPaymentPartially` |
 | 응답 | `<응답 서비스>.reply` | 오케스트레이터만 | `StockReserved`·`StockReservationFailed`·`StockReleased`·`StockReturned`·`StockLinesReturned`, `PointUsed`·`PointUseFailed`·`PointRefunded`·`PointPartiallyRefunded`, `PaymentApproved`·`PaymentFailed`·`PaymentCancelled`·`PaymentPartiallyRefunded` |
-| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` / `inventory.events`: `StockAvailabilityChanged` / `payment.events`: `RefundStarted`·`RefundCompleted`·`RefundFailed`(ADR 0045, order 가 환불 상태 읽기 모델로) |
+| 이벤트 (과거형 사실) | `<내는 서비스>.events` | 0~N | `order.events`: `OrderCompleted`·`OrderCancelled`·`OrderPartiallyCancelled` / `auth.events`: `UserRegistered` / `inventory.events`: `StockAvailabilityChanged` / `review.events`(order-service 가 냄): `ProductRatingChanged` / `payment.events`: `RefundStarted`·`RefundCompleted`·`RefundFailed`(ADR 0045, order 가 환불 상태 읽기 모델로) |
 | 테이블 CDC (읽기 모델 복제) | `<소유 서비스>.cdc.<테이블>` | 0~N | `product.cdc.products` (Debezium, 비즈니스 코드가 내지 않음) |
 | 처리 불가 | `<토픽>.DLT` | 운영 도구 | `scripts/dlt.sh` 로 조회·재처리 |
 
-- 메시지 키 = `orderId` (주문 단위 순서). `auth.events` 는 `userId`, `product.cdc.products`·`inventory.events` 는 상품 id ([ADR 0005](adr/0005-message-key-and-topic-rules.md))
+- 메시지 키 = `orderId` (주문 단위 순서). `auth.events` 는 `userId`, `product.cdc.products`·`inventory.events`·`review.events` 는 상품 id ([ADR 0005](adr/0005-message-key-and-topic-rules.md))
 - 헤더: `id`(= 보낸 쪽 outbox id, 멱등 키), `type`(메시지 종류), `traceparent`(trace 문맥)
 - 스키마는 필드 추가만. 삭제·이름·타입·의미 변경은 새 타입으로
 - 동기 HTTP 는 이 경우뿐

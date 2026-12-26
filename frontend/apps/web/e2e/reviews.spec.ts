@@ -32,6 +32,17 @@ test("사기 전에는 평가할 수 없고, 사면 주문 화면에서 리뷰�
   await reviews.getByRole("button", { name: "고치기", exact: true }).click();
   await expect(mine.filter({ hasText: `${text} 다시` })).toContainText("(고침)");
 
+  // 평점은 이벤트로 검색에 들어가 몇 초 뒤 정렬에 반영된다 (ADR 0054). 리뷰를 쓰는 e2e 는 이 상품 하나뿐이다
+  for (const sort of ["rating", "reviews"]) {
+    await expect(async () => {
+      await page.goto(`/?sort=${sort}`);
+      await expect(
+        page.getByRole("list", { name: "상품 목록" }).getByRole("listitem").first(),
+      ).toContainText("허브", { timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  await page.goto(`/products/${SEED_PRODUCT.hub}`);
+
   // 다른 회원이 도움돼요를 누르고 취소한다 (ADR 0052). 내 리뷰에는 버튼이 없다
   await expect(mine.filter({ hasText: text }).getByRole("button")).toHaveCount(0);
   const other = await browser.newContext();
