@@ -9,6 +9,8 @@ export const SORTS = {
   "price-asc": "낮은 가격순",
   "price-desc": "높은 가격순",
   newest: "최신순",
+  rating: "별점순",
+  reviews: "리뷰 많은 순",
 } as const;
 
 export type SearchSort = keyof typeof SORTS;

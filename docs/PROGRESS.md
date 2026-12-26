@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #349 | [ADR 0054](adr/0054-rating-sort.md) 별점순·리뷰 많은 순: order-service `product_ratings`(V19) → 새 토픽 `review.events` → search 색인(`sort=rating`·`reviews`), 이미 있는 리뷰는 맞추기 스케줄러가 채움, EC2 배포가 토픽을 먼저 만듦 |
 | #348 | [ADR 0053](adr/0053-review-reply.md) 판매자 답글: 리뷰마다 하나(order V18), `/admin/reviews/{id}/reply`, 관리자 "리뷰 관리"에서 쓰기·고치기·지우기, 상품 화면의 리뷰 아래에 표시 |
 | #347 | [ADR 0052](adr/0052-review-helpful.md) 리뷰 "도움돼요": order-service `review_helpfuls`(V17)·`/reviews/{id}/helpful`, 리뷰 도움순 정렬, 상품 화면의 버튼, 처리방침 |
 | #345 | [ADR 0051](adr/0051-reviews.md) 별점·리뷰: order-service `reviews`(V16)·`/reviews`·`/admin/reviews`, auth-service `/users/nicknames`, 상품 목록·상세·주문 상세와 관리자 "리뷰 관리" 화면, 처리방침·이용약관 |

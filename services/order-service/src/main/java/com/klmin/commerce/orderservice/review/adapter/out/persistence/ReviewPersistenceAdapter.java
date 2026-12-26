@@ -100,21 +100,25 @@ class ReviewPersistenceAdapter implements ReviewPort {
     }
 
     @Override
-    public void deleteVisible(UUID userId, UUID productId) {
-        jdbc.sql("delete from reviews where product_id = ? and user_id = ? and hidden_at is null")
-                .params(productId, userId)
-                .update();
+    public boolean deleteVisible(UUID userId, UUID productId) {
+        return jdbc.sql("delete from reviews where product_id = ? and user_id = ? and hidden_at is null")
+                        .params(productId, userId)
+                        .update()
+                > 0;
     }
 
     // 이미 숨긴 리뷰를 다시 숨겨도 처음 숨긴 시각과 관리자가 남는다
     @Override
-    public boolean setHidden(UUID reviewId, boolean hidden, UUID adminId, Instant now) {
+    public Optional<UUID> setHidden(UUID reviewId, boolean hidden, UUID adminId, Instant now) {
         String change = hidden
                 ? "hidden_at = coalesce(hidden_at, :now), hidden_by = coalesce(hidden_by, :admin)"
                 : "hidden_at = null, hidden_by = null";
-        JdbcClient.StatementSpec update =
-                jdbc.sql("update reviews set " + change + " where id = :id").param("id", reviewId);
-        return (hidden ? update.param("now", Timestamp.from(now)).param("admin", adminId) : update).update() == 1;
+        JdbcClient.StatementSpec update = jdbc.sql(
+                        "update reviews set " + change + " where id = :id returning product_id")
+                .param("id", reviewId);
+        return (hidden ? update.param("now", Timestamp.from(now)).param("admin", adminId) : update)
+                .query(UUID.class)
+                .optional();
     }
 
     @Override
