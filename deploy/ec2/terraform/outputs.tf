@@ -57,3 +57,8 @@ output "smtp_password_param" {
   description = "mail_smtp 를 쓰면 SMTP 비밀번호(Resend 는 API 키)를 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md). SES 면 null"
   value       = var.mail_smtp != null ? local.smtp_password_param : null
 }
+
+output "discord_webhook_param" {
+  description = "discord_alerts = true 면 Discord 웹훅 주소를 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md). 아니면 null"
+  value       = var.discord_alerts ? local.discord_webhook_param : null
+}
