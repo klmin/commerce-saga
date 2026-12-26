@@ -6,7 +6,7 @@ name: infra
 on:
   push:
     branches: [main]
-    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', 'deploy/ec2/docker-compose.ec2.yml', 'deploy/ec2/deploy.sh', 'deploy/ec2/rollout.sh', 'deploy/ec2/tests/rollout*', '.github/workflows/infra.yml']
+    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', 'deploy/ec2/docker-compose.ec2.yml', 'deploy/ec2/deploy.sh', 'deploy/ec2/rollout.sh', 'deploy/ec2/tests/rollout*', 'deploy/ec2/outbox-relay.sh', 'deploy/ec2/tests/outbox-relay*', 'scripts/register-connectors.sh', 'scripts/resend-leftover-outbox.sql', '.github/workflows/infra.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: shellcheck
-        run: shellcheck -x scripts/smoke-obs-s3.sh deploy/ec2/deploy.sh deploy/ec2/tests/rollout-test.sh
+        run: shellcheck -x scripts/smoke-obs-s3.sh deploy/ec2/deploy.sh deploy/ec2/tests/rollout-test.sh deploy/ec2/tests/outbox-relay-test.sh
 
       # 정상 종료로 S3 에 올라가고, WAL 볼륨까지 지워도 S3 에서 다시 찾는지. 같은 버킷의 화면 파일은 그대로
       - name: Loki·Tempo S3 저장 (RustFS)
@@ -122,6 +122,11 @@ jobs:
             ports=$(jq -c '[.services | to_entries[] | select((.value.ports // []) != []) | {(.key): [.value.ports[] | "\(.host_ip // "*"):\(.published)"]}] | add' <<< "$config")
             echo "빌드: $built, 호스트 포트: $ports"
             [ "$built" = '["connect"]' ]
+            # outbox 는 Debezium 으로 보낸다 (ADR 0004). 사이트 설정의 OUTBOX_RELAY_ENABLED=true 면 서비스와 커넥터 등록이 함께 스케줄러로 바뀐다
+            relay='[.services[].environment.OUTBOX_RELAY_ENABLED // empty] | unique | join(",")'
+            [ "$(jq -r "$relay" <<< "$config")" = false ]
+            [ "$(OUTBOX_RELAY_ENABLED=true $compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml \
+              --env-file "$env_file" config --format json | jq -r "$relay")" = true ]
             [ "$ports" = '{"auth-service":["*:8086-8087"],"gateway":["*:8000-8001"],"grafana":["127.0.0.1:3030"]}' ]
             jq -e '.services["auth-service"].environment.SERVER_REQUEST_HEADER_FORWARDED_USEPREFIX == "false"' <<< "$config" > /dev/null
             # 아무나 로그인되는 가짜 소셜 회사(mock-oidc)의 설정이 서버로 가지 않는다 (ADR 0044)
@@ -131,6 +136,10 @@ jobs:
       # 배포 롤링 (ADR 0046): 가짜 ALB 로 요청을 계속 보내며 포트를 번갈아 바꿔도 5xx 가 없고, ALB 가 새 포트를 보지 않으면 옛 것이 남는지
       - name: EC2 롤링 (ALB 포트 두 개)
         run: bash deploy/ec2/tests/rollout-test.sh
+
+      # outbox relay (ADR 0004): 서비스보다 커넥터를 먼저 등록하고, 스케줄러가 남긴 행을 다시 보내는지
+      - name: EC2 outbox 커넥터 준비
+        run: bash deploy/ec2/tests/outbox-relay-test.sh
 
       # 결제 PG (ADR 0043): 사이트 설정·secret.env 의 값이 payment-service 에만 가는지. 없으면 가짜 PG
       - name: EC2 결제 PG 설정

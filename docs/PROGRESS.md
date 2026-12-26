@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #352 | EC2·compose 전체 실행의 outbox 를 스케줄러 대신 Debezium 으로: 배포가 커넥터 등록 → 서비스 롤링 → 남은 행 다시 보내기 순으로 바꾼다(`deploy/ec2/outbox-relay.sh`). `OUTBOX_RELAY_ENABLED=true` 하나로 스케줄러로 되돌린다 ([ADR 0004](adr/0004-debezium-outbox-relay.md)) |
 | #351 | 커넥터를 처음 연결하는 도중에 Connect 가 죽으면 outbox 메시지를 잃던 문제: outbox 커넥터를 `snapshot.mode=no_data` 로 ([ADR 0004](adr/0004-debezium-outbox-relay.md) 위험 5, [시나리오 5b](scenarios/05-connector-outage.md)). Debezium relay(k8s)만 해당하고 EC2 는 스케줄러 relay 라 영향 없음 |
 | #350 | [ADR 0054](adr/0054-rating-sort.md) 별점순·리뷰 많은 순: order-service `product_ratings`(V19) → 새 토픽 `review.events` → search 색인(`sort=rating`·`reviews`), 이미 있는 리뷰는 맞추기 스케줄러가 채움, EC2 배포가 토픽을 먼저 만듦 |
 | #348 | [ADR 0053](adr/0053-review-reply.md) 판매자 답글: 리뷰마다 하나(order V18), `/admin/reviews/{id}/reply`, 관리자 "리뷰 관리"에서 쓰기·고치기·지우기, 상품 화면의 리뷰 아래에 표시 |

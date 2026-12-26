@@ -142,9 +142,9 @@ services:
     <<: [*app, *edge]
     build: !reset null
     image: ${REGISTRY:?}/gateway:${GATEWAY_TAG:?}
-    # 일회성 connectors-init 의 완료를 누군가 기다려야 compose up --wait 가 정상 종료(0)를 실패로 보지 않는다(로컬은 Caddy 가 기다린다)
+    # 일회성 outbox-leftover-init(connectors-init 다음)의 완료를 누군가 기다려야 compose up --wait 가 정상 종료(0)를 실패로 보지 않는다(로컬은 Caddy 가 기다린다)
     depends_on:
-      connectors-init: { condition: service_completed_successfully }
+      outbox-leftover-init: { condition: service_completed_successfully }
     ports: !override
       - "8000-8001:8000"
     environment:
