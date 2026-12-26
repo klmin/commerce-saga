@@ -46,7 +46,7 @@ compose 로 띄운 서비스와 포트가 겹치므로 둘 중 하나만 띄운�
 - **DB 비밀번호**: Connect 컨테이너가 각 서비스 DB Secret 을 env 로 받고, 커넥터는 `${env:<DB>_DB_PASSWORD}`(EnvVarConfigProvider)로 읽는다. 커넥터 CR 에 비밀번호를 쓰지 않는다
 - **heartbeat 토픽**(`__debezium-heartbeat.<커넥터>`)은 브로커 자동 생성을 껐으므로 `KafkaTopic` 으로 만든다
 - `debezium.enabled=false` 면 KafkaConnect 없이 서비스의 스케줄러 relay 로 돈다
-- **`false` → `true` 로 바꾼 뒤에는 outbox 여섯 개가 0행인지 본다.** 값 하나가 커넥터와 서비스를 함께 바꾸므로, slot 이 생기기 전에 스케줄러가 못 보낸 행이 남을 수 있다. 커넥터는 스냅샷을 뜨지 않아(`snapshot.mode: no_data`, ADR 0004 위험 5) 그 행을 보내지 않는다. 남았으면 그 DB 에서 [`scripts/resend-leftover-outbox.sql`](../scripts/resend-leftover-outbox.sql) 을 돌린다(같은 id 로 다시 내보내 컨슈머가 거른다). EC2 는 `deploy.sh` 가 배포마다 한다
+- **`false` → `true` 로 바꾼 뒤에는 outbox 여섯 개가 0행인지 본다.** 값 하나가 커넥터와 서비스를 함께 바꾸므로, slot 이 생기기 전에 스케줄러가 못 보낸 행이 남을 수 있다. 커넥터는 스냅샷을 뜨지 않아(`snapshot.mode: no_data`, ADR 0004 위험 5) 그 행을 보내지 않는다. 남았으면 그 DB 에서 [`scripts/resend-leftover-outbox.sql`](../scripts/resend-leftover-outbox.sql) 을 돌린다(같은 id 로 다시 내보내 컨슈머가 거른다). compose 와 EC2 는 `outbox-leftover-init` 이 뜰 때마다 한다
 - CI 확인: 커넥터 5개 Ready, 스모크 뒤 outbox 5개가 비어 있음(넣고 바로 지움), 활성 replication slot 5개
 
 ## 관측성 (Grafana·Tempo·Loki·Prometheus)

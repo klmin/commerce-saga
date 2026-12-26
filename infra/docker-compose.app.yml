@@ -115,7 +115,7 @@ services:
 
   # Debezium 커넥터 등록: 서비스별 outbox(ADR 0004)와 검색용 상품 테이블 CDC(ADR 0010). 스케줄러 relay 면 product-cdc 만.
   # 서비스의 Flyway 가 테이블을 만든 뒤에 등록한다(publication 이 테이블 기준). 다시 띄워도 된다(PUT, 멱등).
-  # 등록 전의 outbox 쓰기는 롤백되므로 밖의 요청을 받는 caddy(EC2 는 gateway)가 이것을 기다린다
+  # 등록 전의 outbox 쓰기는 롤백되므로 밖의 요청을 받는 caddy(EC2 는 gateway)가 이것과 outbox-leftover-init 을 기다린다
   connectors-init:
     image: curlimages/curl:8.24.0
     depends_on:
@@ -137,6 +137,31 @@ services:
       OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-false}
       TIMEOUT_SECONDS: 120
     entrypoint: ["sh", "/work/register-connectors.sh"]
+    restart: "no"
+
+  # 스케줄러 relay 로 쓰던 볼륨을 Debezium 으로 띄우면 못 보낸 행이 남아 있을 수 있다. 커넥터가 준비된 뒤 다시 내보낸다 (0행이면 그대로)
+  outbox-leftover-init:
+    image: postgres:18.7-alpine
+    depends_on:
+      connectors-init: { condition: service_completed_successfully }
+    environment:
+      OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-false}
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    volumes:
+      - ../scripts/resend-leftover-outbox.sql:/work/resend-leftover-outbox.sql:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ "$$OUTBOX_RELAY_ENABLED" = true ]; then exit 0; fi
+        for s in auth coupon inventory order payment point; do
+          left=$$(psql -d "$${s}_db" -tAc 'select count(*) from outbox')
+          if [ "$$left" = 0 ]; then continue; fi
+          echo "$${s}_db outbox 에 남은 $$left 행을 다시 보낸다"
+          psql -d "$${s}_db" -v ON_ERROR_STOP=1 -q -f /work/resend-leftover-outbox.sql
+        done
     restart: "no"
 
   # 메트릭 수집 대상: 서비스가 호스트가 아니라 compose 네트워크 안에 있다 (인프라 파일의 host.docker.internal 을 덮어씀)
@@ -305,7 +330,7 @@ services:
       admin: { condition: service_started }
       auth: { condition: service_started }
       # 일회성 서비스는 누군가 완료를 기다려야 --wait 가 정상 종료(0)를 실패로 보지 않는다
-      connectors-init: { condition: service_completed_successfully }
+      outbox-leftover-init: { condition: service_completed_successfully }
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.${CADDY_MODE:-host}", "--adapter", "caddyfile"]
     ports:
       - "${CADDY_PORT:-80}:80"

@@ -170,7 +170,7 @@ done
 # --- 4. 나머지 맞추기 ---
 log "compose up"
 "${DC[@]}" up -d --wait --wait-timeout 900
-resend_leftover_outbox
+"${DC[@]}" logs --no-log-prefix outbox-leftover-init
 
 # 42-2 전 배포가 남긴 Caddy·화면 컨테이너를 내린다(EC2 에서는 띄우지 않는다, ADR 0042). 없으면 아무것도 하지 않는다
 "${DC[@]}" --profile local-edge rm --stop --force caddy web admin auth

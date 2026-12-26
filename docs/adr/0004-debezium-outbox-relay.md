@@ -56,7 +56,7 @@
 **2026-12-26 보강: EC2 도 Debezium.** 운영 기준을 Debezium 으로 정해 두고도 compose 전체 실행과 EC2 는 스케줄러로 돌고 있었다. Connect 는 상품 검색 CDC 때문에 이미 떠 있어 커넥터만 더하면 됐다.
 
 - `infra/docker-compose.app.yml` 의 기본을 Debezium 으로 바꿨다. `OUTBOX_RELAY_ENABLED=true` 하나로 서비스와 커넥터 등록이 함께 스케줄러로 바뀐다
-- 배포 순서(`deploy/ec2/outbox-relay.sh`): 커넥터 등록 → 서비스 롤링 → 스케줄러가 남긴 행 다시 보내기. 커넥터가 없으면 Debezium 모드의 서비스는 쓰기를 롤백하므로 먼저 등록한다. 롤링 동안 두 relay 가 함께 보내는 중복은 컨슈머가 `id` 로 거른다
+- EC2 배포 순서: 커넥터 등록(`deploy/ec2/outbox-relay.sh`) → 서비스 롤링 → 스케줄러가 남긴 행 다시 보내기(`outbox-leftover-init`. 예전 볼륨을 쓰는 로컬 compose 도 같다). 커넥터가 없으면 Debezium 모드의 서비스는 쓰기를 롤백하므로 먼저 등록한다. 롤링 동안 두 relay 가 함께 보내는 중복은 컨슈머가 `id` 로 거른다
 - 되돌리기: 옛 release 커밋으로 배포하면 서비스만 스케줄러로 돌아가고 커넥터는 남는다. 중복만 생기고 잃지 않는다. 커넥터를 지우는 것은 PROGRESS 7절의 순서로 한다
 
 ## 결정

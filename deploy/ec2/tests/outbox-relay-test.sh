@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# outbox-relay.sh 를 실제 Postgres·Kafka·Connect 로 확인한다 (CI infra 워크플로)
+# outbox-relay.sh 와 compose 의 outbox-leftover-init 을 실제 Postgres·Kafka·Connect 로 확인한다 (CI infra 워크플로)
 #   1. 스케줄러 relay 설정이면 outbox 커넥터를 만들지 않는다
 #   2. outbox 테이블이 있는 서비스의 커넥터만 등록하고 RUNNING 까지 기다린다 (처음 배포인 서비스가 있어도 배포가 멈추지 않게)
 #   3. 스케줄러가 남긴 행을 같은 id·순서로 한 번 내보내고 테이블을 비운다. 다시 불러도 그대로다
@@ -20,6 +20,7 @@ trap '"${DC[@]}" down -v --remove-orphans > /dev/null 2>&1' EXIT
 "${DC[@]}" exec -T kafka sh -c 'for t in order.events __debezium-heartbeat.order-outbox __debezium-heartbeat.payment-outbox; do
   /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --create --topic "$t" --partitions 1 & done; wait' > /dev/null
 
+resend_leftover_outbox() { "${DC[@]}" run --rm -T --no-deps outbox-leftover-init < /dev/null; }
 connectors() { curl -sf "http://localhost:$CONNECT_PORT/connectors" | tr -d '[]"' | tr ',' '\n' | sort | xargs; }
 sent_ids() {
   "${DC[@]}" exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:29092 --topic order.events \
