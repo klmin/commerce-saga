@@ -14,7 +14,7 @@ import { applicableCoupons, couponRejectionMessage, couponTerms } from "@/lib/co
 import { ApiError } from "@commerce/bff/api";
 import { MAX_QUANTITY, orderTotal, toOrderInput } from "@/lib/orders/order-input";
 import { type Product, type ProductId, won } from "@/lib/products";
-import { stockShortageMessage } from "@/lib/stock";
+import { stockLabel, stockShortageMessage, stockState } from "@/lib/stock";
 import { uuid } from "@commerce/bff/uuid";
 
 type Props = {
@@ -85,6 +85,8 @@ export function OrderForm({
   const coupon = applicable.find((c) => c.id === couponId);
   const discount = coupon?.discountAmount ?? 0;
   const pointAmount = toNumber(point);
+  // 막지는 않는다: 결과는 서버(Saga 포인트 단계)가 정하고, 모자라면 되돌린다
+  const overBalance = pointBalance != null && pointAmount > pointBalance;
   const toPay = Math.max(0, total - discount - pointAmount);
 
   const showOrderError = (message: string) => showError(message, "주문하지 못했습니다");
@@ -172,9 +174,11 @@ export function OrderForm({
                     </>
                   )}
                   <span data-testid={`price-${p.id}`}>{won(p.price)}</span> ·{" "}
-                  {stock === undefined ? "재고 확인 불가" : `재고 ${stock}개`}
-                  {soldOut && " (품절)"}
+                  {stockLabel(stockState(stock))}
                 </span>
+                {!soldOut && stock !== undefined && quantities[p.id] > stock && (
+                  <span className="text-sm text-destructive">{stock}개까지 주문할 수 있습니다</span>
+                )}
               </div>
               <QuantityStepper
                 name={p.name}
@@ -226,10 +230,13 @@ export function OrderForm({
           value={point}
           onChange={(e) => setPoint(e.target.value)}
         />
-        <p className="text-xs text-muted-foreground">
+        <p
+          className={`text-xs ${overBalance ? "text-destructive" : "text-muted-foreground"}`}
+          aria-live="polite"
+        >
           {pointBalance == null
-            ? "포인트 계정을 만드는 중이면 포인트 단계에서 실패하고 주문이 취소됩니다."
-            : `보유 ${pointBalance.toLocaleString("ko-KR")}P. 잔액보다 많이 쓰면 포인트 단계에서 실패하고 앞 단계가 되돌려집니다.`}
+            ? "포인트 계정을 만드는 중입니다. 지금 포인트를 쓰면 주문이 취소될 수 있습니다."
+            : `보유 ${pointBalance.toLocaleString("ko-KR")}P. ${overBalance ? "보유 포인트보다 많아 이대로 주문하면 자동으로 취소됩니다." : "보유 포인트까지 쓸 수 있습니다."}`}
         </p>
       </div>
 
@@ -244,8 +251,12 @@ export function OrderForm({
             </dd>
           </>
         )}
-        <dt className="text-muted-foreground">포인트</dt>
-        <dd className="text-right">-{pointAmount.toLocaleString("ko-KR")}P</dd>
+        {pointAmount > 0 && (
+          <>
+            <dt className="text-muted-foreground">포인트</dt>
+            <dd className="text-right">-{pointAmount.toLocaleString("ko-KR")}P</dd>
+          </>
+        )}
         <dt className="font-medium">결제할 금액</dt>
         <dd className="text-right font-medium">{won(toPay)}</dd>
       </dl>

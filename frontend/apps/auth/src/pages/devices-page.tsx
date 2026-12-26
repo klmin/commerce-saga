@@ -1,6 +1,7 @@
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
+import { useDocumentTitle } from "@commerce/ui/page";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -32,6 +33,7 @@ export function DevicesPage({
   /** 화면 이동 (테스트에서 바꾼다) */
   goTo?: (url: string) => void;
 }) {
+  useDocumentTitle("로그인 기기");
   const [state, setState] = useState<State>({ status: "loading" });
   const [busy, setBusy] = useState(false);
   // 바뀌면 목록을 다시 불러온다 (다시 시도·로그아웃 뒤)

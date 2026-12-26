@@ -52,7 +52,7 @@ export function ProductList({ products }: { products: Product[] }) {
             <WishButton product={p} className="absolute top-2 right-2" />
             <div className="flex flex-1 flex-col gap-1 p-3">
               {category && <span className="text-xs text-muted-foreground">{category}</span>}
-              <h3 className="line-clamp-2 font-medium">
+              <h3 className="line-clamp-2 font-medium break-words">
                 <Link to={detail} className="hover:underline">
                   {p.name}
                 </Link>
@@ -78,17 +78,20 @@ export function ProductList({ products }: { products: Product[] }) {
                 {p.onSale ? stockLabel(state) : "판매 중지"}
               </p>
               <div className="mt-auto flex gap-2 pt-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="flex-1"
-                  aria-label={`${p.name} 장바구니 담기`}
-                  disabled={adding !== undefined || !p.onSale}
-                  onClick={() => add(p.id)}
-                >
-                  담기
-                </Button>
+                {/* 좁은 카드에 버튼 둘이 들어가지 않아 판매 중지면 하나만 */}
+                {p.onSale && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="flex-1"
+                    aria-label={`${p.name} 장바구니 담기`}
+                    disabled={adding !== undefined}
+                    onClick={() => add(p.id)}
+                  >
+                    담기
+                  </Button>
+                )}
                 {!p.onSale || state.kind === "soldOut" ? (
                   // 품절이면 주문하지 않는다 (ADR 0025). 서버도 주문 전에 확인해 409
                   <Button size="sm" variant="outline" className="flex-1" disabled>

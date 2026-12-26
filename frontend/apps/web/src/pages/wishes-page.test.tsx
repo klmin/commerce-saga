@@ -108,8 +108,8 @@ it("찜한 순서대로 보이고, 지워도 자리에 남아 다시 찜할 수 
 
 it("판매가 중지된 상품은 담거나 주문할 수 없다", async () => {
   open();
-  expect(await screen.findByRole("button", { name: "상품 2 장바구니 담기" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "판매 중지" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "판매 중지" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "상품 2 장바구니 담기" })).not.toBeInTheDocument();
   expect(screen.getAllByRole("link", { name: "주문" })).toHaveLength(1);
 });
 

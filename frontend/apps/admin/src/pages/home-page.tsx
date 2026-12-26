@@ -98,9 +98,9 @@ function FaultForm({
           className="w-40"
         />
         <p className="text-xs text-muted-foreground">
-          결제사 응답은 3초까지 기다린다. 그보다 늦으면 결과를 모르는 결제가 되어 결제사에 다시 물어
-          확정하고, 끝내 응답이 없으면 주문을 취소하고 앞 단계를 되돌린 뒤 늦게 온 승인은 자동으로
-          환불한다.
+          결제사 응답은 3초까지 기다립니다. 그보다 늦으면 결과를 모르는 결제가 되어 결제사에 다시
+          물어 확정하고, 끝내 응답이 없으면 주문을 취소하고 앞 단계를 되돌린 뒤 늦게 온 승인은
+          자동으로 환불합니다.
         </p>
       </div>
       {error && (
@@ -152,7 +152,7 @@ export function HomePage() {
       <Section title="상품 관리">
         <p className="text-sm text-muted-foreground">
           상품 등록·이름·설명·카테고리·대표 이미지·가격·판매 상태를 바꾸고, 상품마다
-          누가·언제·무엇을 바꿨는지 관리 이력을 본다.
+          누가·언제·무엇을 바꿨는지 관리 이력을 봅니다.
         </p>
         <Link to="/products" className="self-start text-sm underline underline-offset-4">
           상품 관리로 가기
@@ -161,8 +161,8 @@ export function HomePage() {
       <Section title="결제 결과 바꾸기">
         <p className="text-sm text-muted-foreground">
           가짜 결제사의 결과를 바꿔 결제 실패(포인트 환불 → 재고 해제 → 주문 취소)와 결제 지연을
-          화면에서 재현한다. 모든 사용자의 주문에 적용되니 확인한 뒤 &quot;정상 승인&quot;으로
-          되돌린다.
+          화면에서 재현합니다. 모든 사용자의 주문에 적용되니 확인한 뒤 &quot;정상 승인&quot;으로
+          되돌려 주세요.
         </p>
         <PaymentFaults />
       </Section>

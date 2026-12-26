@@ -35,7 +35,10 @@ export function ProductDetailInfo({ productId }: { productId: ProductId }) {
           </h2>
           <dl className="divide-y rounded-lg border text-sm">
             {specs.map((spec) => (
-              <div key={spec.name} className="grid grid-cols-[7rem_1fr] sm:grid-cols-[12rem_1fr]">
+              <div
+                key={spec.name}
+                className="grid grid-cols-[7rem_minmax(0,1fr)] sm:grid-cols-[12rem_minmax(0,1fr)]"
+              >
                 <dt className="bg-muted/50 px-4 py-3 font-medium break-words">{spec.name}</dt>
                 <dd className="px-4 py-3 break-words">{spec.value}</dd>
               </div>

@@ -119,7 +119,7 @@ export function NewOrderPage() {
   const selected = (params.get("cart") ?? "").toLowerCase().split(",").filter(isProductId);
 
   return (
-    <Page>
+    <Page title="주문하기">
       <Section title="주문하기">
         {selected.length > 0 ? (
           <CartOrder selected={selected} />

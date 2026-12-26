@@ -30,6 +30,9 @@ import { productName, won } from "@/lib/products";
 
 import { PointBalance } from "./home-page";
 
+// 결제 사유 중 결제사가 준 것만 한국어다. 서버 내부 사유(refunded: …)는 상태 배지로 충분해 보이지 않는다
+const HANGUL = /[가-힣]/;
+
 /** 커서 목록 공통: 불러오는 중·오류·빈 목록 */
 function CursorList<T>({
   query,
@@ -70,7 +73,7 @@ export function PointsPage() {
     queryFn: () => myPointHistory(before),
   });
   return (
-    <Page>
+    <Page title="포인트">
       <Section title="내 포인트">
         <PointBalance />
       </Section>
@@ -96,7 +99,6 @@ export function PointsPage() {
                         <span className="text-sm text-muted-foreground">
                           {formatTime(e.createdAt)}
                           {view.delta === 0 && ` · ${view.amount.toLocaleString("ko-KR")}P`}
-                          {e.reason && ` · ${e.reason}`}
                         </span>
                       </div>
                       <span
@@ -151,7 +153,7 @@ export function PaymentsPage() {
     queryFn: () => myPayments(before),
   });
   return (
-    <Page>
+    <Page title="결제 내역">
       <Section title="결제 내역">
         <p className="text-sm text-muted-foreground">
           결제 단계까지 간 주문만 남습니다. 승인 뒤 주문이 취소되면 결제사 환불까지 끝나
@@ -177,7 +179,7 @@ export function PaymentsPage() {
                         <span className="text-sm text-muted-foreground">
                           {formatTime(p.createdAt)}
                           {p.updatedAt !== p.createdAt && ` · 변경 ${formatTime(p.updatedAt)}`}
-                          {p.reason && ` · ${p.reason}`}
+                          {p.reason && HANGUL.test(p.reason) && ` · ${p.reason}`}
                         </span>
                       </div>
                       <ToneBadge {...paymentStatusLabel(p.status)} />
@@ -239,7 +241,7 @@ export function NotificationsPage() {
     enabled: productIds.length > 0,
   });
   return (
-    <Page>
+    <Page title="알림">
       <Section title="알림">
         <p className="text-sm text-muted-foreground">
           주문이 완료되거나 취소되면, 그리고 재입고 알림을 신청한 상품이 다시 들어오면 알림이

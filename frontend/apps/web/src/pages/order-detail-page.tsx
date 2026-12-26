@@ -208,7 +208,7 @@ function ReturnItems({
   }
 
   return (
-    <fieldset className="flex flex-col gap-2 border-t pt-3">
+    <fieldset className="flex min-w-0 flex-col gap-2 border-t pt-3">
       <legend className="text-sm font-medium">상품 골라 취소·반품</legend>
       <ul className="flex flex-col gap-1 text-sm">
         {lines.map((l) => (
@@ -220,8 +220,10 @@ function ReturnItems({
                 disabled={pending}
                 onChange={(e) => toggle(l.productId, e.target.checked)}
               />
-              {productName(l.productId, names)} × {l.quantity} · {won(refundableAmount(l))}
-              {(l.discountShare ?? 0) > 0 && " (할인 몫 뺀 금액)"}
+              <span className="min-w-0 break-words">
+                {productName(l.productId, names)} × {l.quantity} · {won(refundableAmount(l))}
+                {(l.discountShare ?? 0) > 0 && " (할인 몫 뺀 금액)"}
+              </span>
             </label>
           </li>
         ))}
@@ -230,7 +232,7 @@ function ReturnItems({
         <>
           <p className="text-sm">
             선택한 상품을 취소·반품할까요? 현금 {won(preview.cash)}
-            {preview.point > 0 && `, 포인트 ${preview.point.toLocaleString("ko-KR")}P`}를
+            {preview.point > 0 ? `, 포인트 ${preview.point.toLocaleString("ko-KR")}P를` : "을"}{" "}
             돌려받습니다.
           </p>
           <div className="flex gap-2">
@@ -436,7 +438,9 @@ function OrderDetail({ orderId }: { orderId: string }) {
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <CardTitle>{orderTitle(order.data, names.data)}</CardTitle>
+            <CardTitle className="break-words">
+              <h2>{orderTitle(order.data, names.data)}</h2>
+            </CardTitle>
             <span className="font-mono text-xs text-muted-foreground">{order.data.orderId}</span>
           </div>
           <OrderStatusBadge
@@ -450,10 +454,10 @@ function OrderDetail({ orderId }: { orderId: string }) {
             {order.data.lines.map((l) => (
               <li
                 key={l.productId}
-                className={`flex justify-between ${l.cancelled ? "text-muted-foreground" : ""}`}
+                className={`flex justify-between gap-4 ${l.cancelled ? "text-muted-foreground" : ""}`}
                 data-cancelled={l.cancelled ? "true" : undefined}
               >
-                <span>
+                <span className="min-w-0 break-words">
                   <span className={l.cancelled ? "line-through" : undefined}>
                     {productName(l.productId, names.data)} × {l.quantity}
                   </span>
@@ -468,7 +472,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
                     </Link>
                   )}
                 </span>
-                <span className="flex flex-col items-end">
+                <span className="flex shrink-0 flex-col items-end whitespace-nowrap">
                   <span className={l.cancelled ? "line-through" : undefined}>
                     {won(l.unitPrice * l.quantity)}
                   </span>
@@ -495,8 +499,12 @@ function OrderDetail({ orderId }: { orderId: string }) {
                 </dd>
               </>
             )}
-            <dt className="text-muted-foreground">포인트</dt>
-            <dd className="text-right">-{order.data.pointAmount.toLocaleString("ko-KR")}P</dd>
+            {order.data.pointAmount > 0 && (
+              <>
+                <dt className="text-muted-foreground">포인트</dt>
+                <dd className="text-right">-{order.data.pointAmount.toLocaleString("ko-KR")}P</dd>
+              </>
+            )}
             <dt className="font-medium">결제 금액</dt>
             <dd className="text-right font-medium">{won(order.data.paidAmount)}</dd>
             <dt className="text-muted-foreground">주문 시각</dt>
@@ -591,7 +599,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
 export function OrderDetailPage() {
   const { orderId = "" } = useParams();
   return (
-    <Page>
+    <Page title="주문 상세">
       <nav className="flex gap-2">
         <Button variant="ghost" size="sm" asChild>
           <Link to="/orders">← 내 주문</Link>
