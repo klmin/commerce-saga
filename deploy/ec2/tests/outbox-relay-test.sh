@@ -3,6 +3,7 @@
 #   1. 스케줄러 relay 설정이면 outbox 커넥터를 만들지 않는다
 #   2. outbox 테이블이 있는 서비스의 커넥터만 등록하고 RUNNING 까지 기다린다 (처음 배포인 서비스가 있어도 배포가 멈추지 않게)
 #   3. 스케줄러가 남긴 행을 같은 id·순서로 한 번 내보내고 테이블을 비운다. 다시 불러도 그대로다
+#   4. connect-watchdog 이 FAILED 인 커넥터를 다시 시작하고, 일부러 멈춘 커넥터는 그대로 둔다
 # 준비: docker. 볼륨까지 지우므로 따로 만든 compose 프로젝트에서 돈다
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -17,7 +18,7 @@ source deploy/ec2/outbox-relay.sh
 trap '"${DC[@]}" down -v --remove-orphans > /dev/null 2>&1' EXIT
 "${DC[@]}" up -d --wait --wait-timeout 180 postgres kafka connect
 # shellcheck disable=SC2016 # 컨테이너 안의 셸이 푼다
-"${DC[@]}" exec -T kafka sh -c 'for t in order.events __debezium-heartbeat.order-outbox __debezium-heartbeat.payment-outbox; do
+"${DC[@]}" exec -T kafka sh -c 'for t in order.events __debezium-heartbeat.order-outbox __debezium-heartbeat.payment-outbox __debezium-heartbeat.auth-outbox; do
   /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --create --topic "$t" --partitions 1 & done; wait' > /dev/null
 
 resend_leftover_outbox() { "${DC[@]}" run --rm -T --no-deps outbox-leftover-init < /dev/null; }
@@ -62,4 +63,33 @@ resend_leftover_outbox
 [ "$(sent_ids)" = "$want" ] || fail "보낸 id·순서가 다름: $(sent_ids) / $want"
 resend_leftover_outbox
 [ "$(sent_ids)" = "$want" ] || fail "다시 불렀더니 또 보냄: $(sent_ids)"
+
+echo "== 4. FAILED 인 커넥터만 다시 시작"
+connect_api() { curl -sf -o /dev/null -H 'Content-Type: application/json' "$@"; }
+await_state() { # 커넥터 상태
+  for _ in $(seq 60); do
+    curl -sf "http://localhost:$CONNECT_PORT/connectors/$1/status" | grep -q "\"state\":\"$2\"" && return 0
+    sleep 1
+  done
+  fail "$1 이 $2 가 되지 않음: $(curl -s "http://localhost:$CONNECT_PORT/connectors/$1/status" | cut -c1-300)"
+}
+# publication 을 만들 테이블이 없으면 태스크가 FAILED 가 된다. 테이블이 생겨도 스스로 돌아오지 않는다
+outbox_psql auth_db -c 'alter table outbox rename to outbox_later' < /dev/null
+connect_api -X PUT --data-binary @infra/connect/auth-outbox.json "http://localhost:$CONNECT_PORT/connectors/auth-outbox/config"
+await_state auth-outbox FAILED
+outbox_psql auth_db -c 'alter table outbox_later rename to outbox' < /dev/null
+connect_api -X PUT "http://localhost:$CONNECT_PORT/connectors/payment-outbox/stop"
+await_state payment-outbox STOPPED
+sleep 5
+await_state auth-outbox FAILED
+CONNECT_WATCHDOG_INTERVAL_SECONDS=2 "${DC[@]}" up -d --no-deps connect-watchdog
+for _ in $(seq 60); do
+  s=$(CONNECT_URL="http://localhost:$CONNECT_PORT" CONNECTORS=auth-outbox bash scripts/register-connectors.sh status)
+  [ "$s" = "auth-outbox: RUNNING RUNNING " ] && break
+  sleep 1
+done
+[ "$s" = "auth-outbox: RUNNING RUNNING " ] || fail "다시 시작되지 않음: $s"
+await_state payment-outbox STOPPED
+"${DC[@]}" logs --no-log-prefix connect-watchdog | grep "auth-outbox FAILED"
+if "${DC[@]}" logs connect-watchdog | grep payment-outbox; then fail "멈춘 커넥터를 건드림"; fi
 echo PASS

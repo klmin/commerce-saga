@@ -59,6 +59,12 @@
 - EC2 배포 순서: 커넥터 등록(`deploy/ec2/outbox-relay.sh`) → 서비스 롤링 → 스케줄러가 남긴 행 다시 보내기(`outbox-leftover-init`. 예전 볼륨을 쓰는 로컬 compose 도 같다). 커넥터가 없으면 Debezium 모드의 서비스는 쓰기를 롤백하므로 먼저 등록한다. 롤링 동안 두 relay 가 함께 보내는 중복은 컨슈머가 `id` 로 거른다
 - 되돌리기: 옛 release 커밋으로 배포하면 서비스만 스케줄러로 돌아가고 커넥터는 남는다. 중복만 생기고 잃지 않는다. 커넥터를 지우는 것은 PROGRESS 7절의 순서로 한다
 
+**2026-12-26 보강: 커넥터가 멈춘 것을 바로 알고 다시 시작한다.** 이제 모든 메시지가 커넥터에 달려 있는데, compose·EC2 에서는 실패한 커넥터가 그대로 멈춰 있었고 경보는 slot 적체(운영 1GB)뿐이라 메시지가 적으면 한참 뒤에야 울렸다.
+
+- 다시 시작: Kafka Connect 는 FAILED 인 커넥터를 스스로 다시 시작하지 않는다. compose 의 `connect-watchdog`(`scripts/restart-failed-connectors.sh`)이 30초마다 보고 다시 시작한다. 일부러 멈춘 것(STOPPED·PAUSED)은 그대로 둔다. k8s 는 Strimzi 의 `autoRestart` 가 한다
+- 경보: 커넥터 상태가 아니라 heartbeat 토픽이 끊긴 것을 본다(`ConnectorStalled`, ADR 0013). 상태는 RUNNING 인데 막힌 경우(위험 2)도 잡고, 이미 있는 kafka-exporter 지표라 compose 와 k8s 가 같은 규칙을 쓴다
+- 스케줄러 relay 로 바꾸고 커넥터를 지우면 heartbeat 토픽에 기록이 남아 이 경보가 계속 울린다. 그 토픽도 지우고 다시 만든다
+
 ## 결정
 
 1. **운영(배포) 기준 relay는 Debezium**이다. CI e2e는 두 모드를 모두 돌리고, 장애 시나리오(5)는 Debezium 기준으로 증명한다. 이후 k8s 배포(후속 3)도 Debezium 모드로 구성한다

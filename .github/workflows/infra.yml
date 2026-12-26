@@ -6,7 +6,7 @@ name: infra
 on:
   push:
     branches: [main]
-    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', 'deploy/ec2/docker-compose.ec2.yml', 'deploy/ec2/deploy.sh', 'deploy/ec2/rollout.sh', 'deploy/ec2/tests/rollout*', 'deploy/ec2/outbox-relay.sh', 'deploy/ec2/tests/outbox-relay*', 'scripts/register-connectors.sh', 'scripts/resend-leftover-outbox.sql', '.github/workflows/infra.yml']
+    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', 'deploy/ec2/docker-compose.ec2.yml', 'deploy/ec2/deploy.sh', 'deploy/ec2/rollout.sh', 'deploy/ec2/tests/rollout*', 'deploy/ec2/outbox-relay.sh', 'deploy/ec2/tests/outbox-relay*', 'scripts/register-connectors.sh', 'scripts/resend-leftover-outbox.sql', 'scripts/restart-failed-connectors.sh', '.github/workflows/infra.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: shellcheck
-        run: shellcheck -x scripts/smoke-obs-s3.sh deploy/ec2/deploy.sh deploy/ec2/tests/rollout-test.sh deploy/ec2/tests/outbox-relay-test.sh
+        run: shellcheck -x scripts/smoke-obs-s3.sh deploy/ec2/deploy.sh deploy/ec2/tests/rollout-test.sh deploy/ec2/tests/outbox-relay-test.sh scripts/restart-failed-connectors.sh
 
       # 정상 종료로 S3 에 올라가고, WAL 볼륨까지 지워도 S3 에서 다시 찾는지. 같은 버킷의 화면 파일은 그대로
       - name: Loki·Tempo S3 저장 (RustFS)

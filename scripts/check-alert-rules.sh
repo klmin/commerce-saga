@@ -2,7 +2,7 @@
 # 경보 규칙을 문턱값 프로필마다 채워 promtool 로 검사한다 (ADR 0013 "경보 문턱값")
 #   - 프로필(infra/prometheus/alert-profiles/*.env)마다 빈 자리 없이 채워지고 규칙 문법이 맞는지
 #   - demo 프로필이 바꾸기 전 값(로컬·CI 시나리오가 기대하는 문턱값)인지, prod 가 운영 값인지
-#   - KafkaDown 이 브로커·exporter 중단에만 울리는지 (infra/prometheus/tests, promtool test rules)
+#   - KafkaDown 이 브로커·exporter 중단에만, ConnectorStalled 가 멈춘 커넥터에만 울리는지 (infra/prometheus/tests, promtool test rules)
 #   - 값 하나만 환경 변수로 바꿀 수 있고(compose 가 실제로 넘기는지까지), 숫자·시간이 아닌 값과 없는 프로필은 기동하지 않는지
 # 쓰는 법: scripts/check-alert-rules.sh   (Docker 필요. Prometheus 이미지는 infra/docker-compose.yml 의 것)
 set -euo pipefail
@@ -39,6 +39,7 @@ expect "$demo" KafkaDown "for: 30s"
 expect "$demo" ConsumerLagHigh "> 20"
 expect "$demo" ConsumerLagHigh "for: 30s"
 expect "$demo" OutboxBacklog "> 30"
+expect "$demo" ConnectorStalled "for: 30s"
 expect "$demo" ReplicationSlotLag "> 100 * 1024 * 1024"
 expect "$demo" CollectorPeerMissing "< 1"
 echo "  ok  기본(demo)은 로컬·CI 시나리오의 문턱값"
@@ -48,11 +49,12 @@ expect "$prod" ServiceDown "for: 2m"
 expect "$prod" SagaStuck "> 180"
 expect "$prod" PaymentResultUnknown "> 300"
 expect "$prod" PaymentRefundPending "> 600"
+expect "$prod" ConnectorStalled "for: 2m"
 echo "  ok  prod 는 운영 문턱값"
 
 docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" --entrypoint /bin/sh "$image" \
   -c 'sh /etc/prometheus/entrypoint.sh --check > /dev/null && promtool test rules /etc/prometheus/tests/*.yml'
-echo "  ok  KafkaDown 은 브로커·exporter 중단에 울리고 정상·수집기 중단에는 울리지 않는다"
+echo "  ok  KafkaDown 은 브로커·exporter 중단에 울리고 정상·수집기 중단에는 울리지 않는다. ConnectorStalled 는 멈춘 커넥터에만 울린다"
 
 lag=$(render -e ALERT_PROFILE=prod -e ALERT_CONSUMER_LAG=5000 -e ALERT_COLLECTOR_PEERS=2)
 expect "$lag" ConsumerLagHigh "> 5000"

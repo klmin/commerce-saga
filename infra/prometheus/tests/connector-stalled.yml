@@ -1,0 +1,44 @@
+# ConnectorStalled 단위 테스트 (promtool test rules). entrypoint 가 demo 문턱값으로 채운 규칙을 본다. 실행: scripts/check-alert-rules.sh
+# heartbeat 는 10초마다 한 건이다 (heartbeat.interval.ms)
+rule_files: [/tmp/prometheus-rules/commerce.yml]
+evaluation_interval: 5s
+
+tests:
+  - name: heartbeat 가 오르면 울리지 않는다
+    interval: 10s
+    input_series:
+      - {series: 'kafka_topic_partition_current_offset{topic="__debezium-heartbeat.order-outbox",partition="0"}', values: '100+1x30'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: ConnectorStalled, exp_alerts: []}
+
+  - name: 멈춘 커넥터만 울리고 다시 돌면 풀린다
+    interval: 10s
+    input_series:
+      - {series: 'kafka_topic_partition_current_offset{topic="__debezium-heartbeat.order-outbox",partition="0"}', values: '100+1x6 106x18 107+1x12'}
+      - {series: 'kafka_topic_partition_current_offset{topic="__debezium-heartbeat.auth-outbox",partition="0"}', values: '50+1x37'}
+    alert_rule_test:
+      - {eval_time: 1m50s, alertname: ConnectorStalled, exp_alerts: []}
+      - eval_time: 3m
+        alertname: ConnectorStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, connector: order-outbox, topic: __debezium-heartbeat.order-outbox}
+            exp_annotations:
+              summary: "Debezium 커넥터 order-outbox 가 멈춤 (heartbeat 없음)"
+              description: "그 서비스의 메시지가 나가지 않는다(주문·가입 뒤 처리, product-cdc 면 검색 반영). 잃지는 않고 WAL 에 쌓인다. FAILED 면 connect-watchdog·Strimzi 가 다시 시작하므로, 울리면 connect 로그와 커넥터 상태를 본다 (ADR 0004, 시나리오 5)"
+      - {eval_time: 4m30s, alertname: ConnectorStalled, exp_alerts: []}
+
+  # 스케줄러 relay 거나 아직 등록하지 않은 커넥터: 토픽만 있고 비어 있다
+  - name: 한 번도 돌지 않은 커넥터는 보지 않는다
+    interval: 10s
+    input_series:
+      - {series: 'kafka_topic_partition_current_offset{topic="__debezium-heartbeat.order-outbox",partition="0"}', values: '0x30'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: ConnectorStalled, exp_alerts: []}
+
+  - name: 브로커가 죽어 지표가 사라지면 KafkaDown 이 맡는다
+    interval: 10s
+    input_series:
+      - {series: 'up{job="alloy"}', values: '1x30'}
+      - {series: 'kafka_topic_partition_current_offset{topic="__debezium-heartbeat.order-outbox",partition="0"}', values: '100+1x6 stale'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: ConnectorStalled, exp_alerts: []}
