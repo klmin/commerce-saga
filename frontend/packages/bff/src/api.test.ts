@@ -90,6 +90,18 @@ describe("api", () => {
     expect(error).toMatchObject({ status: 409, message: "가격이 바뀌었습니다" });
   });
 
+  it("영어 상태 이름(title)만 있으면 기본 문구를 쓴다", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ title: "Internal Server Error" }), { status: 500 }),
+        ),
+    );
+    await expect(api("/api/orders")).rejects.toThrow("요청을 처리하지 못했습니다.");
+  });
+
   it("401 이면 지금 화면으로 돌아오게 로그인을 시작한다", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 401 })));
     vi.spyOn(browser, "currentPath").mockReturnValue("/orders?before=x");

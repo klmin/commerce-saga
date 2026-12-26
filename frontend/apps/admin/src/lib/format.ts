@@ -13,9 +13,17 @@ export function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
 }
 
-/** 서버(UTC)와 상관없이 같은 글자가 나오게 시간대를 정해 둔다 */
+/** "2026. 12. 25. 18:56". 서버(UTC)와 상관없이 같은 글자가 나오게 시간대를 정해 둔다 */
 export function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour12: false });
+  return new Date(iso).toLocaleString("ko-KR", {
+    timeZone: "Asia/Seoul",
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 /** 관리자 API 실패 → 화면 문구 */

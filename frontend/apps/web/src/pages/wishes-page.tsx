@@ -17,7 +17,7 @@ const STEP = 24;
 export function WishesPage() {
   const wishes = useWishes();
   return (
-    <Page wide>
+    <Page title="찜한 상품" wide>
       <Section title={<h1>찜한 상품</h1>}>
         {wishes.data ? (
           <WishedList current={wishes.data} />

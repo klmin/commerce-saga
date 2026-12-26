@@ -30,7 +30,7 @@ export function PublicLayout() {
 
 export function PrivacyPage() {
   return (
-    <Page>
+    <Page title="개인정보 처리방침">
       <PrivacyPolicy />
     </Page>
   );
@@ -38,7 +38,7 @@ export function PrivacyPage() {
 
 export function TermsPage() {
   return (
-    <Page>
+    <Page title="이용약관">
       <TermsOfService />
     </Page>
   );

@@ -35,7 +35,7 @@ export function stockLabel(state: StockState): string {
     case "low":
       return `${state.available}개 남음`;
     case "inStock":
-      return `재고 ${state.available}개`;
+      return `재고 ${state.available.toLocaleString("ko-KR")}개`;
   }
 }
 

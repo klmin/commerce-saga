@@ -20,7 +20,7 @@ export function ReviewsPage() {
   const productName = useProductNames(items.map((r) => r.productId));
   const customerName = useCustomerNames(items.map((r) => r.userId));
   return (
-    <Page>
+    <Page title="리뷰 관리">
       <Section title="리뷰 관리">
         <p className="text-sm text-muted-foreground">
           숨긴 리뷰는 상품 화면과 평점에서 빠지고, 쓴 회원이 고치거나 지울 수 없습니다. 답글은 상품

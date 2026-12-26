@@ -3,6 +3,7 @@ import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
 import { shortId } from "@commerce/bff/short-id";
 import { useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { isProductId } from "@/api/admin";
@@ -37,7 +38,7 @@ function BackLink({ to, children }: { to: string; children: string }) {
 /** 계정별 매출 전체 */
 export function CustomersPage() {
   return (
-    <Page>
+    <Page title="계정별 매출">
       <BackLink to="/stats">통계</BackLink>
       <Section title="계정별 매출">
         <PagedSales>{(list) => <CustomerSalesList {...list} />}</PagedSales>
@@ -50,7 +51,7 @@ export function CustomersPage() {
 /** 물품별 매출 전체 */
 export function ProductSalesPage() {
   return (
-    <Page>
+    <Page title="물품별 매출">
       <BackLink to="/stats">통계</BackLink>
       <Section title="물품별 매출">
         <PagedSales>{(list) => <ProductSalesList {...list} />}</PagedSales>
@@ -88,7 +89,7 @@ function ProductStats({ productId }: { productId: string }) {
     queryFn: () => productSalesDays(productId),
   });
   return (
-    <Page>
+    <Page title="물품 매출">
       <BackLink to="/stats/products">물품별 매출</BackLink>
       <Section
         title={name}
@@ -161,7 +162,7 @@ function Customer({ userId }: { userId: string }) {
   );
   const last = orders.data?.length === CUSTOMER_ORDERS_SIZE ? orders.data.at(-1) : undefined;
   return (
-    <Page>
+    <Page title="회원 주문">
       <BackLink to="/stats/customers">계정별 매출</BackLink>
       <Section title={`${nickname} 님의 주문`}>
         {orders.isPending ? (
@@ -220,7 +221,12 @@ function OrderRow({
       <ul className="flex flex-col gap-1">
         {order.lines.map((line) => (
           <li key={line.productId} className="flex justify-between gap-4">
-            <span className={line.cancelled ? "text-muted-foreground line-through" : undefined}>
+            <span
+              className={cn(
+                "min-w-0 break-words",
+                line.cancelled && "text-muted-foreground line-through",
+              )}
+            >
               <Link to={`/stats/products/${line.productId}`} className="hover:underline">
                 {productName(line.productId)}
               </Link>{" "}

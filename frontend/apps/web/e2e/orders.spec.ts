@@ -110,7 +110,7 @@ test("품절 상품은 주문 폼에서 수량을 넣을 수 없고 주문되지
   const quantity = page.getByLabel("단종 모니터암 수량");
   await expect(quantity).toBeDisabled();
   await expect(quantity).toHaveValue("0");
-  await expect(page.getByText("(품절)")).toBeVisible();
+  await expect(page.getByText("· 품절")).toBeVisible();
 
   await page.getByRole("button", { name: "주문하기" }).click();
   await expect(page.getByRole("alert")).toContainText("주문할 상품의 수량을 입력해 주세요.");

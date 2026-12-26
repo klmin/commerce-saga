@@ -212,7 +212,7 @@ function CartContent({ cart }: { cart: Cart }) {
 export function CartPage() {
   const cart = useQuery({ queryKey: ["cart"], queryFn: getCart });
   return (
-    <Page>
+    <Page title="장바구니">
       <Section title="장바구니">
         {cart.isPending ? (
           <ListSkeleton />

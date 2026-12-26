@@ -43,10 +43,10 @@ function ProductTable() {
       <ul aria-label="관리 상품 목록" className="flex flex-col divide-y text-sm">
         {products.data.items.map((p) => (
           <li key={p.id} className="flex items-center justify-between gap-2 py-2">
-            <span className="flex items-center gap-3">
+            <span className="flex min-w-0 items-center gap-3">
               <ProductThumb product={p} />
-              <span className="flex flex-col">
-                <span className="font-medium">
+              <span className="flex min-w-0 flex-col">
+                <span className="font-medium break-words">
                   <span className="text-muted-foreground" title={p.id}>
                     #{shortProductId(p.id)}
                   </span>{" "}
@@ -97,11 +97,11 @@ export function ProductsPage() {
   }
 
   return (
-    <Page>
+    <Page title="상품 관리">
       <Section title="상품 관리">
         <p className="text-sm text-muted-foreground">
-          판매 중지 상품까지 모두 보인다. 바꾸면 누가·언제·무엇을 바꿨는지 관리 이력에 함께 남는다.
-          검색에는 몇 초 뒤 반영된다.
+          판매 중지 상품까지 모두 보입니다. 바꾸면 누가·언제·무엇을 바꿨는지 관리 이력에 함께
+          남습니다. 검색에는 몇 초 뒤 반영됩니다.
         </p>
         <ProductTable />
       </Section>

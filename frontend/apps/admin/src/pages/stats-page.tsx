@@ -86,7 +86,7 @@ function AllLink({ to }: { to: string }) {
 
 export function StatsPage() {
   return (
-    <Page>
+    <Page title="통계">
       <Section title="매출">
         <SalesOverview />
       </Section>
