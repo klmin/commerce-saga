@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #347 | [ADR 0052](adr/0052-review-helpful.md) 리뷰 "도움돼요": order-service `review_helpfuls`(V17)·`/reviews/{id}/helpful`, 리뷰 도움순 정렬, 상품 화면의 버튼, 처리방침 |
 | #345 | [ADR 0051](adr/0051-reviews.md) 별점·리뷰: order-service `reviews`(V16)·`/reviews`·`/admin/reviews`, auth-service `/users/nicknames`, 상품 목록·상세·주문 상세와 관리자 "리뷰 관리" 화면, 처리방침·이용약관 |
 | #344 | [ADR 0050](adr/0050-wishes.md) 찜: product-service `wishes`(V9)·`/wishes`, 상품 목록·상세의 하트, "찜한 상품" 화면 |
 | #343 | [ADR 0049](adr/0049-sales-statistics.md) 매출 통계: 주문 장부 뷰 `sales_ledger`(order V15)에서 총·계정별·물품별 매출(`GET /admin/sales/**`), 회원 이름 `GET /admin/users/nicknames`(auth), 관리자 "통계" 메뉴 |

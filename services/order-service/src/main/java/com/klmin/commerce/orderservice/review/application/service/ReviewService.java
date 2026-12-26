@@ -14,6 +14,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuer
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.application.port.out.ReviewPort;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
@@ -53,8 +54,8 @@ class ReviewService implements ReadReviewsUseCase, MyReviewUseCase, ModerateRevi
 
     @Override
     @Transactional(readOnly = true)
-    public ReviewResult.Page reviews(UUID productId, ReviewPageQuery query) {
-        return page(query, (offset, limit) -> reviews.findVisible(productId, offset, limit));
+    public ReviewResult.Page reviews(UUID productId, ReviewSort sort, ReviewPageQuery query) {
+        return page(query, (offset, limit) -> reviews.findVisible(productId, sort, offset, limit));
     }
 
     @Override

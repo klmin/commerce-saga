@@ -3,6 +3,7 @@ package com.klmin.commerce.orderservice.review.application.port.out;
 import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -13,7 +14,7 @@ public interface ReviewPort {
 
     List<RatingResult> ratings(Set<UUID> productIds);
 
-    List<ReviewResult> findVisible(UUID productId, long offset, int limit);
+    List<ReviewResult> findVisible(UUID productId, ReviewSort sort, long offset, int limit);
 
     List<ReviewResult> findAll(long offset, int limit);
 

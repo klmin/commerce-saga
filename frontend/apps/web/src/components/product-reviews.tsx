@@ -5,13 +5,31 @@ import { Button } from "@commerce/ui/button";
 import { LoadError } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
 import { formatRating, Stars } from "@commerce/ui/stars";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
-import { myReview, nicknames, type ProductReview, type Rating, reviewsOf } from "@/api/reviews";
+import {
+  myReview,
+  nicknames,
+  type ProductReview,
+  type Rating,
+  type ReviewSort,
+  reviewsOf,
+} from "@/api/reviews";
+import { HelpfulButton } from "@/components/helpful-button";
 import { ReviewForm } from "@/components/review-form";
 import { type ProductId, REVIEWS_HASH } from "@/lib/products";
+
+const SORTS: readonly [ReviewSort, string][] = [
+  ["latest", "최신순"],
+  ["helpful", "도움순"],
+];
 
 const count = (n: number) => n.toLocaleString("ko-KR");
 
@@ -20,9 +38,12 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
   const queryClient = useQueryClient();
   const ref = useRef<HTMLElement>(null);
   const linked = useLocation().hash === REVIEWS_HASH;
+  const [sort, setSort] = useState<ReviewSort>("latest");
   const reviews = useInfiniteQuery({
-    queryKey: ["reviews", productId],
-    queryFn: ({ pageParam }) => reviewsOf(productId, pageParam),
+    queryKey: ["reviews", productId, sort],
+    queryFn: ({ pageParam }) => reviewsOf(productId, sort, pageParam),
+    // 순서를 바꾸는 동안 평점과 앞의 목록을 그대로 둔다
+    placeholderData: keepPreviousData,
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.hasNext ? pages.length : undefined),
   });
@@ -68,7 +89,23 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
         <>
           <RatingSummary rating={rating} />
           <WriteReview productId={productId} open={linked} onChanged={refresh} />
-          <ReviewList items={items} />
+          {items.length > 1 && (
+            <div role="group" aria-label="리뷰 순서" className="flex gap-1">
+              {SORTS.map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={sort === value ? "secondary" : "ghost"}
+                  aria-pressed={sort === value}
+                  onClick={() => setSort(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
+          <ReviewList productId={productId} items={items} />
           {reviews.isFetchNextPageError && (
             <p role="alert" className="text-sm text-destructive">
               리뷰를 더 불러오지 못했습니다. 다시 눌러 주세요.
@@ -203,7 +240,7 @@ function WriteReview({
   );
 }
 
-function ReviewList({ items }: { items: ProductReview[] }) {
+function ReviewList({ productId, items }: { productId: ProductId; items: ProductReview[] }) {
   const authors = [...new Set(items.map((r) => r.userId))];
   const names = useQuery({
     queryKey: ["nicknames", authors],
@@ -236,6 +273,7 @@ function ReviewList({ items }: { items: ProductReview[] }) {
             </span>
           </div>
           <p className="max-w-prose leading-relaxed break-words whitespace-pre-line">{r.body}</p>
+          <HelpfulButton productId={productId} review={r} />
         </li>
       ))}
     </ul>

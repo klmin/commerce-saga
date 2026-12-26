@@ -13,20 +13,31 @@ let signedIn: boolean;
 let mine: { canWrite: boolean; review: unknown };
 let writes: string[];
 let items: unknown[];
+let helpfuls: string[];
+let helpfulStatus: number;
+let sorts: (string | null)[];
 let failNames: boolean;
 let scroll: Mock<Element["scrollIntoView"]>;
 
 const summary = { average: 4.333, ratings: 3, reviews: 1, counts: [0, 0, 1, 0, 2] };
 
 function serve(input: string, init?: RequestInit): Response {
-  const { pathname } = new URL(input, "http://localhost");
+  const { pathname, searchParams } = new URL(input, "http://localhost");
   const method = init?.method ?? "GET";
   if (pathname === "/api/me") {
     return signedIn
       ? Response.json({ userId: ME, nickname: "나", roles: ["USER"] })
       : new Response("", { status: 401 });
   }
+  if (pathname === `/api/reviews/me/${PRODUCT}/helpful`) {
+    return Response.json({ reviewIds: helpfuls });
+  }
+  if (pathname.endsWith("/helpful")) {
+    writes.push(`${method} ${pathname}`);
+    return new Response(null, { status: helpfulStatus });
+  }
   if (pathname === "/api/reviews") {
+    sorts.push(searchParams.get("sort"));
     return Response.json({ rating: { productId: PRODUCT, ...summary }, items, hasNext: false });
   }
   if (pathname === "/api/users/nicknames") {
@@ -64,6 +75,9 @@ beforeEach(() => {
   mine = { canWrite: true, review: null };
   writes = [];
   failNames = false;
+  helpfuls = [];
+  helpfulStatus = 204;
+  sorts = [];
   items = [
     {
       id: "01900000-0000-7000-8003-000000000001",
@@ -154,5 +168,67 @@ it("로그인하지 않았으면 내 리뷰를 읽지 않고 로그인으로 안
   await waitFor(() => expect(assign).toHaveBeenCalled());
   expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContain(
     `/api/reviews/me/${PRODUCT}`,
+  );
+});
+
+const OTHERS = "01900000-0000-7000-8003-000000000002";
+const others = (helpful: number) => ({
+  id: OTHERS,
+  userId: "01900000-0000-7000-8001-000000000002",
+  rating: 4,
+  body: "가벼워요",
+  createdAt: "2026-12-24T00:00:00Z",
+  edited: false,
+  helpful,
+});
+
+it("도움돼요를 누르면 수가 늘고 다시 누르면 취소된다. 내 리뷰에는 수만 보인다", async () => {
+  items = [{ ...(items[0] as object), helpful: 3 }, others(1)];
+  open();
+  const button = await screen.findByRole("button", { name: "도움돼요 1" });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByText("도움돼요 3").tagName).toBe("P");
+  fireEvent.click(button);
+  const pressed = await screen.findByRole("button", { name: "도움돼요 2", pressed: true });
+  fireEvent.click(pressed);
+  await screen.findByRole("button", { name: "도움돼요 1", pressed: false });
+  expect(writes).toEqual([
+    `PUT /api/reviews/${OTHERS}/helpful`,
+    `DELETE /api/reviews/${OTHERS}/helpful`,
+  ]);
+});
+
+it("전에 누른 리뷰는 눌린 채로 보이고, 실패하면 그대로 둔다", async () => {
+  items = [others(1)];
+  helpfuls = [OTHERS];
+  helpfulStatus = 503;
+  open();
+  const button = await screen.findByRole("button", { name: "도움돼요 1", pressed: true });
+  fireEvent.click(button);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(button).toHaveTextContent("도움돼요 1");
+});
+
+it("도움순으로 바꾸면 그 순서로 다시 읽고 평점은 그대로 보인다", async () => {
+  items = [...items, others(1)];
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "도움순" }));
+  expect(screen.getByTestId("rating-average")).toBeInTheDocument();
+  await waitFor(() => expect(sorts).toEqual(["latest", "helpful"]));
+  expect(screen.getByRole("button", { name: "도움순" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("로그인하지 않고 도움돼요를 누르면 로그인으로 가고 내가 누른 것은 읽지 않는다", async () => {
+  signedIn = false;
+  items = [others(1)];
+  const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "도움돼요 1" }));
+  await waitFor(() => expect(assign).toHaveBeenCalled());
+  expect(writes).toEqual([]);
+  expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContain(
+    `/api/reviews/me/${PRODUCT}/helpful`,
   );
 });

@@ -4,6 +4,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.application.port.out.ReviewPort;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -19,7 +20,8 @@ import org.springframework.stereotype.Component;
 class ReviewPersistenceAdapter implements ReviewPort {
 
     private static final String COLUMNS =
-            "id, product_id, user_id, rating, body, created_at, updated_at, hidden_at is not null as hidden";
+            "id, product_id, user_id, rating, body, created_at, updated_at, hidden_at is not null as hidden,"
+                    + " (select count(*) from review_helpfuls h where h.review_id = reviews.id) as helpful";
 
     private final JdbcClient jdbc;
 
@@ -51,9 +53,10 @@ class ReviewPersistenceAdapter implements ReviewPort {
     }
 
     @Override
-    public List<ReviewResult> findVisible(UUID productId, long offset, int limit) {
+    public List<ReviewResult> findVisible(UUID productId, ReviewSort sort, long offset, int limit) {
         return jdbc.sql("select " + COLUMNS + " from reviews where product_id = ? and body <> '' and hidden_at is null"
-                        + " order by created_at desc, id limit ? offset ?")
+                        + " order by " + (sort == ReviewSort.HELPFUL ? "helpful desc, " : "")
+                        + "created_at desc, id limit ? offset ?")
                 .params(productId, limit, offset)
                 .query(ReviewPersistenceAdapter::review)
                 .list();
@@ -122,6 +125,7 @@ class ReviewPersistenceAdapter implements ReviewPort {
                 rs.getString("body"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
-                rs.getBoolean("hidden"));
+                rs.getBoolean("hidden"),
+                rs.getLong("helpful"));
     }
 }

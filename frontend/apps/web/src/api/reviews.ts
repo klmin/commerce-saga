@@ -29,6 +29,8 @@ const productReviews = z.object({
       body: z.string(),
       createdAt: z.string(),
       edited: z.boolean(),
+      /** "도움돼요"를 누른 회원 수 (ADR 0052). 배포 중 옛 서버의 응답에는 없다 */
+      helpful: z.number().int().default(0),
     }),
   ),
   hasNext: z.boolean(),
@@ -39,7 +41,10 @@ const review = z.object({ rating: z.number().int(), body: z.string(), hidden: z.
 const myReviewState = z.object({ canWrite: z.boolean(), review: review.nullable() });
 
 export type Rating = z.infer<typeof rating>;
-export type ProductReview = z.infer<typeof productReviews>["items"][number];
+/** 리뷰 순서. 같으면 최신순 */
+export type ReviewSort = "latest" | "helpful";
+export type ReviewsPage = z.infer<typeof productReviews>;
+export type ProductReview = ReviewsPage["items"][number];
 export type MyReview = z.infer<typeof review>;
 
 /** 상품 목록에 붙일 평점 (50개까지). 평가가 없는 상품은 빠진다 */
@@ -49,10 +54,10 @@ export async function ratingsOf(productIds: readonly ProductId[]): Promise<Ratin
     .parse(await publicApi<unknown>(`/api/reviews/ratings?productIds=${productIds.join(",")}`));
 }
 
-export async function reviewsOf(productId: ProductId, page: number) {
+export async function reviewsOf(productId: ProductId, sort: ReviewSort, page: number) {
   return productReviews.parse(
     await publicApi<unknown>(
-      `/api/reviews?productId=${encodeURIComponent(productId)}&page=${page}&size=${REVIEWS_SIZE}`,
+      `/api/reviews?productId=${encodeURIComponent(productId)}&sort=${sort}&page=${page}&size=${REVIEWS_SIZE}`,
     ),
   );
 }
@@ -74,6 +79,20 @@ export async function writeReview(
 
 export async function deleteReview(productId: ProductId): Promise<void> {
   await api<unknown>(mine(productId), { method: "DELETE" });
+}
+
+/** 이 상품의 리뷰 가운데 내가 "도움돼요"를 누른 것 */
+export async function myHelpfuls(productId: ProductId): Promise<string[]> {
+  return z
+    .object({ reviewIds: z.array(z.uuid()) })
+    .parse(await api<unknown>(`${mine(productId)}/helpful`)).reviewIds;
+}
+
+/** 도움돼요 누르기·취소. 여러 번 보내도 결과가 같다 */
+export async function setHelpful(reviewId: string, helpful: boolean): Promise<void> {
+  await api<unknown>(`/api/reviews/${encodeURIComponent(reviewId)}/helpful`, {
+    method: helpful ? "PUT" : "DELETE",
+  });
 }
 
 /** 회원 id → 닉네임 (auth-service). 없는 회원은 빠진다 */

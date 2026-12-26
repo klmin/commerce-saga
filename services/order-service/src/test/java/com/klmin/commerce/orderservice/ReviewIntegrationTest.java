@@ -2,10 +2,13 @@ package com.klmin.commerce.orderservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.klmin.commerce.orderservice.review.application.NotPurchasedException;
+import com.klmin.commerce.orderservice.review.application.OwnReviewException;
 import com.klmin.commerce.orderservice.review.application.ReviewHiddenException;
 import com.klmin.commerce.orderservice.review.application.ReviewNotFoundException;
+import com.klmin.commerce.orderservice.review.application.port.in.HelpfulUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.ModerateReviewsUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.MyReviewUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
@@ -13,6 +16,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -41,6 +45,9 @@ class ReviewIntegrationTest {
 
     @Autowired
     ModerateReviewsUseCase moderation;
+
+    @Autowired
+    HelpfulUseCase helpfuls;
 
     @Autowired
     JdbcClient jdbc;
@@ -97,10 +104,10 @@ class ReviewIntegrationTest {
         assertThat(rating.ratings()).isEqualTo(3);
         assertThat(rating.reviews()).isEqualTo(2);
         assertThat(rating.average()).isEqualTo(11.0 / 3);
-        assertThat(reviews.reviews(product, FIRST).items())
+        assertThat(reviews.reviews(product, ReviewSort.LATEST, FIRST).items())
                 .extracting(ReviewResult::userId)
                 .containsExactly(c, a);
-        ReviewResult.Page page = reviews.reviews(product, new ReviewPageQuery(0, 1));
+        ReviewResult.Page page = reviews.reviews(product, ReviewSort.LATEST, new ReviewPageQuery(0, 1));
         assertThat(page.items()).hasSize(1);
         assertThat(page.hasNext()).isTrue();
         assertThat(reviews.ratings(Set.of(product, UUID.randomUUID()))).containsExactly(rating);
@@ -119,7 +126,7 @@ class ReviewIntegrationTest {
                         .single())
                 .isEqualTo(admin);
         assertThat(reviews.rating(product).ratings()).isZero();
-        assertThat(reviews.reviews(product, FIRST).items()).isEmpty();
+        assertThat(reviews.reviews(product, ReviewSort.LATEST, FIRST).items()).isEmpty();
         assertThat(mine.mine(me, product).canWrite()).isFalse();
         assertThat(mine.mine(me, product).review().hidden()).isTrue();
         assertThatThrownBy(() -> mine.write(me, product, new ReviewContent(5, "")))
@@ -145,6 +152,57 @@ class ReviewIntegrationTest {
                         .toArray(CompletableFuture[]::new))
                 .join();
         assertThat(reviews.rating(product).ratings()).isEqualTo(1);
+    }
+
+    @Test
+    void 도움돼요는_회원마다_한_번만_세고_다시_누르면_빠지며_도움순으로_볼_수_있다() {
+        write(5, "먼저 쓴 글");
+        write(4, "나중에 쓴 글");
+        List<ReviewResult> latest =
+                reviews.reviews(product, ReviewSort.LATEST, FIRST).items();
+        UUID older = latest.get(1).id();
+        UUID newer = latest.get(0).id();
+
+        CompletableFuture.allOf(IntStream.range(0, 8)
+                        .mapToObj(i -> CompletableFuture.runAsync(() -> helpfuls.mark(me, older)))
+                        .toArray(CompletableFuture[]::new))
+                .join();
+        helpfuls.mark(admin, older);
+        assertThat(reviews.reviews(product, ReviewSort.HELPFUL, FIRST).items())
+                .extracting(ReviewResult::id, ReviewResult::helpful)
+                .containsExactly(tuple(older, 2L), tuple(newer, 0L));
+        assertThat(helpfuls.marked(me, product)).containsExactly(older);
+        assertThat(helpfuls.marked(me, UUID.randomUUID())).isEmpty();
+
+        helpfuls.unmark(me, older);
+        helpfuls.unmark(me, older);
+        assertThat(helpfuls.marked(me, product)).isEmpty();
+        assertThat(reviews.reviews(product, ReviewSort.LATEST, FIRST).items())
+                .extracting(ReviewResult::helpful)
+                .containsExactly(0L, 1L);
+    }
+
+    @Test
+    void 내_리뷰와_화면에_없는_리뷰에는_도움돼요를_누를_수_없고_리뷰를_지우면_함께_지워진다() {
+        UUID author = write(5, "글");
+        UUID id = mine.mine(author, product).review().id();
+        assertThatThrownBy(() -> helpfuls.mark(author, id)).isInstanceOf(OwnReviewException.class);
+        assertThatThrownBy(() -> helpfuls.mark(me, UUID.randomUUID())).isInstanceOf(ReviewNotFoundException.class);
+        UUID starsOnly = mine.mine(write(3, ""), product).review().id();
+        assertThatThrownBy(() -> helpfuls.mark(me, starsOnly)).isInstanceOf(ReviewNotFoundException.class);
+
+        helpfuls.mark(me, id);
+        moderation.setHidden(id, true, admin);
+        assertThatThrownBy(() -> helpfuls.mark(admin, id)).isInstanceOf(ReviewNotFoundException.class);
+        moderation.setHidden(id, false, admin);
+        assertThat(mine.mine(author, product).review().helpful()).isEqualTo(1);
+
+        mine.delete(author, product);
+        assertThat(jdbc.sql("select count(*) from review_helpfuls where review_id = ?")
+                        .param(id)
+                        .query(Long.class)
+                        .single())
+                .isZero();
     }
 
     private UUID write(int rating, String body) {
