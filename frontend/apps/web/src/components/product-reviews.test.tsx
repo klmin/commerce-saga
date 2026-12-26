@@ -220,6 +220,57 @@ it("도움순으로 바꾸면 그 순서로 다시 읽고 평점은 그대로 �
   expect(screen.getByRole("button", { name: "도움순" })).toHaveAttribute("aria-pressed", "true");
 });
 
+it("도움순에서 취소해 순서가 바뀌어도 더 보면 빠지는 리뷰가 없다", async () => {
+  const review = (n: number, helpful: number) => ({
+    ...others(helpful),
+    id: `01900000-0000-7000-8003-00000000001${n}`,
+    body: `리뷰 ${n}`,
+  });
+  let ranked = [review(1, 5), review(2, 2), review(3, 1)];
+  let failing = false;
+  helpfuls = [review(2, 2).id];
+  vi.mocked(fetch).mockImplementation((input, init) => {
+    const { pathname, searchParams } = new URL(input as string, "http://localhost");
+    if (pathname !== "/api/reviews") {
+      return Promise.resolve(serve(input as string, init));
+    }
+    if (failing) {
+      return Promise.resolve(new Response("", { status: 503 }));
+    }
+    const from = Number(searchParams.get("page") ?? 0) * 2;
+    return Promise.resolve(
+      Response.json({
+        rating: { productId: PRODUCT, ...summary },
+        items: ranked.slice(from, from + 2),
+        hasNext: from + 2 < ranked.length,
+      }),
+    );
+  });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "도움순" }));
+  const pressed = await screen.findByRole("button", { name: "도움돼요 2", pressed: true });
+  await waitFor(() => expect(pressed).toBeEnabled());
+  fireEvent.click(pressed);
+  await screen.findByRole("button", { name: "도움돼요 1", pressed: false });
+
+  // 서버에서는 리뷰 3 이 첫 쪽으로 올라온다
+  ranked = [review(1, 5), review(3, 1), review(2, 1)];
+  failing = true;
+  fireEvent.click(screen.getByRole("button", { name: "리뷰 더 보기" }));
+  expect(await screen.findByText(/리뷰를 더 불러오지 못했습니다/)).toBeInTheDocument();
+  expect(screen.getByText("리뷰 2")).toBeInTheDocument();
+
+  failing = false;
+  fireEvent.click(screen.getByRole("button", { name: "리뷰 더 보기" }));
+  await waitFor(() =>
+    expect(screen.getAllByText(/^리뷰 \d$/).map((p) => p.textContent)).toEqual([
+      "리뷰 1",
+      "리뷰 3",
+      "리뷰 2",
+    ]),
+  );
+});
+
 it("로그인하지 않고 도움돼요를 누르면 로그인으로 가고 내가 누른 것은 읽지 않는다", async () => {
   signedIn = false;
   items = [others(1)];

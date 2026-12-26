@@ -29,7 +29,7 @@ export function HelpfulButton({
   const marked = Boolean(me && mine.data?.includes(review.id));
   const toggle = useMutation({
     mutationFn: (next: boolean) => setHelpful(review.id, next),
-    // 다시 읽으면 도움순에서 누른 리뷰가 자리를 옮긴다. 보이는 값만 바꾼다
+    // 다시 읽으면 도움순에서 누른 리뷰가 자리를 옮긴다. 보이는 값만 바꾸고, 순서는 더 볼 때 맞춘다
     onSuccess: (_, next) => {
       queryClient.setQueryData<string[]>(key, (ids = []) =>
         next ? [...ids, review.id] : ids.filter((id) => id !== review.id),

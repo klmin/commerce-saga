@@ -60,6 +60,14 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
     ...new Map((reviews.data?.pages ?? []).flatMap((p) => p.items).map((r) => [r.id, r])).values(),
   ];
 
+  // 도움순은 그사이 순서가 바뀌었을 수 있다. 읽은 쪽부터 다시 읽어야 경계에서 빠지는 리뷰가 없다
+  async function more() {
+    if (sort === "helpful" && !(await reviews.refetch()).isSuccess) {
+      return;
+    }
+    await reviews.fetchNextPage();
+  }
+
   async function refresh() {
     await Promise.all(
       [["reviews", productId], ["my-review", productId], ["ratings"]].map((queryKey) =>
@@ -106,7 +114,7 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
             </div>
           )}
           <ReviewList productId={productId} items={items} />
-          {reviews.isFetchNextPageError && (
+          {(reviews.isFetchNextPageError || (sort === "helpful" && reviews.isRefetchError)) && (
             <p role="alert" className="text-sm text-destructive">
               리뷰를 더 불러오지 못했습니다. 다시 눌러 주세요.
             </p>
@@ -117,7 +125,7 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
               variant="outline"
               className="self-center"
               disabled={reviews.isFetching}
-              onClick={() => void reviews.fetchNextPage()}
+              onClick={() => void more()}
             >
               리뷰 더 보기
             </Button>
