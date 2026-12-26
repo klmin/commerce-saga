@@ -13,7 +13,7 @@ export function NotFoundPage({ embedded = false }: { embedded?: boolean }) {
       </Button>
     </div>
   );
-  return embedded ? body : <Page>{body}</Page>;
+  return embedded ? body : <Page title="페이지를 찾을 수 없습니다">{body}</Page>;
 }
 
 /** 화면을 그리다 난 오류 (라우터 errorElement) */
