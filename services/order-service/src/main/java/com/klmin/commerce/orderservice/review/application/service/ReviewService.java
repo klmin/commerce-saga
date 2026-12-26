@@ -4,6 +4,7 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import com.klmin.commerce.orderservice.common.error.DomainValidationException;
 import com.klmin.commerce.orderservice.order.application.port.in.CheckPurchaseUseCase;
 import com.klmin.commerce.orderservice.review.application.NotPurchasedException;
+import com.klmin.commerce.orderservice.review.application.ReplyNotAllowedException;
 import com.klmin.commerce.orderservice.review.application.ReviewHiddenException;
 import com.klmin.commerce.orderservice.review.application.ReviewNotFoundException;
 import com.klmin.commerce.orderservice.review.application.port.in.ModerateReviewsUseCase;
@@ -14,6 +15,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuer
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.application.port.out.ReviewPort;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Clock;
 import java.util.List;
@@ -96,6 +98,23 @@ class ReviewService implements ReadReviewsUseCase, MyReviewUseCase, ModerateRevi
     @Transactional
     public void setHidden(UUID reviewId, boolean hidden, UUID adminId) {
         if (!reviews.setHidden(reviewId, hidden, adminId, clock.instant())) {
+            throw new ReviewNotFoundException(reviewId);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void reply(UUID reviewId, ReviewReply reply, UUID adminId) {
+        if (reviews.saveReply(reviewId, reply, adminId, clock.instant())) {
+            return;
+        }
+        throw reviews.exists(reviewId) ? new ReplyNotAllowedException() : new ReviewNotFoundException(reviewId);
+    }
+
+    @Override
+    @Transactional
+    public void deleteReply(UUID reviewId) {
+        if (!reviews.deleteReply(reviewId)) {
             throw new ReviewNotFoundException(reviewId);
         }
     }

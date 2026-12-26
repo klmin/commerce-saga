@@ -5,6 +5,7 @@ import { api } from "@commerce/bff/api";
 // 리뷰 관리 (order-service /admin/reviews, ADR 0051)
 
 export const REVIEWS_SIZE = 20;
+export const MAX_REPLY_LENGTH = 1_000;
 
 const page = z.object({
   items: z.array(
@@ -16,6 +17,7 @@ const page = z.object({
       body: z.string(),
       updatedAt: z.string(),
       hidden: z.boolean(),
+      reply: z.object({ body: z.string(), repliedAt: z.string() }).nullish(),
     }),
   ),
   hasNext: z.boolean(),
@@ -33,4 +35,16 @@ export async function setReviewHidden(id: string, hidden: boolean): Promise<void
   await api<unknown>(`/api/admin/reviews/${encodeURIComponent(id)}/hidden`, {
     method: hidden ? "PUT" : "DELETE",
   });
+}
+
+/** 판매자 답글을 쓰거나 고친다 (ADR 0053) */
+export async function saveReply(id: string, body: string): Promise<void> {
+  await api<unknown>(`/api/admin/reviews/${encodeURIComponent(id)}/reply`, {
+    method: "PUT",
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function deleteReply(id: string): Promise<void> {
+  await api<unknown>(`/api/admin/reviews/${encodeURIComponent(id)}/reply`, { method: "DELETE" });
 }

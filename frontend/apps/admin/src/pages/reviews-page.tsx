@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 
 import { type AdminReview, reviewsPage, setReviewHidden } from "@/api/reviews";
+import { ReviewReplyEditor } from "@/components/review-reply";
 import { failureMessage, formatTime, pageNumber } from "@/lib/format";
 import { useCustomerNames, useProductNames } from "@/lib/names";
 
@@ -22,7 +23,8 @@ export function ReviewsPage() {
     <Page>
       <Section title="리뷰 관리">
         <p className="text-sm text-muted-foreground">
-          숨긴 리뷰는 상품 화면과 평점에서 빠지고, 쓴 회원이 고치거나 지울 수 없습니다.
+          숨긴 리뷰는 상품 화면과 평점에서 빠지고, 쓴 회원이 고치거나 지울 수 없습니다. 답글은 상품
+          화면의 리뷰 아래에 &quot;판매자 답글&quot;로 보입니다.
         </p>
         {reviews.isError ? (
           <LoadError error={reviews.error} retry={() => void reviews.refetch()} />
@@ -76,7 +78,7 @@ function ReviewRow({
   });
   return (
     <li className="flex items-start justify-between gap-4 py-3">
-      <div className={`flex min-w-0 flex-col gap-1 ${review.hidden ? "opacity-60" : ""}`}>
+      <div className={`flex min-w-0 flex-1 flex-col gap-1 ${review.hidden ? "opacity-60" : ""}`}>
         <div className="flex flex-wrap items-center gap-x-3">
           <Stars value={review.rating} />
           <Link to={`/products/${review.productId}`} className="font-medium hover:underline">
@@ -90,6 +92,7 @@ function ReviewRow({
         <p className="text-xs text-muted-foreground">
           {customer} · {formatTime(review.updatedAt)}
         </p>
+        <ReviewReplyEditor review={review} />
       </div>
       <Button
         type="button"

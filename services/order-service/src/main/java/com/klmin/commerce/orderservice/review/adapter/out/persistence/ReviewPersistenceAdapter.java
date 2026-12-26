@@ -4,6 +4,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.application.port.out.ReviewPort;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,7 +21,7 @@ import org.springframework.stereotype.Component;
 class ReviewPersistenceAdapter implements ReviewPort {
 
     private static final String COLUMNS =
-            "id, product_id, user_id, rating, body, created_at, updated_at, hidden_at is not null as hidden,"
+            "id, product_id, user_id, rating, body, created_at, updated_at, hidden_at is not null as hidden, reply_body, replied_at,"
                     + " (select count(*) from review_helpfuls h where h.review_id = reviews.id) as helpful";
 
     private final JdbcClient jdbc;
@@ -116,6 +117,30 @@ class ReviewPersistenceAdapter implements ReviewPort {
         return (hidden ? update.param("now", Timestamp.from(now)).param("admin", adminId) : update).update() == 1;
     }
 
+    @Override
+    public boolean exists(UUID reviewId) {
+        return jdbc.sql("select exists (select 1 from reviews where id = ?)")
+                .param(reviewId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    @Override
+    public boolean saveReply(UUID reviewId, ReviewReply reply, UUID adminId, Instant now) {
+        return jdbc.sql("update reviews set reply_body = ?, replied_at = ?, replied_by = ? where id = ? and body <> ''")
+                        .params(reply.body(), Timestamp.from(now), adminId, reviewId)
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public boolean deleteReply(UUID reviewId) {
+        return jdbc.sql("update reviews set reply_body = null, replied_at = null, replied_by = null where id = ?")
+                        .param(reviewId)
+                        .update()
+                == 1;
+    }
+
     private static ReviewResult review(ResultSet rs, int n) throws SQLException {
         return new ReviewResult(
                 rs.getObject("id", UUID.class),
@@ -126,6 +151,14 @@ class ReviewPersistenceAdapter implements ReviewPort {
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
                 rs.getBoolean("hidden"),
-                rs.getLong("helpful"));
+                rs.getLong("helpful"),
+                reply(rs));
+    }
+
+    private static ReviewResult.Reply reply(ResultSet rs) throws SQLException {
+        String body = rs.getString("reply_body");
+        return body == null
+                ? null
+                : new ReviewResult.Reply(body, rs.getTimestamp("replied_at").toInstant());
     }
 }
