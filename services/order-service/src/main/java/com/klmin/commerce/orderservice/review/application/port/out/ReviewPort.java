@@ -3,6 +3,7 @@ package com.klmin.commerce.orderservice.review.application.port.out;
 import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
 import java.util.List;
@@ -28,4 +29,12 @@ public interface ReviewPort {
 
     /** 없는 리뷰면 false */
     boolean setHidden(UUID reviewId, boolean hidden, UUID adminId, Instant now);
+
+    boolean exists(UUID reviewId);
+
+    /** 글이 있는 리뷰가 아니면 false */
+    boolean saveReply(UUID reviewId, ReviewReply reply, UUID adminId, Instant now);
+
+    /** 없는 리뷰면 false */
+    boolean deleteReply(UUID reviewId);
 }

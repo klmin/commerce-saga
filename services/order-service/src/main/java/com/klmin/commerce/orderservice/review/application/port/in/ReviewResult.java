@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** @param helpful "도움돼요"를 누른 회원 수 (ADR 0052) */
+/** @param helpful "도움돼요"를 누른 회원 수 (ADR 0052). @param reply 판매자 답글, 없으면 null */
 public record ReviewResult(
         UUID id,
         UUID productId,
@@ -14,7 +14,11 @@ public record ReviewResult(
         Instant createdAt,
         Instant updatedAt,
         boolean hidden,
-        long helpful) {
+        long helpful,
+        Reply reply) {
+
+    /** 답글과 쓰거나 마지막으로 고친 시각 (ADR 0053). 답글을 쓴 관리자는 밖으로 내보내지 않는다 */
+    public record Reply(String body, Instant repliedAt) {}
 
     public record Page(List<ReviewResult> items, boolean hasNext) {}
 

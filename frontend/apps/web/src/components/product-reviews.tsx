@@ -31,6 +31,9 @@ const SORTS: readonly [ReviewSort, string][] = [
   ["helpful", "도움순"],
 ];
 
+const koreanDate = (at: string) =>
+  new Date(at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
+
 const count = (n: number) => n.toLocaleString("ko-KR");
 
 /** 상품 상세의 평점과 리뷰 (ADR 0051). 못 읽어도 위의 주문 버튼은 그대로 쓸 수 있다 */
@@ -276,12 +279,21 @@ function ReviewList({ productId, items }: { productId: ProductId; items: Product
               {names.data?.[r.userId] ?? (names.isPending ? "" : `회원 #${shortId(r.userId)}`)}
             </span>
             <span className="text-muted-foreground">
-              {new Date(r.createdAt).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}
+              {koreanDate(r.createdAt)}
               {r.edited && " (고침)"}
             </span>
           </div>
           <p className="max-w-prose leading-relaxed break-words whitespace-pre-line">{r.body}</p>
           <HelpfulButton productId={productId} review={r} />
+          {r.reply && (
+            <div className="mt-2 flex max-w-prose flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
+              <p className="flex flex-wrap gap-x-3">
+                <span className="font-medium">판매자 답글</span>
+                <span className="text-muted-foreground">{koreanDate(r.reply.repliedAt)}</span>
+              </p>
+              <p className="leading-relaxed break-words whitespace-pre-line">{r.reply.body}</p>
+            </div>
+          )}
         </li>
       ))}
     </ul>

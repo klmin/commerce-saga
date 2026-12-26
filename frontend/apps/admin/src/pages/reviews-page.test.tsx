@@ -12,6 +12,7 @@ afterEach(() => vi.unstubAllGlobals());
 it("별점만 남긴 평가까지 보이고, 숨기면 숨김 표시와 다시 보이기 버튼으로 바뀐다", async () => {
   const hidden = new Set<string>();
   const sent: string[] = [];
+  const reply = { body: "죄송합니다", repliedAt: "2026-12-26T00:00:00Z" };
   const review = (n: number, body: string) => ({
     id: id(n),
     productId: id(10),
@@ -20,6 +21,7 @@ it("별점만 남긴 평가까지 보이고, 숨기면 숨김 표시와 다시 �
     body,
     updatedAt: "2026-12-25T00:00:00Z",
     hidden: hidden.has(id(n)),
+    reply: n === 1 ? reply : null,
   });
   vi.stubGlobal(
     "fetch",
@@ -59,6 +61,10 @@ it("별점만 남긴 평가까지 보이고, 숨기면 숨김 표시와 다시 �
   expect(await within(bad).findByText(/^단골 ·/)).toBeInTheDocument();
   expect(within(starsOnly).getByText("별점만 남긴 평가")).toBeInTheDocument();
   expect(within(starsOnly).getByRole("img", { name: "5점 만점에 5.0점" })).toBeInTheDocument();
+
+  // 글이 없는 평가에는 답글을 달지 않는다
+  expect(within(bad).getByText("죄송합니다")).toBeInTheDocument();
+  expect(within(starsOnly).queryByRole("button", { name: /답글/ })).not.toBeInTheDocument();
 
   fireEvent.click(within(bad).getByRole("button", { name: "숨기기" }));
   expect(await within(bad).findByText("숨김")).toBeInTheDocument();
