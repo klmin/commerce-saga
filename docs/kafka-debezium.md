@@ -124,7 +124,7 @@ product_db.products 의 행 변경 (outbox 없이 테이블 그대로)
 
 공통 설정:
 - `plugin.name: pgoutput`: Postgres 기본 논리 복제 플러그인
-- `snapshot.mode: initial`: 처음 등록할 때 한 번 스냅샷을 뜬다. outbox 는 비어 있어 사실상 건너뛴다
+- `snapshot.mode`: outbox 는 `no_data`(스냅샷 없이 slot 의 위치부터 읽는다. `initial` 이면 첫 offset 을 저장하기 전에 재시작할 때 메시지를 잃는다, [ADR 0004](adr/0004-debezium-outbox-relay.md) 위험 5), `product-cdc` 는 `initial`(처음 등록할 때 기존 상품을 보낸다)
 - `publication.autocreate.mode: filtered`: 지정한 테이블만 publication 에 넣는다
 - `heartbeat.interval.ms: 10000`: `pg_logical_emit_message` 로 10초마다 WAL 에 표시를 남긴다. 트래픽이 없는 DB 에서도 slot 이 앞으로 가서 WAL 이 쌓이지 않는다([시나리오 5](scenarios/05-connector-outage.md))
 - `poll.interval.ms: 100`

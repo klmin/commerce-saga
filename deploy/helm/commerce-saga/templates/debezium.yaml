@@ -75,7 +75,8 @@ spec:
     slot.name: {{ $svc.db }}_outbox_slot
     publication.name: {{ $svc.db }}_outbox_pub
     publication.autocreate.mode: filtered
-    snapshot.mode: initial
+    # initial 이면 첫 offset 을 저장하기 전에 다시 뜬 커넥터가 slot 이 아니라 현재 위치부터 읽어 그 사이 메시지를 잃는다 (ADR 0004 위험 5)
+    snapshot.mode: no_data
     poll.interval.ms: 100
     # 트래픽이 없는 DB 의 slot 위치를 앞으로 옮긴다 (시나리오 5)
     heartbeat.interval.ms: 10000

@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #351 | 커넥터를 처음 연결하는 도중에 Connect 가 죽으면 outbox 메시지를 잃던 문제: outbox 커넥터를 `snapshot.mode=no_data` 로 ([ADR 0004](adr/0004-debezium-outbox-relay.md) 위험 5, [시나리오 5b](scenarios/05-connector-outage.md)). Debezium relay(k8s)만 해당하고 EC2 는 스케줄러 relay 라 영향 없음 |
 | #350 | [ADR 0054](adr/0054-rating-sort.md) 별점순·리뷰 많은 순: order-service `product_ratings`(V19) → 새 토픽 `review.events` → search 색인(`sort=rating`·`reviews`), 이미 있는 리뷰는 맞추기 스케줄러가 채움, EC2 배포가 토픽을 먼저 만듦 |
 | #348 | [ADR 0053](adr/0053-review-reply.md) 판매자 답글: 리뷰마다 하나(order V18), `/admin/reviews/{id}/reply`, 관리자 "리뷰 관리"에서 쓰기·고치기·지우기, 상품 화면의 리뷰 아래에 표시 |
 | #347 | [ADR 0052](adr/0052-review-helpful.md) 리뷰 "도움돼요": order-service `review_helpfuls`(V17)·`/reviews/{id}/helpful`, 리뷰 도움순 정렬, 상품 화면의 버튼, 처리방침 |
@@ -370,7 +371,7 @@ PR 두 개로 나눴다. 3-C-1(relay 교체, PR #20), 3-C-2(시나리오·ADR) �
 - replication 권한: `infra/postgres/init`에서 서비스 계정에 `alter role … with replication` (up 때마다 다시 적용, 멱등). 접속 DB가 자기 DB로만 허용돼 다른 서비스 WAL은 못 읽는다
 - 모드 전환: `outbox.relay.enabled`(`OUTBOX_RELAY_ENABLED`). false면 스케줄러가 꺼지고 `OutboxWriter`가 **같은 트랜잭션에서 넣고 바로 지운다**. Debezium은 WAL의 INSERT를 발행하고 DELETE는 Event Router가 버린다. 롤백되면 WAL에도 없다 (`OutboxWriterIntegrationTest`가 test_decoding slot으로 확인)
 - 헤더: Connect 헤더 변환기를 `SimpleHeaderConverter`로 고정해 `id`·`type`이 **따옴표 없는 문자열**로 나간다(로컬에서 kafka-console-consumer로 확인). 그래서 컨슈머 코드는 그대로다. `JsonConverter`로 두면 `"\"…\""`가 되어 `type` 매칭까지 깨지므로 바꾸지 않는다. Debezium이 `__debezium.context.*` 헤더를 더 붙이지만 컨슈머는 무시한다
-- `snapshot.mode=initial`: 커넥터를 처음 등록할 때 outbox에 남은 행(스케줄러 모드에서 아직 못 보낸 것)도 발행된다(로컬에서 확인). 그 행은 테이블에 남으므로 전환 후 확인하고 지운다
+- `snapshot.mode`: 처음에는 `initial`이었으나 메시지를 잃을 수 있어 `no_data`로 바꿨다(2026-12-26, ADR 0004 위험 5). 커넥터를 만들기 전에 outbox에 남은 행은 스케줄러가 보낸다
 - e2e matrix `saga (scheduler)` / `saga (debezium)`: 같은 시나리오 0·1·3·6·8 + IDOR. debezium 모드는 끝에 outbox 0행 + 커넥터 RUNNING + slot 활성을 확인해 스케줄러가 아니라 Debezium이 발행했음을 보인다
 
 **3-C-2에서 한 것 (결정·확인 사항)**
@@ -999,6 +1000,7 @@ OUTBOX_RELAY_ENABLED=false ./gradlew :services:order-service:bootRun   # 네 서
 scripts/register-connectors.sh                              # 서비스가 한 번 떠서 outbox 테이블이 생긴 뒤. RUNNING 까지 기다림
 scripts/register-connectors.sh status                       # 커넥터·태스크 상태 (Kafka UI 의 Kafka Connect 메뉴에서도 보인다)
 scripts/smoke-connector-outage.sh                           # 시나리오 5 (커넥터 stop → 주문 → resume)
+scripts/smoke-connector-first-start.sh                      # 시나리오 5b (첫 offset 저장 전에 Connect 강제 종료)
 scripts/measure-relay.sh                                    # 시나리오 7 (두 모드에서 각각 돌려 비교)
 ```
 
@@ -1010,7 +1012,7 @@ scripts/measure-relay.sh                                    # 시나리오 7 (�
 - 순서: 서비스 기동(Flyway가 outbox 생성) → 커넥터 등록 → 트래픽. 이 모드는 outbox를 넣고 바로 지우므로 **slot이 생기기 전에 쓴 메시지는 발행되지 않는다**. slot이 없으면 서비스가 기동 때 WARN을 남긴다(`DebeziumSlotCheck`)
 - 커넥터를 등록한 채로 서비스를 스케줄러 모드로 띄우면 두 relay가 같은 메시지를 두 번 보낸다(id 같음 → 컨슈머가 걸러 결과는 같지만 의도한 상태가 아님). 로컬에서 모드를 바꿀 때는 서비스를 모두 내리고 `down -v`로 새로 시작하는 게 가장 단순하다
 - 모드는 기동 때 정해진다(`@ConditionalOnProperty`, `OutboxWriter`). 서비스를 내리지 않고 바꾸려면 인스턴스를 하나씩 재시작하는 롤링이 되고, 그동안 두 모드가 섞인다. 규칙 하나: **`false` 인스턴스가 하나라도 떠 있거나, 그 인스턴스들이 쓴 메시지를 커넥터가 아직 다 발행하지 못한 동안 커넥터(와 slot)를 지우지 않는다.** 그 인스턴스는 넣고 바로 지우므로 WAL을 읽는 커넥터만 발행할 수 있다. 겹치는 구간의 중복은 컨슈머가 거른다
-  - 스케줄러 → Debezium: 커넥터 등록 → 인스턴스를 하나씩 `false`로 교체 → outbox 0행 확인
+  - 스케줄러 → Debezium: 커넥터 등록 → 인스턴스를 하나씩 `false`로 교체 → 마지막 `true` 인스턴스는 outbox 0행을 확인한 뒤 내린다(커넥터는 등록 전부터 있던 행을 보내지 않는다, ADR 0004 위험 5)
   - Debezium → 스케줄러: 커넥터를 둔 채 인스턴스를 하나씩 `true`로 교체 → `false` 인스턴스가 모두 정상 종료된 뒤(진행 중 트랜잭션 완료) 그 서비스 DB에서 기준 위치를 기록: `select pg_current_wal_lsn()` → 커넥터가 그 위치까지 발행·확인할 때까지 기다림: `select confirmed_flush_lsn >= '<기준 위치>'::pg_lsn from pg_replication_slots where slot_name = '<서비스>_outbox_slot'` 이 `t` (heartbeat 10초마다 위치가 앞으로 간다) → 커넥터 삭제(`curl -X DELETE localhost:8088/connectors/<이름>`), 필요하면 아래처럼 slot 삭제
   - 적체가 "줄어드는 것"만 보고 지우면 안 된다. 일부만 읽은 상태일 수 있고, 남은 메시지는 outbox 행이 이미 지워져 스케줄러도 되살리지 못한다
   - 거꾸로(커넥터·slot을 먼저 지우고 인스턴스 교체) 하면 아직 `false`인 인스턴스가 그사이 쓴 메시지는 outbox에도 WAL을 읽을 slot에도 없어 **사라진다**

@@ -209,6 +209,11 @@ jobs:
         if: matrix.relay == 'debezium'
         run: bash scripts/smoke-connector-outage.sh
 
+      # 커넥터를 처음 연결하는 도중(첫 offset 저장 전)에 Connect 가 죽어도 slot 의 위치부터 읽는지 (ADR 0004 위험 5)
+      - name: 커넥터 첫 연결 중 강제 종료, 유실 0 (시나리오 5b)
+        if: matrix.relay == 'debezium'
+        run: bash scripts/smoke-connector-first-start.sh
+
       # 검증이 아니라 측정. 두 모드의 결과를 로그로 남겨 ADR 0004 근거로 쓴다
       - name: relay 지연·DB 부하 측정 (시나리오 7)
         run: bash scripts/measure-relay.sh
