@@ -6,7 +6,7 @@ name: compose
 on:
   push:
     branches: [main]
-    paths: ['infra/**', 'frontend/**', 'services/**', 'libs/**', 'build-logic/**', 'deploy/docker/**', 'scripts/smoke-bff-login.sh', 'scripts/smoke-redis-outage.sh', 'scripts/smoke-bearer-revocation.sh', 'scripts/lib/smoke-check.sh', 'scripts/lib/bff.sh', 'scripts/lib/auth.sh', 'scripts/lib/users.sh', '.github/workflows/compose.yml']
+    paths: ['infra/**', 'frontend/**', 'services/**', 'libs/**', 'build-logic/**', 'deploy/docker/**', 'scripts/register-connectors.sh', 'scripts/smoke-bff-login.sh', 'scripts/smoke-redis-outage.sh', 'scripts/smoke-bearer-revocation.sh', 'scripts/lib/smoke-check.sh', 'scripts/lib/bff.sh', 'scripts/lib/auth.sh', 'scripts/lib/users.sh', '.github/workflows/compose.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -58,11 +58,12 @@ jobs:
             http://localhost/auth/signin -H 'X-Forwarded-Prefix: /evil'
           BASE_URL=http://localhost bash scripts/smoke-bff-login.sh
 
-      - name: 상품 CDC 커넥터·검색 색인
+      - name: 커넥터(outbox·상품 CDC)·검색 색인
         run: |
-          # connectors-init 이 product-cdc 를 등록했고, 시드 상품이 검색 색인까지 온다
+          # connectors-init 이 outbox 여섯 개와 product-cdc 를 등록했고, 시드 상품이 검색 색인까지 온다
           [ "$($COMPOSE ps -a --format '{{.ExitCode}}' connectors-init)" = 0 ]
-          CONNECT_URL=http://localhost:8088 CONNECTORS=product-cdc bash scripts/register-connectors.sh status | grep -q 'product-cdc: RUNNING RUNNING'
+          bash scripts/register-connectors.sh status | tee "$RUNNER_TEMP/connectors"
+          [ "$(grep -c ': RUNNING RUNNING' "$RUNNER_TEMP/connectors")" = 7 ]
           for i in $(seq 1 60); do
             curl -sf 'http://localhost/api/search/products?q=%EB%A7%88%EC%9A%B0' | grep -q '"id":' && exit 0
             sleep 2

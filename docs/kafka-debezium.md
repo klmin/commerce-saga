@@ -4,7 +4,7 @@
 
 | 문서 | 다루는 것 |
 |---|---|
-| **이 문서** | 메시지를 **어떻게** 실어 나르나: 보내는 쪽 outbox → Debezium(compose·EC2 는 스케줄러) → 토픽 → 받는 쪽 멱등·DLT |
+| **이 문서** | 메시지를 **어떻게** 실어 나르나: 보내는 쪽 outbox → Debezium(스케줄러는 옵션) → 토픽 → 받는 쪽 멱등·DLT |
 | [saga-orchestration-kafka.md](saga-orchestration-kafka.md) | Kafka 로 **무엇을 어떤 순서로** 주고받나: 주문 Saga 의 커맨드·응답, 보상, 타임아웃 |
 
 이 문서는 메시지의 종류나 순서와 상관없이 같다. 어떤 메시지든 outbox 에 쓰이면 같은 길로 간다.
@@ -153,7 +153,7 @@ outbox 를 Kafka 로 옮기는 방법(relay)은 두 가지가 있고, 같은 out
 | 환경 | relay | 설정 |
 |---|---|---|
 | EKS (배포 기준) | Debezium (Strimzi `KafkaConnect` + 서비스별 `KafkaConnector`) | 서비스는 `OUTBOX_RELAY_ENABLED=false`. outbox 는 넣고 바로 지운다 |
-| compose 전체 실행 (`infra/docker-compose.app.yml`, EC2 포함) | 서비스의 스케줄러 relay | `connectors-init` 은 `product-cdc` 만 등록한다. 스케줄러가 200ms 마다 `FOR UPDATE SKIP LOCKED` 로 읽어 보내고, Kafka ack 를 받은 뒤 지운다 |
+| compose 전체 실행 (`infra/docker-compose.app.yml`, EC2 포함) | Debezium | `connectors-init` 이 커넥터 7개를 등록한다. `OUTBOX_RELAY_ENABLED=true` 를 넣으면 스케줄러 relay: `product-cdc` 만 등록하고, 스케줄러가 200ms 마다 `FOR UPDATE SKIP LOCKED` 로 읽어 보내고 Kafka ack 를 받은 뒤 지운다 |
 | 로컬 개발 (인프라만 띄우고 서비스는 IDE) | 기본 스케줄러. Debezium 으로 바꾸려면 `OUTBOX_RELAY_ENABLED=false` 로 띄우고 `scripts/register-connectors.sh` | |
 
 두 방식을 비교한 결과는 [시나리오 7](scenarios/07-relay-comparison.md) 에 있다.

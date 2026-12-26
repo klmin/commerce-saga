@@ -28,6 +28,8 @@ x-service: &service
 
 x-env: &env
   KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  # outbox relay (ADR 0004). 기본은 Debezium: connectors-init 이 커넥터를 등록한다. true 면 서비스의 스케줄러가 보낸다
+  OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-false}
   # 토큰 iss = 브라우저가 가는 SAS 공개 주소. 서비스·Gateway 는 문자열로 검증하고 공개키는 내부 주소에서 받는다
   AUTH_ISSUER: ${PUBLIC_AUTH_URL:-http://auth.localhost}
   AUTH_INTERNAL_URL: http://auth-service:8086
@@ -111,12 +113,19 @@ services:
       # 로그인 실패를 셀 클라이언트 IP: X-Forwarded-For 를 믿을 앞단 = Caddy. compose 네트워크 대역 (ADR 0032)
       AUTH_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1
 
-  # 검색용 상품 테이블 CDC 커넥터 등록 (ADR 0010). outbox 는 서비스의 스케줄러 relay 라 product-cdc 만.
-  # product-service 의 Flyway 가 products 테이블을 만든 뒤에 등록한다(publication 이 테이블 기준). 다시 띄워도 된다(PUT, 멱등)
+  # Debezium 커넥터 등록: 서비스별 outbox(ADR 0004)와 검색용 상품 테이블 CDC(ADR 0010). 스케줄러 relay 면 product-cdc 만.
+  # 서비스의 Flyway 가 테이블을 만든 뒤에 등록한다(publication 이 테이블 기준). 다시 띄워도 된다(PUT, 멱등).
+  # 등록 전의 outbox 쓰기는 롤백되므로 밖의 요청을 받는 caddy(EC2 는 gateway)가 이것을 기다린다
   connectors-init:
     image: curlimages/curl:8.24.0
     depends_on:
       connect: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+      coupon-service: { condition: service_healthy }
+      inventory-service: { condition: service_healthy }
+      order-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+      point-service: { condition: service_healthy }
       product-service: { condition: service_healthy }
     volumes:
       - ../scripts/register-connectors.sh:/work/register-connectors.sh:ro
@@ -125,7 +134,7 @@ services:
     environment:
       CONNECT_URL: http://connect:8083
       CONNECTOR_DIR: /work/connect
-      CONNECTORS: product-cdc
+      OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-false}
       TIMEOUT_SECONDS: 120
     entrypoint: ["sh", "/work/register-connectors.sh"]
     restart: "no"

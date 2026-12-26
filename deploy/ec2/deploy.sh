@@ -6,7 +6,7 @@
 # 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
 #    토스 비밀 키(payment_gateway = toss 일 때, ADR 0043)와 소셜 로그인 client secret(ADR 0044)은 SecureString 파라미터에서 따로
 # 2. GHCR 에서 앱 이미지를 받는다 (public 패키지라 로그인 없음). 인프라 이미지는 버전 고정이라 받지 않는다
-# 3. 새 토픽을 만들고, 설정이 바뀐 앱 서비스만 롤링한다 (rollout.sh): 하나 더 띄워 healthy 가 되면 옛 것을 내린다
+# 3. 새 토픽과 outbox 커넥터를 준비하고(outbox-relay.sh), 설정이 바뀐 앱 서비스만 롤링한다 (rollout.sh): 하나 더 띄워 healthy 가 되면 옛 것을 내린다
 #    - 안쪽 서비스: Gateway·서비스가 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다
 #    - Gateway·auth-service: ALB 에 미리 등록해 둔 호스트 포트 둘을 번갈아 쓴다 (ADR 0046)
 # 4. 나머지(처음 배포, 인프라·관측성 설정 변경)는 compose up 으로 맞춘다. 인프라 재생성은 무중단이 아니다
@@ -151,6 +151,10 @@ if [ -n "$("${DC[@]}" ps -q --status running kafka)" ]; then
   "${DC[@]}" run --rm -T --no-deps kafka-init
 fi
 
+# shellcheck source=deploy/ec2/outbox-relay.sh
+source deploy/ec2/outbox-relay.sh
+register_outbox_connectors
+
 # shellcheck source=deploy/ec2/rollout.sh
 source deploy/ec2/rollout.sh
 
@@ -166,6 +170,7 @@ done
 # --- 4. 나머지 맞추기 ---
 log "compose up"
 "${DC[@]}" up -d --wait --wait-timeout 900
+resend_leftover_outbox
 
 # 42-2 전 배포가 남긴 Caddy·화면 컨테이너를 내린다(EC2 에서는 띄우지 않는다, ADR 0042). 없으면 아무것도 하지 않는다
 "${DC[@]}" --profile local-edge rm --stop --force caddy web admin auth
@@ -174,4 +179,5 @@ log "compose up"
 docker image prune -af --filter "until=168h" > /dev/null || true
 
 "${DC[@]}" ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
+free -m
 log "끝"
