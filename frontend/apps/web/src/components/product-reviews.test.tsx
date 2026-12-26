@@ -119,6 +119,23 @@ it("평균·평가 수·리뷰 수와 점수별 분포, 닉네임이 붙은 리�
   expect(review.getByText(/고침/)).toBeInTheDocument();
 });
 
+it("판매자 답글은 그 리뷰 아래에 보인다", async () => {
+  items = [
+    {
+      ...(items[0] as object),
+      reply: { body: "고맙습니다", repliedAt: "2026-12-26T00:00:00Z" },
+    },
+    { ...others(0), reply: null },
+  ];
+  open();
+  const [answered, plain] = within(await screen.findByRole("list", { name: "리뷰" })).getAllByRole(
+    "listitem",
+  );
+  expect(within(answered).getByText("판매자 답글")).toBeInTheDocument();
+  expect(within(answered).getByText("고맙습니다")).toBeInTheDocument();
+  expect(within(plain).queryByText("판매자 답글")).not.toBeInTheDocument();
+});
+
 it("닉네임을 못 읽어도 리뷰는 보인다", async () => {
   failNames = true;
   open();

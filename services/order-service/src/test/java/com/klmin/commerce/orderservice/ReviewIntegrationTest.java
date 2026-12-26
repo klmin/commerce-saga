@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.klmin.commerce.orderservice.review.application.NotPurchasedException;
 import com.klmin.commerce.orderservice.review.application.OwnReviewException;
+import com.klmin.commerce.orderservice.review.application.ReplyNotAllowedException;
 import com.klmin.commerce.orderservice.review.application.ReviewHiddenException;
 import com.klmin.commerce.orderservice.review.application.ReviewNotFoundException;
 import com.klmin.commerce.orderservice.review.application.port.in.HelpfulUseCase;
@@ -16,6 +17,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.util.List;
 import java.util.Set;
@@ -203,6 +205,45 @@ class ReviewIntegrationTest {
                         .query(Long.class)
                         .single())
                 .isZero();
+    }
+
+    @Test
+    void 답글은_리뷰마다_하나이고_회원이_고쳐도_남으며_리뷰를_지우면_함께_지워진다() {
+        UUID author = write(4, "글");
+        UUID id = mine.mine(author, product).review().id();
+        moderation.reply(id, new ReviewReply("고맙습니다"), admin);
+        moderation.reply(id, new ReviewReply("다시 고맙습니다"), admin);
+        mine.write(author, product, new ReviewContent(3, "고친 글"));
+
+        ReviewResult shown =
+                reviews.reviews(product, ReviewSort.LATEST, FIRST).items().getFirst();
+        assertThat(shown.body()).isEqualTo("고친 글");
+        assertThat(shown.reply().body()).isEqualTo("다시 고맙습니다");
+
+        moderation.setHidden(id, true, admin);
+        assertThat(reviews.reviews(product, ReviewSort.LATEST, FIRST).items()).isEmpty();
+        moderation.setHidden(id, false, admin);
+        assertThat(mine.mine(author, product).review().reply()).isNotNull();
+
+        moderation.deleteReply(id);
+        moderation.deleteReply(id);
+        assertThat(mine.mine(author, product).review().reply()).isNull();
+
+        moderation.reply(id, new ReviewReply("또 답글"), admin);
+        mine.delete(author, product);
+        mine.write(author, product, new ReviewContent(5, "새 글"));
+        assertThat(mine.mine(author, product).review().reply()).isNull();
+    }
+
+    @Test
+    void 글이_없는_평가와_없는_리뷰에는_답글을_달_수_없다() {
+        ReviewReply reply = new ReviewReply("고맙습니다");
+        UUID starsOnly = mine.mine(write(3, ""), product).review().id();
+        assertThatThrownBy(() -> moderation.reply(starsOnly, reply, admin))
+                .isInstanceOf(ReplyNotAllowedException.class);
+        assertThatThrownBy(() -> moderation.reply(UUID.randomUUID(), reply, admin))
+                .isInstanceOf(ReviewNotFoundException.class);
+        assertThatThrownBy(() -> moderation.deleteReply(UUID.randomUUID())).isInstanceOf(ReviewNotFoundException.class);
     }
 
     private UUID write(int rating, String body) {

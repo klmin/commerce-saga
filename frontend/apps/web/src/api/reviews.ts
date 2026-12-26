@@ -31,6 +31,8 @@ const productReviews = z.object({
       edited: z.boolean(),
       /** "도움돼요"를 누른 회원 수 (ADR 0052). 배포 중 옛 서버의 응답에는 없다 */
       helpful: z.number().int().default(0),
+      /** 판매자 답글 (ADR 0053) */
+      reply: z.object({ body: z.string(), repliedAt: z.string() }).nullish(),
     }),
   ),
   hasNext: z.boolean(),

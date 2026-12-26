@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.klmin.commerce.orderservice.common.config.SecurityConfig;
 import com.klmin.commerce.orderservice.review.application.NotPurchasedException;
 import com.klmin.commerce.orderservice.review.application.OwnReviewException;
+import com.klmin.commerce.orderservice.review.application.ReplyNotAllowedException;
 import com.klmin.commerce.orderservice.review.application.ReviewHiddenException;
 import com.klmin.commerce.orderservice.review.application.ReviewNotFoundException;
 import com.klmin.commerce.orderservice.review.application.port.in.HelpfulUseCase;
@@ -26,6 +27,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
 import java.util.List;
@@ -64,7 +66,17 @@ class ReviewControllerTest {
     HelpfulUseCase helpfuls;
 
     private static ReviewResult review(boolean hidden) {
-        return new ReviewResult(REVIEW, pid(1), uid(1), 4, "좋아요", AT, AT.plusSeconds(1), hidden, 7);
+        return new ReviewResult(
+                REVIEW,
+                pid(1),
+                uid(1),
+                4,
+                "좋아요",
+                AT,
+                AT.plusSeconds(1),
+                hidden,
+                7,
+                new ReviewResult.Reply("고맙습니다", AT));
     }
 
     @Test
@@ -86,6 +98,8 @@ class ReviewControllerTest {
                 .andExpect(jsonPath("$.items[0].userId").value(uid(1).toString()))
                 .andExpect(jsonPath("$.items[0].edited").value(true))
                 .andExpect(jsonPath("$.items[0].helpful").value(7))
+                .andExpect(jsonPath("$.items[0].reply.body").value("고맙습니다"))
+                .andExpect(jsonPath("$.items[0].reply.length()").value(2))
                 .andExpect(jsonPath("$.hasNext").value(true));
     }
 
@@ -194,6 +208,45 @@ class ReviewControllerTest {
         mvc.perform(delete(hidden).with(admin())).andExpect(status().isNoContent());
         verify(moderation).setHidden(REVIEW, true, uid(9));
         verify(moderation).setHidden(REVIEW, false, uid(9));
+    }
+
+    @Test
+    void 답글은_관리자만_쓰고_지운다() throws Exception {
+        String path = "/admin/reviews/" + REVIEW + "/reply";
+        String body = "{\"body\": \" 고맙습니다 \"}";
+        mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(path)
+                        .with(user())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete(path).with(user())).andExpect(status().isForbidden());
+        for (String bad : List.of("{}", "{\"body\": \"  \"}", "{\"body\": \"" + "가".repeat(1001) + "\"}")) {
+            mvc.perform(put(path)
+                            .with(admin())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(bad))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(moderation);
+
+        ReviewReply reply = new ReviewReply("고맙습니다");
+        mvc.perform(put(path)
+                        .with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete(path).with(admin())).andExpect(status().isNoContent());
+        verify(moderation).reply(REVIEW, reply, uid(9));
+        verify(moderation).deleteReply(REVIEW);
+
+        willThrow(new ReplyNotAllowedException()).given(moderation).reply(REVIEW, reply, uid(9));
+        mvc.perform(put(path)
+                        .with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isUnprocessableContent());
     }
 
     private static RequestPostProcessor user() {

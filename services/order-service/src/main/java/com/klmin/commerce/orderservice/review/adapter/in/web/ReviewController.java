@@ -121,7 +121,14 @@ class ReviewController {
     }
 
     record ReviewResponse(
-            UUID id, UUID userId, int rating, String body, Instant createdAt, boolean edited, long helpful) {
+            UUID id,
+            UUID userId,
+            int rating,
+            String body,
+            Instant createdAt,
+            boolean edited,
+            long helpful,
+            ReplyResponse reply) {
 
         static ReviewResponse from(ReviewResult r) {
             return new ReviewResponse(
@@ -131,7 +138,13 @@ class ReviewController {
                     r.body(),
                     r.createdAt(),
                     r.updatedAt().isAfter(r.createdAt()),
-                    r.helpful());
+                    r.helpful(),
+                    r.reply() == null
+                            ? null
+                            : new ReplyResponse(r.reply().body(), r.reply().repliedAt()));
         }
     }
+
+    /** 판매자 답글 (ADR 0053) */
+    record ReplyResponse(String body, Instant repliedAt) {}
 }
