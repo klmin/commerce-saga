@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #355 | 의존성 재시도 확인(`scripts/check-gradle-retry.sh`)이 바쁜 러너에서 실패해 main CI·배포가 멈추던 것: 가짜 저장소가 뜰 때까지 60초 기다리고, 안 뜨면 이유를 알리며 실패 |
 | #354 | outbox relay 의 코드 기본값을 Debezium 으로, 스케줄러는 `OUTBOX_RELAY_ENABLED=true` 옵션으로 ([ADR 0004](adr/0004-debezium-outbox-relay.md)). 브라우저 E2E 도 Debezium 으로 돈다 |
 | #353 | 화면 정리: 내역에 보이던 서버 내부 영어 사유·오류 원문, 초까지 나오던 시각, 휴대폰에서 넘치던 상품명·금액·버튼, 주문서의 재고·포인트 초과 안내, 카드 제목 태그·탭 제목, 다크 모드 대비 |
 | #352 | EC2·compose 전체 실행의 outbox 를 스케줄러 대신 Debezium 으로: 배포가 커넥터 등록 → 서비스 롤링 → 남은 행 다시 보내기 순으로 바꾼다(`deploy/ec2/outbox-relay.sh`). `OUTBOX_RELAY_ENABLED=true` 하나로 스케줄러로 되돌린다 ([ADR 0004](adr/0004-debezium-outbox-relay.md)) |
