@@ -285,6 +285,26 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 - 비밀 키는 서버의 `docker inspect payment-service` 에는 보인다(root 만). 서버 셸에 들어올 수 있는 사람은 이미 DB 비밀번호도 본다
 - 되돌리기: `payment_gateway = "fake"` → apply → 다시 배포. 결제 대기 중이던 주문은 화면이 테스트 결제 버튼으로 바뀌고, 토스로 이미 승인된 주문의 취소·환불은 토스로 가지 않는다(가짜 PG 로 간다). 바꾸기 전에 진행 중인 주문이 없을 때 바꾼다
 
+## 경보를 Discord 로 ([ADR 0013](../../docs/adr/0013-observability.md) "경보 전달")
+
+서비스 다운, 환불 실패, 커넥터 중단 같은 경보(ADR 0013 의 경보 표)를 Discord 채널로 받는다. 급한 것(critical)은 바로 보내고 30분마다 다시, 나머지는 2분 모았다가 보낸다. 풀리면 풀렸다고도 보낸다. 켜지 않으면 Grafana 에서만 보인다.
+
+1. Discord 채널 설정 → 연동 → 웹후크 → 새 웹후크 → URL 복사. CI·배포 알림(`notify.yml`)과 채널을 나누는 것이 좋다. 주소를 아는 사람은 누구나 그 채널에 쓸 수 있으므로 비밀값으로 다룬다
+2. Systems Manager → Parameter Store(EC2 와 같은 리전)에 SecureString `/commerce-saga/ec2/discord-webhook-url` 로 넣는다. KMS 키는 기본값(`alias/aws/ssm`)
+3. 인스턴스가 그 값을 읽게 하고 사이트 설정에 이름을 적는다
+   - **Terraform 으로 만든 환경**: `discord_alerts = true` → `terraform apply`
+   - **콘솔로 만든 환경**(실제 사이트): 인스턴스 역할의 `ssm:GetParameter` 정책 `Resource` 에 `arn:aws:ssm:<리전>:<계정>:parameter/commerce-saga/ec2/discord-webhook-url` 을 더하고, **그 다음에** 사이트 설정 파라미터(`app_parameter`) 끝에 한 줄을 더한다
+     ```
+     DISCORD_WEBHOOK_PARAM=/commerce-saga/ec2/discord-webhook-url
+     ```
+4. deploy-ec2 를 다시 돌린다. 로그에 `경보 보내기: Discord` 가 나온다. 파라미터를 못 읽거나 웹훅 주소가 아니면 컨테이너를 바꾸기 전에 멈춘다(값은 출력하지 않는다)
+5. 시험 경보를 보내 본다. 서버 셸(SSM Session Manager, root)에서. 약 5분 뒤 풀렸다는 메시지도 온다
+   ```bash
+   docker exec commerce-saga-alertmanager-1 amtool --alertmanager.url=http://localhost:9093 alert add TestAlert severity=critical --annotation='summary=시험 경보입니다'
+   ```
+
+- 끄기: 사이트 설정의 그 줄을 지우고(Terraform 은 `discord_alerts = false`) 다시 배포
+
 ## 이메일 인증·소셜 로그인 ([ADR 0044](../../docs/adr/0044-social-login-email-verification.md))
 
 기본은 꺼짐: 이메일 없이 가입하고 비밀번호 찾기·소셜 버튼·내 계정 메뉴가 없다. 이메일 인증을 켠 뒤 소셜 회사를 하나씩 더할 수 있다(소셜 가입은 이메일 인증으로 끝난다).
@@ -418,5 +438,5 @@ $(terraform output -raw ssm_grafana)
 - **NAT 는 선택**(`private_app`): EC2 가 밖으로 나가야 하는 곳(GHCR·GitHub·SSM·Debezium 플러그인)이 있어 private 이면 NAT 가 필요하다. 연습·비용 절약이면 public 서브넷 + 보안 그룹(ALB 에서 오는 8000·8001·8086·8087 만)
 - **호스트 방식 + CloudFront 만, Caddy 없음**([ADR 0037](../../docs/adr/0037-ec2-host-mode.md)·[ADR 0042](../../docs/adr/0042-ec2-edge-single-cloudfront-no-caddy.md)): 화면은 S3, 백엔드 입구 둘은 ALB 규칙이 Host 로 나눈다. Caddy 가 하던 앞단 헤더 정리는 CloudFront Function 이 브라우저가 넣은 `X-Forwarded-Host`·`Prefix` 를 지우는 것으로, `X-Forwarded-For`·`Proto` 는 ALB 가 자기 값으로 쓴다(VPC 대역을 믿어 https 가 SAS·Gateway 까지 간다). auth-service 는 EC2 에서 `use-prefix` 를 꺼 `X-Forwarded-Prefix` 를 읽지 않는다. ALB 를 직접 부르면 이 정리를 건너뛰므로 ALB 잠금(`alb_cloudfront_only`)이 필수다
 - **경보 문턱값은 운영 값**: Terraform `alert_profile`(기본 `prod`)이 사이트 설정 `ALERT_PROFILE` 로 간다. 시연용 짧은 값은 `demo`. 값 하나만 바꾸려면 `alert_overrides = { ALERT_CONSUMER_LAG = "5000" }`(이름은 `infra/prometheus/alert-profiles/*.env`) (ADR 0013 "경보 문턱값")
-- **관측성은 같은 인스턴스**: Grafana 는 익명 관리자라 127.0.0.1 에만 열고 SSM 포트 포워딩으로 본다. Prometheus·Loki·Tempo 는 compose 네트워크 안에만. Discord 경보는 아직 잇지 않았다(웹훅 URL 은 비밀값이라 Parameter Store `SecureString` 에 두고 deploy.sh 가 읽어 `DISCORD_WEBHOOK_URL` 로 넘길 자리)
+- **관측성은 같은 인스턴스**: Grafana 는 익명 관리자라 127.0.0.1 에만 열고 SSM 포트 포워딩으로 본다. Prometheus·Loki·Tempo 는 compose 네트워크 안에만. 경보는 위 "경보를 Discord 로" 를 켜면 채널로 간다
 - **Terraform 상태는 로컬 파일**: 혼자 쓰는 연습용. 여럿이면 S3 backend(+ 잠금)로

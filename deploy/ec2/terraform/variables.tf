@@ -135,6 +135,12 @@ variable "alert_overrides" {
   }
 }
 
+variable "discord_alerts" {
+  description = "경보를 Discord 로 보낸다. 웹훅 주소는 outputs discord_webhook_param 의 SecureString 파라미터에 넣는다 (ADR 0013)"
+  type        = bool
+  default     = false
+}
+
 variable "alb_cloudfront_only" {
   description = "ALB 가 우리 CloudFront 를 거친 요청만 받는다(들어오는 대역 = CloudFront 접두사 목록, 비밀 헤더가 없으면 403). 앞단 헤더 정리를 CloudFront 가 하므로 true 여야 plan 이 된다 (ADR 0039·0042)"
   type        = bool
