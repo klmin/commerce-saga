@@ -15,7 +15,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.klmin.commerce.orderservice.common.config.SecurityConfig;
 import com.klmin.commerce.orderservice.review.application.NotPurchasedException;
+import com.klmin.commerce.orderservice.review.application.OwnReviewException;
 import com.klmin.commerce.orderservice.review.application.ReviewHiddenException;
+import com.klmin.commerce.orderservice.review.application.ReviewNotFoundException;
+import com.klmin.commerce.orderservice.review.application.port.in.HelpfulUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.ModerateReviewsUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.MyReviewUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
@@ -23,6 +26,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -56,8 +60,11 @@ class ReviewControllerTest {
     @MockitoBean
     ModerateReviewsUseCase moderation;
 
+    @MockitoBean
+    HelpfulUseCase helpfuls;
+
     private static ReviewResult review(boolean hidden) {
-        return new ReviewResult(REVIEW, pid(1), uid(1), 4, "좋아요", AT, AT.plusSeconds(1), hidden);
+        return new ReviewResult(REVIEW, pid(1), uid(1), 4, "좋아요", AT, AT.plusSeconds(1), hidden, 7);
     }
 
     @Test
@@ -65,7 +72,7 @@ class ReviewControllerTest {
         RatingResult rating = new RatingResult(pid(1), List.of(1L, 0L, 0L, 1L, 1L), 1);
         given(reviews.ratings(Set.of(pid(1), pid(2)))).willReturn(List.of(rating));
         given(reviews.rating(pid(1))).willReturn(rating);
-        given(reviews.reviews(pid(1), new ReviewPageQuery(0, 10)))
+        given(reviews.reviews(pid(1), ReviewSort.LATEST, new ReviewPageQuery(0, 10)))
                 .willReturn(new ReviewResult.Page(List.of(review(false)), true));
 
         mvc.perform(get("/reviews/ratings").param("productIds", pid(1) + "," + pid(2)))
@@ -78,6 +85,7 @@ class ReviewControllerTest {
                 .andExpect(jsonPath("$.rating.average").value(10.0 / 3))
                 .andExpect(jsonPath("$.items[0].userId").value(uid(1).toString()))
                 .andExpect(jsonPath("$.items[0].edited").value(true))
+                .andExpect(jsonPath("$.items[0].helpful").value(7))
                 .andExpect(jsonPath("$.hasNext").value(true));
     }
 
@@ -130,6 +138,42 @@ class ReviewControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"rating\": 1}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void 도움순으로_읽고_모르는_정렬은_400() throws Exception {
+        given(reviews.rating(pid(1))).willReturn(RatingResult.none(pid(1)));
+        given(reviews.reviews(pid(1), ReviewSort.HELPFUL, new ReviewPageQuery(0, 10)))
+                .willReturn(new ReviewResult.Page(List.of(review(false)), false));
+        mvc.perform(get("/reviews").param("productId", pid(1).toString()).param("sort", "helpful"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+        mvc.perform(get("/reviews").param("productId", pid(1).toString()).param("sort", "x"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 도움돼요는_로그인해야_누르고_토큰의_회원으로_남는다() throws Exception {
+        String path = "/reviews/" + REVIEW + "/helpful";
+        String marked = "/reviews/me/" + pid(1) + "/helpful";
+        mvc.perform(put(path)).andExpect(status().isUnauthorized());
+        mvc.perform(delete(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(marked)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(helpfuls);
+
+        given(helpfuls.marked(uid(1), pid(1))).willReturn(List.of(REVIEW));
+        mvc.perform(get(marked).with(user()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reviewIds[0]").value(REVIEW.toString()));
+        mvc.perform(put(path).with(user())).andExpect(status().isNoContent());
+        mvc.perform(delete(path).with(user())).andExpect(status().isNoContent());
+        verify(helpfuls).mark(uid(1), REVIEW);
+        verify(helpfuls).unmark(uid(1), REVIEW);
+
+        willThrow(new OwnReviewException()).given(helpfuls).mark(uid(1), REVIEW);
+        mvc.perform(put(path).with(user())).andExpect(status().isUnprocessableContent());
+        willThrow(new ReviewNotFoundException(REVIEW)).given(helpfuls).mark(uid(1), REVIEW);
+        mvc.perform(put(path).with(user())).andExpect(status().isNotFound());
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.klmin.commerce.orderservice.review.application.port.in;
 
+import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -15,6 +16,6 @@ public interface ReadReviewsUseCase {
     /** 평가가 없으면 0 */
     RatingResult rating(UUID productId);
 
-    /** 글이 있는 리뷰, 최신순 */
-    ReviewResult.Page reviews(UUID productId, ReviewPageQuery query);
+    /** 글이 있는 리뷰 */
+    ReviewResult.Page reviews(UUID productId, ReviewSort sort, ReviewPageQuery query);
 }

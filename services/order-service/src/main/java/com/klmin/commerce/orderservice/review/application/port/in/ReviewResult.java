@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+/** @param helpful "도움돼요"를 누른 회원 수 (ADR 0052) */
 public record ReviewResult(
         UUID id,
         UUID productId,
@@ -12,7 +13,8 @@ public record ReviewResult(
         String body,
         Instant createdAt,
         Instant updatedAt,
-        boolean hidden) {
+        boolean hidden,
+        long helpful) {
 
     public record Page(List<ReviewResult> items, boolean hasNext) {}
 

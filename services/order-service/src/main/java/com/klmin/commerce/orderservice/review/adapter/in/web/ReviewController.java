@@ -1,12 +1,14 @@
 package com.klmin.commerce.orderservice.review.adapter.in.web;
 
 import com.klmin.commerce.orderservice.common.web.CurrentUserId;
+import com.klmin.commerce.orderservice.review.application.port.in.HelpfulUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.MyReviewUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
 import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUseCase;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -32,19 +34,22 @@ class ReviewController {
 
     private final ReadReviewsUseCase reviews;
     private final MyReviewUseCase mine;
+    private final HelpfulUseCase helpfuls;
 
-    ReviewController(ReadReviewsUseCase reviews, MyReviewUseCase mine) {
+    ReviewController(ReadReviewsUseCase reviews, MyReviewUseCase mine, HelpfulUseCase helpfuls) {
         this.reviews = reviews;
         this.mine = mine;
+        this.helpfuls = helpfuls;
     }
 
     /** 상품 하나의 평점과 리뷰 한 쪽 */
     @GetMapping
     ProductReviewsResponse productReviews(
             @RequestParam UUID productId,
+            @RequestParam(defaultValue = "latest") String sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        ReviewResult.Page found = reviews.reviews(productId, new ReviewPageQuery(page, size));
+        ReviewResult.Page found = reviews.reviews(productId, ReviewSort.parse(sort), new ReviewPageQuery(page, size));
         return new ProductReviewsResponse(
                 RatingResponse.from(reviews.rating(productId)),
                 found.items().stream().map(ReviewResponse::from).toList(),
@@ -74,6 +79,26 @@ class ReviewController {
         mine.delete(userId, productId);
     }
 
+    /** 이 상품의 리뷰 가운데 내가 "도움돼요"를 누른 것 (ADR 0052). 공개 응답에는 회원별 값을 넣지 않는다 */
+    @GetMapping("/me/{productId}/helpful")
+    HelpfulResponse helpful(@CurrentUserId UUID userId, @PathVariable UUID productId) {
+        return new HelpfulResponse(helpfuls.marked(userId, productId));
+    }
+
+    @PutMapping("/{reviewId}/helpful")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void markHelpful(@CurrentUserId UUID userId, @PathVariable UUID reviewId) {
+        helpfuls.mark(userId, reviewId);
+    }
+
+    @DeleteMapping("/{reviewId}/helpful")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void unmarkHelpful(@CurrentUserId UUID userId, @PathVariable UUID reviewId) {
+        helpfuls.unmark(userId, reviewId);
+    }
+
+    record HelpfulResponse(List<UUID> reviewIds) {}
+
     record WriteRequest(int rating, String body) {}
 
     record MyReviewResponse(boolean canWrite, MyReview review) {}
@@ -95,7 +120,8 @@ class ReviewController {
         }
     }
 
-    record ReviewResponse(UUID id, UUID userId, int rating, String body, Instant createdAt, boolean edited) {
+    record ReviewResponse(
+            UUID id, UUID userId, int rating, String body, Instant createdAt, boolean edited, long helpful) {
 
         static ReviewResponse from(ReviewResult r) {
             return new ReviewResponse(
@@ -104,7 +130,8 @@ class ReviewController {
                     r.rating(),
                     r.body(),
                     r.createdAt(),
-                    r.updatedAt().isAfter(r.createdAt()));
+                    r.updatedAt().isAfter(r.createdAt()),
+                    r.helpful());
         }
     }
 }
