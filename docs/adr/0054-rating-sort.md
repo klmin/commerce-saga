@@ -32,7 +32,7 @@
 
 ### 4. 배포
 
-- 토픽 자동 생성이 꺼져 있어, 없는 토픽으로 outbox 를 쓰면 order 커넥터가 막히고 주문 Saga 커맨드까지 멈춘다. EC2 배포(`deploy.sh`)가 앱을 롤링하기 전에 토픽을 먼저 만든다. k8s 는 Strimzi `KafkaTopic` 이 만든다
+- 토픽 자동 생성이 꺼져 있어, 없는 토픽으로 outbox 를 쓰면 그 DB 의 relay(EC2 는 스케줄러, k8s 는 Debezium 커넥터)가 막혀 주문 Saga 커맨드까지 멈춘다. EC2 배포(`deploy.sh`)가 앱을 롤링하기 전에 토픽을 먼저 만든다. k8s 는 Strimzi `KafkaTopic` 이 만든다
 - 옛 search-service 는 모르는 정렬 값에 400 을 준다. 서비스가 모두 바뀐 뒤 화면을 올리므로(ADR 0042) 새 정렬은 새 서버에만 간다
 
 ## 고려한 다른 안

@@ -12,7 +12,7 @@
   "slot.name": "payment_outbox_slot",
   "publication.name": "payment_outbox_pub",
   "publication.autocreate.mode": "filtered",
-  "snapshot.mode": "initial",
+  "snapshot.mode": "no_data",
   "poll.interval.ms": "100",
   "heartbeat.interval.ms": "10000",
   "heartbeat.action.query": "select pg_logical_emit_message(false, 'heartbeat', now()::varchar)",
