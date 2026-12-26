@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #350 | [ADR 0054](adr/0054-rating-sort.md) 별점순·리뷰 많은 순: order-service `product_ratings`(V19) → 새 토픽 `review.events` → search 색인(`sort=rating`·`reviews`), 이미 있는 리뷰는 맞추기 스케줄러가 채움, EC2 배포가 토픽을 먼저 만듦 |
 | #348 | [ADR 0053](adr/0053-review-reply.md) 판매자 답글: 리뷰마다 하나(order V18), `/admin/reviews/{id}/reply`, 관리자 "리뷰 관리"에서 쓰기·고치기·지우기, 상품 화면의 리뷰 아래에 표시 |
 | #347 | [ADR 0052](adr/0052-review-helpful.md) 리뷰 "도움돼요": order-service `review_helpfuls`(V17)·`/reviews/{id}/helpful`, 리뷰 도움순 정렬, 상품 화면의 버튼, 처리방침 |
 | #346 | Debezium 모드에서 replication slot 을 만드는 중에 쓴 outbox 메시지가 유실되던 경쟁 조건 수정([ADR 0004](adr/0004-debezium-outbox-relay.md) 위험 4): 읽기 시작점(`confirmed_flush_lsn`)이 정해진 slot 만 준비된 것으로 본다. main k8s 의 시나리오 22a 가 가끔 실패하던 문제의 유력한 원인. k8s 워크플로에 실패 시 메시지 흐름 진단 추가 |

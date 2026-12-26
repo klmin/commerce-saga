@@ -6,7 +6,7 @@
 # 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
 #    토스 비밀 키(payment_gateway = toss 일 때, ADR 0043)와 소셜 로그인 client secret(ADR 0044)은 SecureString 파라미터에서 따로
 # 2. GHCR 에서 앱 이미지를 받는다 (public 패키지라 로그인 없음). 인프라 이미지는 버전 고정이라 받지 않는다
-# 3. 설정이 바뀐 앱 서비스만 롤링한다 (rollout.sh): 하나 더 띄워 healthy 가 되면 옛 것을 내린다
+# 3. 새 토픽을 만들고, 설정이 바뀐 앱 서비스만 롤링한다 (rollout.sh): 하나 더 띄워 healthy 가 되면 옛 것을 내린다
 #    - 안쪽 서비스: Gateway·서비스가 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다
 #    - Gateway·auth-service: ALB 에 미리 등록해 둔 호스트 포트 둘을 번갈아 쓴다 (ADR 0046)
 # 4. 나머지(처음 배포, 인프라·관측성 설정 변경)는 compose up 으로 맞춘다. 인프라 재생성은 무중단이 아니다
@@ -143,6 +143,13 @@ log "이미지 받기"
 # chown 만 하므로 여러 번 돌려도 같다
 log "키 볼륨 준비"
 "${DC[@]}" run --rm -T --no-deps keys-init
+
+# 새 토픽을 앱보다 먼저 만든다 (ADR 0054). 자동 생성을 꺼 두어서, 새 앱이 없는 토픽으로 outbox 를 쓰면 그 DB 의 커넥터가 막혀
+# 다른 메시지(주문 Saga 커맨드)까지 4 의 compose up 때까지 멈춘다. 있는 토픽은 건너뛴다. 처음 배포라 Kafka 가 아직 없으면 4 가 만든다
+if [ -n "$("${DC[@]}" ps -q --status running kafka)" ]; then
+  log "토픽 준비"
+  "${DC[@]}" run --rm -T --no-deps kafka-init
+fi
 
 # shellcheck source=deploy/ec2/rollout.sh
 source deploy/ec2/rollout.sh

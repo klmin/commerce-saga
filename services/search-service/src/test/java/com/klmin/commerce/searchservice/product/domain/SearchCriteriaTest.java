@@ -1,12 +1,11 @@
 package com.klmin.commerce.searchservice.product.domain;
 
-import com.klmin.commerce.searchservice.common.error.DomainValidationException;
-import org.junit.jupiter.api.Test;
-
-import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.klmin.commerce.searchservice.common.error.DomainValidationException;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
 
 class SearchCriteriaTest {
 
@@ -43,7 +42,8 @@ class SearchCriteriaTest {
         // 앞에서부터 10,000건까지만
         assertThatThrownBy(() -> new SearchCriteria(null, null, null, true, null, 100, 100))
                 .isInstanceOf(DomainValidationException.class);
-        assertThat(new SearchCriteria(null, null, null, true, null, 99, 100).from()).isEqualTo(9_900);
+        assertThat(new SearchCriteria(null, null, null, true, null, 99, 100).from())
+                .isEqualTo(9_900);
         // int 최댓값 page 는 넘치지 않고 거절된다
         assertThatThrownBy(() -> new SearchCriteria(null, null, null, true, null, Integer.MAX_VALUE, 20))
                 .isInstanceOf(DomainValidationException.class);
@@ -52,6 +52,8 @@ class SearchCriteriaTest {
     @Test
     void parsesSort() {
         assertThat(SearchSort.parse("price-asc")).isEqualTo(SearchSort.PRICE_ASC);
+        assertThat(SearchSort.parse("rating")).isEqualTo(SearchSort.RATING);
+        assertThat(SearchSort.parse("reviews")).isEqualTo(SearchSort.REVIEWS);
         assertThat(SearchSort.parse("NEWEST")).isEqualTo(SearchSort.NEWEST);
         assertThat(SearchSort.parse(null)).isEqualTo(SearchSort.RELEVANCE);
         assertThatThrownBy(() -> SearchSort.parse("cheap")).isInstanceOf(DomainValidationException.class);
@@ -63,26 +65,35 @@ class SearchCriteriaTest {
                 .isInstanceOf(DomainValidationException.class);
         assertThatThrownBy(() -> new SearchableProduct(ID, " ", "", 1, true, java.time.Instant.EPOCH))
                 .isInstanceOf(DomainValidationException.class);
-        assertThat(new SearchableProduct(ID, "a", null, 1, true, java.time.Instant.EPOCH).description()).isEmpty();
+        assertThat(new SearchableProduct(ID, "a", null, 1, true, java.time.Instant.EPOCH).description())
+                .isEmpty();
     }
 
     /** 이미지 읽기 경로는 이 상품의 key 일 때만 (ADR 0021) */
     @Test
     void imagePath_onlyForOwnKey() {
         java.time.Instant t = java.time.Instant.EPOCH;
-        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, "digital", "products/" + ID + "/seed.svg").imagePath())
+        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, "digital", "products/" + ID + "/seed.svg")
+                        .imagePath())
                 .isEqualTo("/products/" + ID + "/images/seed.svg");
-        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, "digital", null).imagePath()).isNull();
-        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, null,
-                "products/01900000-0000-7000-8000-000000000002/seed.svg").imagePath()).isNull();
-        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, null, "products/" + ID + "/../x.png").imagePath()).isNull();
-        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, " ", " ").category()).isNull();
+        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, "digital", null).imagePath())
+                .isNull();
+        assertThat(new SearchableProduct(
+                                ID, "a", "", 1, true, t, null, "products/01900000-0000-7000-8000-000000000002/seed.svg")
+                        .imagePath())
+                .isNull();
+        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, null, "products/" + ID + "/../x.png").imagePath())
+                .isNull();
+        assertThat(new SearchableProduct(ID, "a", "", 1, true, t, " ", " ").category())
+                .isNull();
     }
 
     @Test
     void categoryFilterFormat() {
-        assertThat(new SearchCriteria(null, null, null, true, null, 0, 20, " kitchen ").category()).isEqualTo("kitchen");
-        assertThat(new SearchCriteria(null, null, null, true, null, 0, 20, "").category()).isNull();
+        assertThat(new SearchCriteria(null, null, null, true, null, 0, 20, " kitchen ").category())
+                .isEqualTo("kitchen");
+        assertThat(new SearchCriteria(null, null, null, true, null, 0, 20, "").category())
+                .isNull();
         assertThatThrownBy(() -> new SearchCriteria(null, null, null, true, null, 0, 20, "Kitchen*"))
                 .isInstanceOf(DomainValidationException.class);
     }

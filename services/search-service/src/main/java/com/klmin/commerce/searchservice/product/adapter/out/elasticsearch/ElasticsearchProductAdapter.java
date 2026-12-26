@@ -3,11 +3,23 @@ package com.klmin.commerce.searchservice.product.adapter.out.elasticsearch;
 import com.klmin.commerce.searchservice.product.application.ProductDocumentRejectedException;
 import com.klmin.commerce.searchservice.product.application.SearchStoreUnavailableException;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductIndexPort;
+import com.klmin.commerce.searchservice.product.application.port.out.ProductRatingIndexPort;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductSearchPort;
 import com.klmin.commerce.searchservice.product.application.port.out.StockAvailabilityIndexPort;
 import com.klmin.commerce.searchservice.product.domain.SearchCriteria;
 import com.klmin.commerce.searchservice.product.domain.SearchPage;
 import com.klmin.commerce.searchservice.product.domain.SearchableProduct;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -21,24 +33,13 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.net.http.HttpClient;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-
 /**
  * Elasticsearch 색인·검색 (ADR 0010). 공식 Java 클라이언트 대신 REST 를 직접 부른다: 쓰는 API 가 문서 쓰기·삭제·검색·
  * 색인 만들기뿐이고, OpenSearch 로 바꿀 때 클라이언트를 바꾸지 않아도 된다.
  * <ul>
- *   <li>문서 id = 상품 id(UUID 문자열). 원본이 둘이라(상품 CDC 의 LSN, 재고 이벤트의 version) 문서 하나의 외부 버전으로는
+ *   <li>문서 id = 상품 id(UUID 문자열). 원본이 셋이라(상품 CDC 의 LSN, 재고·평점 이벤트의 version) 문서 하나의 외부 버전으로는
  *       순서를 지킬 수 없다. 그래서 쓰기는 모두 스크립트 업데이트({@code _update} + painless + upsert)이고, 각자 자기 버전
- *       필드({@code product_version}·{@code stock_version})만 비교한다. 저장된 버전 이하면 {@code noop} → 건너뜀
+ *       필드({@code product_version}·{@code stock_version}·{@code rating_version})만 비교한다. 저장된 버전 이하면 {@code noop} → 건너뜀
  *       (재전달·순서 뒤바뀜이 색인을 되돌리지 못한다, ADR 0025)</li>
  *   <li>이전에 외부 버전으로 쓴 문서는 ES {@code _version} 이 곧 LSN 이다. {@code product_version} 이 없고 상품 필드나
  *       삭제 표시가 있는 문서(옛 문서)만 처음 쓸 때 {@code _version} 을 {@code product_version} 으로 옮겨 적는다</li>
@@ -52,7 +53,8 @@ import java.util.UUID;
  */
 @Component
 @EnableConfigurationProperties(ElasticsearchProperties.class)
-class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailabilityIndexPort, ProductSearchPort {
+class ElasticsearchProductAdapter
+        implements ProductIndexPort, StockAvailabilityIndexPort, ProductRatingIndexPort, ProductSearchPort {
 
     private static final Logger log = LoggerFactory.getLogger(ElasticsearchProductAdapter.class);
 
@@ -84,14 +86,17 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
                   "deleted": { "type": "boolean" },
                   "product_version": { "type": "long", "index": false },
                   "in_stock": { "type": "boolean" },
-                  "stock_version": { "type": "long", "index": false }
+                  "stock_version": { "type": "long", "index": false },
+                  "rating_score": { "type": "double" },
+                  "review_count": { "type": "long" },
+                  "rating_version": { "type": "long", "index": false }
                 }
               }
             }
             """;
 
     /**
-     * 나중에 더한 필드: 후속 9-3 (ADR 0021), 후속 13-2 (ADR 0025). 필드 추가는 기존 색인에 바로 된다
+     * 나중에 더한 필드: 후속 9-3 (ADR 0021), 후속 13-2 (ADR 0025), 평점 (ADR 0054). 필드 추가는 기존 색인에 바로 된다
      * ({@code PUT _mapping}, 같은 정의면 그대로 성공). 이 필드 전에 만든 색인도 시작할 때 한 번 더한다
      */
     private static final String ADDED_FIELDS = """
@@ -101,7 +106,10 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
                 "imageKey": { "type": "keyword", "index": false },
                 "product_version": { "type": "long", "index": false },
                 "in_stock": { "type": "boolean" },
-                "stock_version": { "type": "long", "index": false }
+                "stock_version": { "type": "long", "index": false },
+                "rating_score": { "type": "double" },
+                "review_count": { "type": "long" },
+                "rating_version": { "type": "long", "index": false }
               }
             }
             """;
@@ -146,7 +154,17 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
             s.stock_version = params.version;
             """;
 
-    /** 상품·재고 쓰기가 같은 문서에 겹칠 때 ES 가 다시 시도하는 횟수 (스크립트를 새 문서로 다시 돌린다) */
+    /** 평점 이벤트: rating_version 보다 클 때만 평점 필드를 바꾼다. 평가가 없어지면 점수를 지워 별점순에서 맨 뒤로 보낸다 */
+    private static final String RATING_SCRIPT = "def s = ctx._source;\n" + """
+            if (s.rating_version != null && s.rating_version >= params.version) { ctx.op = 'noop'; return; }
+            """ + MIGRATE_LEGACY + """
+            s.id = params.id;
+            if (params.score == null) { s.remove('rating_score'); } else { s.rating_score = params.score; }
+            s.review_count = params.reviews;
+            s.rating_version = params.version;
+            """;
+
+    /** 상품·재고·평점 쓰기가 같은 문서에 겹칠 때 ES 가 다시 시도하는 횟수 (스크립트를 새 문서로 다시 돌린다) */
     private static final int RETRY_ON_CONFLICT = 5;
 
     /** 버전 없는 tombstone 의 삭제 표시 버전. LSN 이 닿지 않는 큰 값(ES 외부 버전 상한 아래) */
@@ -158,10 +176,15 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
     private volatile boolean indexReady;
 
     ElasticsearchProductAdapter(RestClient.Builder builder, ElasticsearchProperties properties, JsonMapper json) {
-        HttpClient httpClient = HttpClient.newBuilder().connectTimeout(properties.connectTimeout()).build();
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(properties.connectTimeout())
+                .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(properties.readTimeout());
-        this.client = builder.clone().baseUrl(properties.uri()).requestFactory(requestFactory).build();
+        this.client = builder.clone()
+                .baseUrl(properties.uri())
+                .requestFactory(requestFactory)
+                .build();
         this.json = json;
         this.alias = properties.index();
     }
@@ -189,14 +212,30 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
     @Override
     public boolean delete(UUID productId, Long version) {
         long markerVersion = version == null ? DELETED_FOREVER_VERSION : version;
-        return update("삭제", productId, DELETE_SCRIPT, Map.of("version", markerVersion,
-                "id", productId.toString(), "productFields", PRODUCT_FIELDS));
+        return update(
+                "삭제",
+                productId,
+                DELETE_SCRIPT,
+                Map.of("version", markerVersion, "id", productId.toString(), "productFields", PRODUCT_FIELDS));
     }
 
     @Override
     public boolean saveAvailability(UUID productId, boolean inStock, long version) {
-        return update("재고 반영", productId, STOCK_SCRIPT, Map.of("version", version,
-                "id", productId.toString(), "inStock", inStock));
+        return update(
+                "재고 반영",
+                productId,
+                STOCK_SCRIPT,
+                Map.of("version", version, "id", productId.toString(), "inStock", inStock));
+    }
+
+    @Override
+    public boolean saveRating(UUID productId, Double score, long reviews, long version) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("version", version);
+        params.put("id", productId.toString());
+        params.put("score", score);
+        params.put("reviews", reviews);
+        return update("평점 반영", productId, RATING_SCRIPT, params);
     }
 
     /**
@@ -214,8 +253,11 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
         body.put("scripted_upsert", true);
         body.put("script", Map.of("lang", "painless", "source", script, "params", params));
         body.put("upsert", Map.of());
-        Response response = call(HttpMethod.POST,
-                "/" + alias + "/_update/" + productId + "?retry_on_conflict=" + RETRY_ON_CONFLICT + "&require_alias=true", body);
+        Response response = call(
+                HttpMethod.POST,
+                "/" + alias + "/_update/" + productId + "?retry_on_conflict=" + RETRY_ON_CONFLICT
+                        + "&require_alias=true",
+                body);
         if (response.status == 200 || response.status == 201) {
             return !"noop".equals(json.readTree(response.body).path("result").asString());
         }
@@ -236,10 +278,14 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
             for (JsonNode hit : hits.path("hits")) {
                 JsonNode s = hit.path("_source");
                 UUID id = UUID.fromString(s.path("id").asString());
-                items.add(new SearchableProduct(id,
-                        s.path("name").asString(), s.path("description").asString(), s.path("price").longValue(),
+                items.add(new SearchableProduct(
+                        id,
+                        s.path("name").asString(),
+                        s.path("description").asString(),
+                        s.path("price").longValue(),
                         s.path("onSale").booleanValue(),
-                        Instant.parse(s.path("updatedAt").asString()), textOrNull(s, "category"),
+                        Instant.parse(s.path("updatedAt").asString()),
+                        textOrNull(s, "category"),
                         textOrNull(s, "imageKey")));
                 // 재고 정보가 없으면 품절 (ADR 0025)
                 if (s.path("in_stock").asBoolean(false)) {
@@ -255,8 +301,9 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
     private Map<String, Object> searchBody(SearchCriteria c) {
         List<Object> must = new ArrayList<>();
         if (c.keyword() != null) {
-            must.add(Map.of("multi_match", Map.of(
-                    "query", c.keyword(), "fields", List.of("name^3", "description"), "operator", "and")));
+            must.add(Map.of(
+                    "multi_match",
+                    Map.of("query", c.keyword(), "fields", List.of("name^3", "description"), "operator", "and")));
         }
         List<Object> filter = new ArrayList<>();
         // 삭제 표시 문서(tombstone)는 늘 뺀다
@@ -288,16 +335,26 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("query", Map.of("bool", bool));
-        body.put("sort", switch (c.sort()) {
-            case RELEVANCE -> List.of(Map.of("_score", "desc"), Map.of("id", "asc"));
-            case PRICE_ASC -> List.of(Map.of("price", "asc"), Map.of("id", "asc"));
-            case PRICE_DESC -> List.of(Map.of("price", "desc"), Map.of("id", "asc"));
-            case NEWEST -> List.of(Map.of("updatedAt", "desc"), Map.of("id", "asc"));
-        });
+        body.put(
+                "sort",
+                switch (c.sort()) {
+                    case RELEVANCE -> List.of(Map.of("_score", "desc"), Map.of("id", "asc"));
+                    case PRICE_ASC -> List.of(Map.of("price", "asc"), Map.of("id", "asc"));
+                    case PRICE_DESC -> List.of(Map.of("price", "desc"), Map.of("id", "asc"));
+                    case NEWEST -> List.of(Map.of("updatedAt", "desc"), Map.of("id", "asc"));
+                    case RATING -> List.of(lastIfMissing("rating_score"), Map.of("id", "asc"));
+                    case REVIEWS ->
+                        List.of(lastIfMissing("review_count"), lastIfMissing("rating_score"), Map.of("id", "asc"));
+                });
         body.put("from", c.from());
         body.put("size", c.size());
         body.put("track_total_hits", true);
         return body;
+    }
+
+    /** 큰 값부터. 평가가 없는 상품은 맨 뒤 (ADR 0054) */
+    private static Map<String, Object> lastIfMissing(String field) {
+        return Map.of(field, Map.of("order", "desc", "missing", "_last"));
     }
 
     /** 별칭이 없으면 {@code <별칭>-v1} 을 만들고 별칭을 건다. 이미 있으면(다른 인스턴스가 만듦) 그대로 쓰고, 나중에 더한 필드를 매핑에 넣는다(멱등) */
@@ -321,8 +378,8 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
             } else if (alias.status != 200) {
                 throw new IllegalStateException("검색 색인 별칭 확인 실패: " + alias.status);
             }
-            Response mapping = call(HttpMethod.PUT, "/" + this.alias + "/_mapping",
-                    json.readValue(ADDED_FIELDS, Map.class));
+            Response mapping =
+                    call(HttpMethod.PUT, "/" + this.alias + "/_mapping", json.readValue(ADDED_FIELDS, Map.class));
             if (mapping.status != 200) {
                 throw new IllegalStateException("검색 색인 필드 추가 실패: " + mapping.status + " " + mapping.body);
             }
@@ -341,7 +398,8 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
             spec.contentType(MediaType.APPLICATION_JSON).body(body);
         }
         // 본문을 읽다 끊기면(IOException) 그대로 던진다 → RestClient 가 통신 오류(ResourceAccessException)로 바꾼다
-        return spec.exchange((request, response) -> new Response(response.getStatusCode().value(),
+        return spec.exchange((request, response) -> new Response(
+                response.getStatusCode().value(),
                 new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
     }
 
@@ -354,6 +412,5 @@ class ElasticsearchProductAdapter implements ProductIndexPort, StockAvailability
         return new IllegalStateException("검색 저장소 " + what + " 실패 (productId=" + productId + "): " + response.status);
     }
 
-    private record Response(int status, String body) {
-    }
+    private record Response(int status, String body) {}
 }

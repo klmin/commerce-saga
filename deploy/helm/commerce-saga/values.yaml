@@ -91,6 +91,8 @@ kafka:
     - inventory.reply
     # 재고 "살 수 있음 ↔ 품절" 전환 (검색 품절 표시, ADR 0025). 키가 상품 id
     - inventory.events
+    # 상품 평점 합계 (검색 별점순, ADR 0054). 키가 상품 id
+    - review.events
     - point.command
     - point.reply
     - payment.command

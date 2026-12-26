@@ -10,7 +10,7 @@
 | 멱등·순서 | 문서 id = 상품 id, **외부 버전 = 헤더 `__lsn`**(`version_type=external`). 저장된 버전 이하이면 ES 가 409 → 건너뜀. 같은 변경 재전달, 늦게 온 옛 변경 모두 색인을 되돌리지 못한다. `processed_message` 표가 필요 없다 |
 | 삭제 | tombstone 이면 문서를 지우지 않고 **삭제 표시 문서**(`deleted:true`, 같은 외부 버전)로 바꿔 검색에서 뺀다. ES 는 지운 문서의 버전을 `index.gc_deletes` 동안만 기억하므로, 진짜로 지우면 그 뒤 DLT 재처리된 옛 행이 지운 상품을 되살릴 수 있다. 버전 없는 tombstone 은 가장 큰 버전으로 표시(영구) |
 | 한글 | ngram(1~2글자) 분석기. "마우" → "무선 마우스", "키캡" → "한정판 키캡"(키보드는 아님: 모든 글자 조각이 있어야 함). 형태소 분석(nori)은 쓰지 않는다 |
-| 검색 API | `GET /api/search/products` (로그인 없이): `q`, `minPrice`, `maxPrice`, `onSaleOnly`(기본 true), `sort`(relevance·price-asc·price-desc·newest), `category`(카테고리 코드, 9-3), `page`, `size`(≤100, 앞 10,000건까지). 결과 항목에 `category`·`imagePath`(product-service 이미지 읽기 경로, 화면이 `/api` 를 붙인다. 저장소 key 는 내보내지 않음) |
+| 검색 API | `GET /api/search/products` (로그인 없이): `q`, `minPrice`, `maxPrice`, `onSaleOnly`(기본 true), `sort`(relevance·price-asc·price-desc·newest·rating·reviews(ADR 0054)), `category`(카테고리 코드, 9-3), `page`, `size`(≤100, 앞 10,000건까지). 결과 항목에 `category`·`imagePath`(product-service 이미지 읽기 경로, 화면이 `/api` 를 붙인다. 저장소 key 는 내보내지 않음) |
 | 장애 | ES 가 멈추면 검색만 503. 상품 목록·상세·주문은 product-service 라 그대로. 색인 소비자는 ES 가 돌아올 때까지 제자리 재시도(ADR 0012) → 돌아오면 멈춘 동안의 변경을 차례로 반영 |
 | 영구 오류 | 본문·키·헤더가 계약과 다르거나 ES 가 문서를 거절(400)하면 `product.cdc.products.DLT` (`scripts/dlt.sh`) |
 | 지표 | `search_indexing_lag_seconds`(마지막 메시지의 원본 커밋 → 색인), `search_indexed_total{result=applied|skipped}`, 소비자 lag 은 기존 kafka-exporter 경보 |

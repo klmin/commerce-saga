@@ -53,6 +53,13 @@ describe("품절 제외 (ADR 0025)", () => {
   });
 });
 
+describe("평점 정렬", () => {
+  it.each(["rating", "reviews"] as const)("%s 를 URL 에서 읽어 그대로 보낸다", (sort) => {
+    expect(parseSearch({ sort })?.sort).toBe(sort);
+    expect(searchQuery(parseSearch({ sort }), 24)).toBe(`sort=${sort}&size=24`);
+  });
+});
+
 describe("searchQuery", () => {
   it("있는 조건만 넣는다", () => {
     expect(searchQuery({ q: "키보드", sort: "relevance" }, 50)).toBe(
