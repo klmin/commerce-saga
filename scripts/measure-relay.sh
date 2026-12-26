@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 시나리오 7. relay 모드별 Saga 완료 지연·DB 부하 측정 (docs/scenarios/07-relay-comparison.md)
 #
-# 준비: 네 서비스를 측정할 relay 모드로 띄운다 (scheduler: 기본 / debezium: OUTBOX_RELAY_ENABLED=false + 커넥터 등록)
+# 준비: 네 서비스를 측정할 relay 모드로 띄운다 (debezium: 기본 + 커넥터 등록 / scheduler: OUTBOX_RELAY_ENABLED=true)
 # 실행:
 #   scripts/measure-relay.sh            # 결과를 표 형태로 출력. 검증(PASS/FAIL)이 아니라 측정용
 #

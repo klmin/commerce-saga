@@ -1,19 +1,19 @@
 # release 워크플로가 쓴다 (release/eks 에만 있다, scripts/release-plan.sh). 손으로 고치지 않는다
 # 이미지마다 마지막으로 다시 빌드된 main 커밋. 이번에 안 바뀐 이미지는 이전 태그 그대로 → 그 Deployment 는 롤링하지 않는다
-releasedCommit: 3a82ff55817c34127f1dd8425a0f4d83ee5c89c7
+releasedCommit: 713549148cbe1b26c74c92413b48e59d0269fe08
 commerceValues:
   image:
     tags:
-      auth-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      product-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      search-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      coupon-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      order-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      inventory-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      point-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      payment-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      notification-service: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
-      gateway: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
+      auth-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      product-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      search-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      coupon-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      order-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      inventory-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      point-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      payment-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      notification-service: 713549148cbe1b26c74c92413b48e59d0269fe08
+      gateway: 713549148cbe1b26c74c92413b48e59d0269fe08
       web: edd062a9f0f4a250da145b57fcc8c6ee6b49aef4
       admin: aaba319e6d4f09498fa7cd8be09445147bf58dbe
       auth: 2d05bbd703be4b92b642901bee55b8a4cb8b86a1

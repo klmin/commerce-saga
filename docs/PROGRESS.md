@@ -84,7 +84,7 @@
 
 - 서비스마다 자기 DB·계정 (Postgres 하나에 DB 분리). 서비스 간 상태 변경은 Kafka 메시지만. 동기 HTTP 는 주문 생성 때 order → product 가격 조회 하나(ADR 0016, Saga 와 무관)
 - Saga: `RESERVING_STOCK → USING_POINT → AWAITING_PAYMENT → PAYING → COMPLETED`(결제 대기는 사용자의 결제 인증, ADR 0043), 실패 시 `REFUNDING_POINT → RELEASING_STOCK → CANCELLED` (ADR 0003). 응답이 없으면 단계 타임아웃으로 재전송하다 포기 후 역순 보상, 결제는 `CANCELLING_PAYMENT`(`CancelPayment`)부터 (ADR 0007)
-- 모든 발행은 outbox (비즈니스 변경 + outbox = 한 트랜잭션). relay는 두 모드: **스케줄러**(`libs/outbox`, `FOR UPDATE SKIP LOCKED`, 기본) 또는 **Debezium**(Kafka Connect + Outbox Event Router, `OUTBOX_RELAY_ENABLED=false`). **운영 기준은 Debezium, 코드 기본값은 스케줄러**(Connect 없이 잘못 띄워도 메시지를 잃지 않게) (ADR 0004)
+- 모든 발행은 outbox (비즈니스 변경 + outbox = 한 트랜잭션). relay는 두 모드: **Debezium**(Kafka Connect + Outbox Event Router, 기본) 또는 **스케줄러**(`libs/outbox`, `FOR UPDATE SKIP LOCKED`, 옵션 `OUTBOX_RELAY_ENABLED=true`). Debezium 모드는 커넥터를 등록하기 전의 outbox 쓰기를 롤백한다. 통합 테스트는 Connect 가 없어 Gradle 이 스케줄러를 켠다 (ADR 0004)
 - 메시지: key = orderId, value = payload JSON, 헤더 `id`(= outbox id) · `type` (ADR 0005)
 - 멱등 두 겹: 같은 메시지 재전달은 `processed_message`, 내용이 같은 재요청은 주문별 기록 (ADR 0006)
 - 실패: 일시 오류는 제자리 무한 재시도, 영구 오류는 `<토픽>.DLT` → `tools/dlt-replay`로 재처리. retry 토픽은 순서 때문에 안 씀 (ADR 0012)
@@ -95,6 +95,8 @@
 
 | PR | 내용 |
 |---|---|
+| #354 | outbox relay 의 코드 기본값을 Debezium 으로, 스케줄러는 `OUTBOX_RELAY_ENABLED=true` 옵션으로 ([ADR 0004](adr/0004-debezium-outbox-relay.md)). 브라우저 E2E 도 Debezium 으로 돈다 |
+| #353 | 화면 정리: 내역에 보이던 서버 내부 영어 사유·오류 원문, 초까지 나오던 시각, 휴대폰에서 넘치던 상품명·금액·버튼, 주문서의 재고·포인트 초과 안내, 카드 제목 태그·탭 제목, 다크 모드 대비 |
 | #352 | EC2·compose 전체 실행의 outbox 를 스케줄러 대신 Debezium 으로: 배포가 커넥터 등록 → 서비스 롤링 → 남은 행 다시 보내기 순으로 바꾼다(`deploy/ec2/outbox-relay.sh`). `OUTBOX_RELAY_ENABLED=true` 하나로 스케줄러로 되돌린다 ([ADR 0004](adr/0004-debezium-outbox-relay.md)) |
 | #351 | 커넥터를 처음 연결하는 도중에 Connect 가 죽으면 outbox 메시지를 잃던 문제: outbox 커넥터를 `snapshot.mode=no_data` 로 ([ADR 0004](adr/0004-debezium-outbox-relay.md) 위험 5, [시나리오 5b](scenarios/05-connector-outage.md)). Debezium relay(k8s)만 해당하고 EC2 는 스케줄러 relay 라 영향 없음 |
 | #350 | [ADR 0054](adr/0054-rating-sort.md) 별점순·리뷰 많은 순: order-service `product_ratings`(V19) → 새 토픽 `review.events` → search 색인(`sort=rating`·`reviews`), 이미 있는 리뷰는 맞추기 스케줄러가 채움, EC2 배포가 토픽을 먼저 만듦 |
@@ -380,7 +382,7 @@ PR 두 개로 나눴다. 3-C-1(relay 교체, PR #20), 3-C-2(시나리오·ADR) �
 - heartbeat: `heartbeat.interval.ms=10000` + `heartbeat.action.query`로 `pg_logical_emit_message` (테이블·publication 변경 없음), 메시지는 `message.prefix.exclude.list=heartbeat`로 발행 안 함. heartbeat 토픽 `__debezium-heartbeat.<커넥터>`는 `kafka-init`이 만든다. 확인: 다른 DB에 WAL 20 MB를 만들면 모든 slot 적체가 21 MB → heartbeat 켠 커넥터만 20초 안에 96 B
 - 시나리오 7 (`scripts/measure-relay.sh`, CI 두 모드): k6 대신 bash + curl. 지연은 서버 시각 `orders.updated_at − created_at`. 진행 중 Saga 최대 5건으로 묶음 단위 투입, 통계 반영 대기 11초(Codex 지적 반영). 로컬 p50/p95 스케줄러 776/1271ms, Debezium(poll 100ms) 811/922ms, Debezium(poll 500ms 기본) 2449/3656ms. 유휴 커밋 19.6/s vs 0.8/s, 유휴 outbox 스캔 574 vs 0 (30초), 주문당 커밋은 같음(CI 16.2 vs 16.1). CI p50/p95 스케줄러 1106/2277ms vs Debezium 821/1115ms. 핵심 차이는 지연이 아니라 유휴 폴링 비용과 꼬리 지연
 - 커넥터 `poll.interval.ms=100`: 기본 500ms로는 Debezium이 스케줄러보다 느렸다
-- ADR 0004: **운영 기준은 Debezium, 코드 기본값(`outbox.relay.enabled=true`)은 스케줄러 유지**. Debezium 모드는 넣고 바로 지우므로 Connect 없이 그 모드로 뜨면 조용히 발행이 안 되기 때문. 배포 설정에서 `OUTBOX_RELAY_ENABLED=false`를 명시한다
+- ADR 0004: 운영 기준은 Debezium. 당시 코드 기본값은 스케줄러였고 #354 에서 Debezium 으로 바꿨다
 - 로컬에서 겪은 것: 3-C-1 테스트로 넣은 `aggregatetype='x'` 행 하나 때문에 order 커넥터가 약 2.5시간 동안 아무것도 발행하지 못했는데 상태는 `RUNNING`이었다(Connect 프로듀서 `max.block.ms` 무한, 브로커 자동 생성 꺼짐). ADR 0004 위험 2. slot 적체 경보(`ReplicationSlotLag`, 후속 1 O-2)로 잡는다
 - UUIDv7 주문 id는 앞 8자리(시각)가 같다. 로그에서 주문을 구분할 때는 뒤쪽을 본다
 
@@ -994,11 +996,11 @@ GRACE_WAIT=3 scripts/smoke-auth.sh                          # 시나리오 9 인
 scripts/smoke-gateway.sh                                    # 시나리오 9 Gateway·소유권 (gateway 를 GATEWAY_USER_RATE=5 GATEWAY_USER_BURST=10 으로 띄우면 429 확인)
 ```
 
-Debezium relay 모드로 돌리기 (infra 는 위와 같이 띄우면 connect 도 뜬다):
+outbox relay 는 기본이 Debezium 이라, 서비스를 띄운 뒤 커넥터를 등록해야 주문·가입이 된다 (infra 를 띄우면 connect 도 뜬다):
 
 ```bash
-OUTBOX_RELAY_ENABLED=false ./gradlew :services:order-service:bootRun   # 네 서비스 모두 이렇게 (스케줄러 끄고 넣고 바로 지우기)
 scripts/register-connectors.sh                              # 서비스가 한 번 떠서 outbox 테이블이 생긴 뒤. RUNNING 까지 기다림
+OUTBOX_RELAY_ENABLED=true ./gradlew :services:order-service:bootRun   # Connect 없이 돌리려면 outbox 를 쓰는 여섯 서비스를 모두 이렇게 (스케줄러 relay)
 scripts/register-connectors.sh status                       # 커넥터·태스크 상태 (Kafka UI 의 Kafka Connect 메뉴에서도 보인다)
 scripts/smoke-connector-outage.sh                           # 시나리오 5 (커넥터 stop → 주문 → resume)
 scripts/smoke-connector-first-start.sh                      # 시나리오 5b (첫 offset 저장 전에 Connect 강제 종료)
@@ -1007,6 +1009,7 @@ scripts/measure-relay.sh                                    # 시나리오 7 (�
 
 - 커넥터 하나 멈추기·재개: `curl -X PUT localhost:8088/connectors/<이름>/stop` / `.../resume` (stop은 태스크를 내리고 slot이 비활성이 된다. pause는 태스크가 연결을 쥔 채 멈춘다)
 - slot 적체: `select slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) from pg_replication_slots`
+- 스케줄러 relay 로 쓰던 로컬 볼륨이면 커넥터를 등록한 뒤 outbox 를 쓰는 DB 여섯 개에 `scripts/resend-leftover-outbox.sql` 을 한 번씩 돌린다. 못 보낸 행이 남아 있으면 커넥터는 읽지 않는다(compose 전체 실행은 `outbox-leftover-init` 이 한다)
 - 기존 로컬 볼륨에서는 `up -d`를 한 번 다시 해야 heartbeat 토픽이 생긴다(`kafka-init`). 토픽이 없으면 커넥터가 heartbeat 발행에서 막힌다
 - 커넥터 설정(json)을 바꾼 뒤에는 `scripts/register-connectors.sh`를 다시 돌리면 된다(PUT, 멱등). STOPPED 상태에서는 먼저 `resume`
 

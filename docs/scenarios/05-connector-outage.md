@@ -4,7 +4,7 @@ Debezium relay 모드에서 Kafka Connect(커넥터)가 멈춰도 메시지가 �
 
 ## 재현
 
-1. Debezium relay 모드로 띄운다 ([PROGRESS 7절](../PROGRESS.md#7-로컬에서-이어서-돌리기)): 네 서비스 `OUTBOX_RELAY_ENABLED=false`, `scripts/register-connectors.sh`
+1. Debezium relay 모드로 띄운다 ([PROGRESS 7절](../PROGRESS.md#7-로컬에서-이어서-돌리기)): 네 서비스를 기본으로 띄우고 `scripts/register-connectors.sh`
 2. `scripts/smoke-connector-outage.sh`
    - 커넥터 네 개를 `PUT /connectors/<이름>/stop`으로 멈춘다 (STOPPED, 태스크 종료, slot 비활성)
    - 사용자 3이 상품 2를 1개씩, 포인트 100씩 써서 주문 5건
