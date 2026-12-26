@@ -26,6 +26,9 @@ alb_cloudfront_only = true
 # alert_profile = "demo"   # 경보 문턱값. 기본 prod(운영 값), demo 는 시연용 짧은 값 (ADR 0013)
 # alert_overrides = { ALERT_CONSUMER_LAG = "5000" }   # 값 하나만 (이름은 infra/prometheus/alert-profiles/*.env)
 
+# 경보를 Discord 로 (ADR 0013). 웹훅 주소는 여기 두지 않는다: outputs discord_webhook_param 의 SecureString 파라미터에 넣는다
+# discord_alerts = true
+
 # 계정에 GitHub OIDC 공급자가 이미 있으면
 # create_github_oidc_provider = false
 

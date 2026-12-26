@@ -4,7 +4,7 @@
 # release 커밋 = release/eks 브랜치의 커밋. 그 main 커밋의 파일 + 이미지별 태그(deploy/argocd/apps/release-tags.yaml)
 #
 # 1. 사이트 설정(공개 주소 등)은 Parameter Store, 이미지 태그는 release-tags.yaml 에서 읽어 env 파일로 만든다
-#    토스 비밀 키(payment_gateway = toss 일 때, ADR 0043)와 소셜 로그인 client secret(ADR 0044)은 SecureString 파라미터에서 따로
+#    토스 비밀 키(payment_gateway = toss 일 때, ADR 0043), 소셜 로그인 client secret(ADR 0044), 경보 웹훅(ADR 0013)은 SecureString 파라미터에서 따로
 # 2. GHCR 에서 앱 이미지를 받는다 (public 패키지라 로그인 없음). 인프라 이미지는 버전 고정이라 받지 않는다
 # 3. 새 토픽과 outbox 커넥터를 준비하고(outbox-relay.sh), 설정이 바뀐 앱 서비스만 롤링한다 (rollout.sh): 하나 더 띄워 healthy 가 되면 옛 것을 내린다
 #    - 안쪽 서비스: Gateway·서비스가 서비스 이름(DNS)으로 붙으므로 둘 다 받다가 옛 것이 빠지면 새 것만 받는다
@@ -60,15 +60,15 @@ if [ "$(site MAIL_SENDER)" = ses ] && [ -z "$(site MAIL_SES_REGION)" ]; then
   exit 1
 fi
 
-# SecureString 파라미터의 값을 secret.env 에 <이름>=<값> 으로 더한다: put_secret <이름> <파라미터>. 값은 출력하지 않는다.
+# SecureString 파라미터의 값을 secret.env 에 <이름>=<값> 으로 더한다: put_secret <이름> <파라미터> [값의 정규식]. 값은 출력하지 않는다.
 # compose 는 env 파일의 $·따옴표·# 을 해석한다. 붙여 넣다 섞인 공백·줄바꿈도 여기서 걸린다
 put_secret() {
-  local value
+  local value pattern=${3:-^[A-Za-z0-9_.~+/=-]+$}
   value=$(aws ssm get-parameter --region "$AWS_REGION" --name "$2" \
     --with-decryption --query Parameter.Value --output text) \
     || { echo "시크릿 파라미터 $2 을 읽지 못했다: put-parameter 로 넣었는지, 인스턴스 역할에 권한이 있는지 본다 (deploy/ec2/README.md)" >&2; exit 1; }
-  [[ "$value" =~ ^[A-Za-z0-9_.~+/=-]+$ ]] \
-    || { echo "$2 에 시크릿에 쓰이지 않는 글자(공백·줄바꿈 등)가 있다" >&2; exit 1; }
+  [[ "$value" =~ $pattern ]] \
+    || { echo "$2 의 값이 $1 의 형식이 아니다(공백·줄바꿈이 섞였거나 다른 값을 넣었는지 본다)" >&2; exit 1; }
   echo "$1=$value" >> "$STATE/secret.env"
 }
 
@@ -110,9 +110,14 @@ put_secret() {
   if [ "$(site EMAIL_VERIFICATION)/$(site MAIL_SENDER)" = true/smtp ]; then
     put_secret MAIL_SMTP_PASSWORD "$(site MAIL_SMTP_PASSWORD_PARAM)"
   fi
+  # 경보를 보낼 Discord 웹훅 (ADR 0013 "경보 전달"). 주소를 알면 누구나 채널에 쓸 수 있어 비밀값이다. alertmanager 로만 넘긴다
+  if [ -n "$(site DISCORD_WEBHOOK_PARAM)" ]; then
+    put_secret DISCORD_WEBHOOK_URL "$(site DISCORD_WEBHOOK_PARAM)" '^https://(ptb\.|canary\.)?discord(app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$'
+  fi
 )
 log "결제 PG: $(site PAYMENT_GATEWAY | grep . || echo fake)"
 log "이메일 인증: $(site EMAIL_VERIFICATION | grep . || echo false), 메일: $(site MAIL_SENDER | grep . || echo 없음), 소셜 로그인: ${social_apps:-없음}"
+log "경보 보내기: $([ -n "$(site DISCORD_WEBHOOK_PARAM)" ] && echo Discord || echo "안 함 (사이트 설정에 DISCORD_WEBHOOK_PARAM 없음)")"
 
 COMPOSE_FILES=(-f infra/docker-compose.yml -f infra/docker-compose.app.yml -f deploy/ec2/docker-compose.ec2.yml)
 # 관측 버킷이 있으면 Loki·Tempo 를 S3 에 (ADR 0040). 없으면 서버 디스크

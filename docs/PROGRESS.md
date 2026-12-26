@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #357 | EC2 경보를 Discord 로: 웹훅 주소를 SecureString 에서 읽어 alertmanager 로만 넘긴다. 사이트 설정에 `DISCORD_WEBHOOK_PARAM` 을 넣어야 켜진다 ([deploy/ec2/README](../deploy/ec2/README.md)) |
 | #356 | Debezium 커넥터가 멈추면 바로 알고 다시 시작: 경보 `ConnectorStalled`(heartbeat 토픽이 끊김), compose·EC2 의 `connect-watchdog` 이 FAILED 커넥터를 30초마다 다시 시작 ([ADR 0004](adr/0004-debezium-outbox-relay.md)) |
 | #355 | 의존성 재시도 확인(`scripts/check-gradle-retry.sh`)이 바쁜 러너에서 실패해 main CI·배포가 멈추던 것: 가짜 저장소가 뜰 때까지 60초 기다리고, 안 뜨면 이유를 알리며 실패 |
 | #354 | outbox relay 의 코드 기본값을 Debezium 으로, 스케줄러는 `OUTBOX_RELAY_ENABLED=true` 옵션으로 ([ADR 0004](adr/0004-debezium-outbox-relay.md)). 브라우저 E2E 도 Debezium 으로 돈다 |

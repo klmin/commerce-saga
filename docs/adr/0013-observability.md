@@ -161,7 +161,7 @@ Prometheus (규칙 평가) ──firing/resolved──▶ Alertmanager (묶기·
 - **라우팅** (`infra/alertmanager/alertmanager.yml`). `alertname`·`severity` 로 묶는다(토픽·서비스별 경보가 한꺼번에 울려도 메시지 하나). `send_resolved: true` 로 풀릴 때도 알린다
   - critical(서비스 다운, 보상 멈춤, 환불 대기, slot 적체, 수집기 멈춤): `group_wait 0s`(바로), `group_interval 1m`, `repeat_interval 30m`
   - warning(나머지): `group_wait 2m`(잠깐 튀었다 풀리는 것은 보내지 않음), `group_interval 5m`, `repeat_interval 12h`
-- **웹훅 URL 은 비밀값이라 저장소에 넣지 않는다.** compose 는 환경 변수 `DISCORD_WEBHOOK_URL`(셸 또는 gitignore 된 `infra/.env`), k8s 는 Secret `alertmanager-discord`(키 `webhook-url`, optional 마운트)로 받는다. Alertmanager 설정은 환경 변수를 펼치지 않으므로, 기동 스크립트(`infra/alertmanager/entrypoint.sh`)가 URL 을 데이터 폴더의 파일로 옮기고 설정은 `webhook_url_file` 로 읽는다
+- **웹훅 URL 은 비밀값이라 저장소에 넣지 않는다.** compose 는 환경 변수 `DISCORD_WEBHOOK_URL`(셸 또는 gitignore 된 `infra/.env`), k8s 는 Secret `alertmanager-discord`(키 `webhook-url`, optional 마운트)로, EC2 는 deploy.sh 가 SecureString 파라미터에서 읽어(사이트 설정 `DISCORD_WEBHOOK_PARAM`, 2026-12-26) 넘긴다. Alertmanager 설정은 환경 변수를 펼치지 않으므로, 기동 스크립트(`infra/alertmanager/entrypoint.sh`)가 URL 을 데이터 폴더의 파일로 옮기고 설정은 `webhook_url_file` 로 읽는다
 - **URL 이 없으면 null receiver 로 뜬다.** 기동 스크립트가 설정의 `receiver: discord` 를 `"null"` 로 바꿔 띄운다. CI·처음 받은 사람의 로컬에서도 그대로 기동하고, 경보는 Alertmanager UI(compose http://localhost:9095)·API 에서 보인다. URL 만 넣고 파일을 비워 두면 보낼 때마다 실패를 반복하므로 기동 때 고른다
 - compose 와 k8s 가 같은 설정·스크립트를 쓴다(차트 `files/observability` 사본, CI 가 `diff`). 한 개만 띄우고 gossip 클러스터는 끈다. 여러 개면 `--cluster.peer` 로 묶어야 같은 경보를 두 번 보내지 않는다
 - Alertmanager 자신도 Alloy 가 긁어(`job="alertmanager"`), 죽으면 `ObservabilityTargetDown` 이 뜬다. 다만 그 경보는 전달 경로가 끊긴 상태라 Prometheus `/alerts`·Grafana 에서만 보인다. 전달 경로까지 감시하려면 외부 heartbeat(항상 firing 인 Watchdog 경보를 dead man's switch 서비스로 보내고, 끊기면 그쪽이 알림)를 둔다. 지금은 두지 않았다

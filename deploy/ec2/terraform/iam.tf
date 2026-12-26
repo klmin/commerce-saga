@@ -240,3 +240,21 @@ resource "aws_iam_role_policy" "app_social_secrets" {
   role   = aws_iam_role.app.id
   policy = data.aws_iam_policy_document.app_social_secrets[0].json
 }
+
+# 경보 웹훅 (ADR 0013). 켰을 때만 그 파라미터 하나를 읽는다
+data "aws_iam_policy_document" "app_discord_webhook" {
+  count = var.discord_alerts ? 1 : 0
+
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.discord_webhook_param}"]
+  }
+}
+
+resource "aws_iam_role_policy" "app_discord_webhook" {
+  count = var.discord_alerts ? 1 : 0
+
+  name   = "read-discord-webhook"
+  role   = aws_iam_role.app.id
+  policy = data.aws_iam_policy_document.app_discord_webhook[0].json
+}

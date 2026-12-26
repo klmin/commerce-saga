@@ -157,3 +157,31 @@ run "alert_overrides_not_a_number" {
 
   expect_failures = [var.alert_overrides]
 }
+
+run "discord_alerts_off" {
+  command = apply
+
+  assert {
+    condition     = length(aws_iam_role_policy.app_discord_webhook) == 0 && !strcontains(aws_ssm_parameter.site_env.value, "DISCORD")
+    error_message = "켜지 않으면 권한도 사이트 설정도 없다"
+  }
+}
+
+run "discord_alerts_on" {
+  command = apply
+
+  variables {
+    discord_alerts = true
+  }
+
+  assert {
+    condition = (contains(split("\n", aws_ssm_parameter.site_env.value), "DISCORD_WEBHOOK_PARAM=/commerce-saga/ec2/discord-webhook-url")
+    && output.discord_webhook_param == "/commerce-saga/ec2/discord-webhook-url")
+    error_message = "사이트 설정에는 파라미터 이름만"
+  }
+  assert {
+    condition = (one(data.aws_iam_policy_document.app_discord_webhook[0].statement[0].resources)
+    == "arn:aws:ssm:ap-northeast-2:123456789012:parameter/commerce-saga/ec2/discord-webhook-url")
+    error_message = "역할은 그 파라미터 하나만 읽는다"
+  }
+}
