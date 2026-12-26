@@ -78,6 +78,7 @@ trace는 "이 주문이 어떻게 지나갔나"를 답하지만, "지금 어딘�
 | `DeadLetterMessage` | `*.DLT` 끝 오프셋이 5분 안에 증가 | 같음 | 처리 불가 메시지 (시나리오 6) |
 | `ConsumerLagHigh` | 그룹·토픽 lag > 20 이 30초 | 처리량에 맞춰 | 컨슈머 다운, 분류 안 된 영구 오류로 파티션 막힘 |
 | `OutboxBacklog` | 미발행 outbox가 30초 넘음 | 1~2분 | 스케줄러 relay가 Kafka에 못 보냄 |
+| `ConnectorStalled` | 커넥터 heartbeat 토픽(10초마다 한 건)의 오프셋이 1분 동안 그대로인 상태가 30초 | 2분 | Debezium 커넥터 중단(FAILED)이나 RUNNING 인 채 막힘. 그 서비스의 메시지가 나가지 않는다 (ADR 0004) |
 | `ReplicationSlotLag` | slot이 WAL 100 MB 넘게 붙잡음 1분 | 디스크 크기에 맞춰 (예: 여유 공간의 10%) | Debezium 커넥터 중단·막힘 (시나리오 5, ADR 0004 위험 2) |
 
 - 저장·경보: Prometheus 3.15(compose, 호스트 포트 9091, 다른 Prometheus와 겹치지 않게). 수집은 처음엔 Prometheus 가 직접 했고, 지금은 Alloy 가 긁어 보낸다(아래 "메트릭도 Alloy 로"). 서비스는 호스트에서 뜨므로 `host.docker.internal`(리눅스 CI는 `host-gateway`)로 긁는다
