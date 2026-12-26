@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #356 | Debezium 커넥터가 멈추면 바로 알고 다시 시작: 경보 `ConnectorStalled`(heartbeat 토픽이 끊김), compose·EC2 의 `connect-watchdog` 이 FAILED 커넥터를 30초마다 다시 시작 ([ADR 0004](adr/0004-debezium-outbox-relay.md)) |
 | #355 | 의존성 재시도 확인(`scripts/check-gradle-retry.sh`)이 바쁜 러너에서 실패해 main CI·배포가 멈추던 것: 가짜 저장소가 뜰 때까지 60초 기다리고, 안 뜨면 이유를 알리며 실패 |
 | #354 | outbox relay 의 코드 기본값을 Debezium 으로, 스케줄러는 `OUTBOX_RELAY_ENABLED=true` 옵션으로 ([ADR 0004](adr/0004-debezium-outbox-relay.md)). 브라우저 E2E 도 Debezium 으로 돈다 |
 | #353 | 화면 정리: 내역에 보이던 서버 내부 영어 사유·오류 원문, 초까지 나오던 시각, 휴대폰에서 넘치던 상품명·금액·버튼, 주문서의 재고·포인트 초과 안내, 카드 제목 태그·탭 제목, 다크 모드 대비 |

@@ -139,6 +139,21 @@ services:
     entrypoint: ["sh", "/work/register-connectors.sh"]
     restart: "no"
 
+  # FAILED 인 커넥터를 다시 시작한다. Connect 는 스스로 하지 않는다 (ADR 0004)
+  connect-watchdog:
+    image: curlimages/curl:8.24.0
+    init: true
+    mem_limit: 32m
+    restart: unless-stopped
+    depends_on:
+      connect: { condition: service_healthy }
+    volumes:
+      - ../scripts/restart-failed-connectors.sh:/work/restart-failed-connectors.sh:ro
+    environment:
+      CONNECT_URL: http://connect:8083
+      INTERVAL_SECONDS: ${CONNECT_WATCHDOG_INTERVAL_SECONDS:-30}
+    entrypoint: ["sh", "/work/restart-failed-connectors.sh"]
+
   # 스케줄러 relay 로 쓰던 볼륨을 Debezium 으로 띄우면 못 보낸 행이 남아 있을 수 있다. 커넥터가 준비된 뒤 다시 내보낸다 (0행이면 그대로)
   outbox-leftover-init:
     image: postgres:18.7-alpine

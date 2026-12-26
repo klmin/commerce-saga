@@ -97,6 +97,20 @@ groups:
           summary: "{{ $labels.service }} outbox 가 {{ $value | humanizeDuration }} 째 발행되지 않음"
           description: "스케줄러 relay 가 Kafka 에 보내지 못하고 있다. Debezium 모드면 전환 전에 쓴 행이 남은 것 (deploy/README.md 의 debezium.enabled)"
 
+      # 커넥터는 10초마다 heartbeat 를 보낸다. FAILED 뿐 아니라 RUNNING 인 채 막힌 것(ADR 0004 위험 2)도 여기서 끊긴다.
+      # slot 적체(아래)는 디스크를 지키는 경보라 메시지가 적은 서비스는 멈춰도 한참 뒤에야 울린다. 한 번도 돌지 않은 커넥터(0)는 뺀다
+      - alert: ConnectorStalled
+        expr: |
+          label_replace(
+            sum by (topic) (changes(kafka_topic_partition_current_offset{topic=~"__debezium-heartbeat[.].+"}[1m])) == 0
+              and sum by (topic) (kafka_topic_partition_current_offset) > 0,
+            "connector", "$1", "topic", "__debezium-heartbeat[.](.+)")
+        for: ${ALERT_CONNECTOR_STALLED_FOR}
+        labels: {severity: critical}
+        annotations:
+          summary: "Debezium 커넥터 {{ $labels.connector }} 가 멈춤 (heartbeat 없음)"
+          description: "그 서비스의 메시지가 나가지 않는다(주문·가입 뒤 처리, product-cdc 면 검색 반영). 잃지는 않고 WAL 에 쌓인다. FAILED 면 connect-watchdog·Strimzi 가 다시 시작하므로, 울리면 connect 로그와 커넥터 상태를 본다 (ADR 0004, 시나리오 5)"
+
       - alert: ReplicationSlotLag
         expr: max by (service) (commerce_outbox_replication_slot_lag_bytes) > ${ALERT_SLOT_LAG_MIB} * 1024 * 1024
         for: 1m
