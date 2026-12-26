@@ -74,9 +74,9 @@ jobs:
             curl -sf -o /dev/null http://localhost:$port/
           done
 
-      # 상품 검색 화면(e2e/search.spec.ts)용: products 테이블 CDC → search-service (ADR 0010)
-      - name: 상품 테이블 CDC 커넥터 등록
-        run: CONNECTORS=product-cdc bash scripts/register-connectors.sh
+      # outbox relay(ADR 0004)와 상품 검색용 products 테이블 CDC(ADR 0010). 서비스가 테이블을 만든 뒤 등록한다
+      - name: Debezium 커넥터 등록
+        run: bash scripts/register-connectors.sh
 
       - name: Playwright (사용자 SPA)
         working-directory: frontend/apps/web

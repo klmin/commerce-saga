@@ -79,6 +79,7 @@ k8s 쪽 환경 이름은 두 가지를 섞어 부른 것이다. 따로 떼어 �
 
 - 인식 규칙: Spring Boot 가 `application.yml` 이라는 **정해진 이름**을 classpath 에서 찾는다
 - 인프라(Postgres·Kafka·Redis·Elasticsearch)는 따로 있어야 한다 → compose 로 띄운다
+- 서비스를 띄운 뒤 `scripts/register-connectors.sh` 로 Debezium 커넥터를 등록한다. Connect 없이 돌리려면 `OUTBOX_RELAY_ENABLED=true`
 - 포트: order 8081, inventory 8082, point 8083, payment 8084, notification 8085, auth 8086, product 8087, search 8089, gateway 8000
 
 ## 2. compose (인프라)

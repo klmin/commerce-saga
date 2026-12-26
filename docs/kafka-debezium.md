@@ -154,7 +154,7 @@ outbox 를 Kafka 로 옮기는 방법(relay)은 두 가지가 있고, 같은 out
 |---|---|---|
 | EKS (배포 기준) | Debezium (Strimzi `KafkaConnect` + 서비스별 `KafkaConnector`) | 서비스는 `OUTBOX_RELAY_ENABLED=false`. outbox 는 넣고 바로 지운다 |
 | compose 전체 실행 (`infra/docker-compose.app.yml`, EC2 포함) | Debezium | `connectors-init` 이 커넥터 7개를 등록한다. `OUTBOX_RELAY_ENABLED=true` 를 넣으면 스케줄러 relay: `product-cdc` 만 등록하고, 스케줄러가 200ms 마다 `FOR UPDATE SKIP LOCKED` 로 읽어 보내고 Kafka ack 를 받은 뒤 지운다 |
-| 로컬 개발 (인프라만 띄우고 서비스는 IDE) | 기본 스케줄러. Debezium 으로 바꾸려면 `OUTBOX_RELAY_ENABLED=false` 로 띄우고 `scripts/register-connectors.sh` | |
+| 로컬 개발 (인프라만 띄우고 서비스는 IDE) | 기본 Debezium. 서비스를 띄운 뒤 `scripts/register-connectors.sh` | 등록하기 전의 outbox 쓰기는 롤백된다. Connect 없이 띄우려면 `OUTBOX_RELAY_ENABLED=true`(스케줄러 relay) |
 
 두 방식을 비교한 결과는 [시나리오 7](scenarios/07-relay-comparison.md) 에 있다.
 

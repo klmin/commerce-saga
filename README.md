@@ -74,7 +74,7 @@ flowchart LR
         timeout[단계 타임아웃 스캔\n재전송 · 포기 후 보상] --> odb
     end
 
-    odb -- "outbox relay\n스케줄러 또는 Debezium CDC" --> kafka{{Kafka}}
+    odb -- "outbox relay\nDebezium CDC (옵션: 스케줄러)" --> kafka{{Kafka}}
     order -- "inventory.command\nReserveStock / ReleaseStock / ReturnStock" --> kafka
     order -- "point.command\nUsePoint / RefundPoint" --> kafka
     order -- "payment.command\nPay / CancelPayment" --> kafka
@@ -107,7 +107,7 @@ flowchart LR
               -> PARTIAL_RETURNING_STOCK -> COMPLETED (남은 줄 있음) / CANCELLED (모든 줄 취소)
 ```
 
-- 모든 메시지는 outbox 를 거친다: 비즈니스 변경 + outbox 저장 = 한 트랜잭션, relay 가 Kafka 로 발행. relay 는 스케줄러([libs/outbox](libs/outbox), 코드 기본값) 또는 Debezium Outbox Event Router([infra/connect](infra/connect), 운영 기준) ([ADR 0004](docs/adr/0004-debezium-outbox-relay.md))
+- 모든 메시지는 outbox 를 거친다: 비즈니스 변경 + outbox 저장 = 한 트랜잭션, relay 가 Kafka 로 발행. relay 는 Debezium Outbox Event Router([infra/connect](infra/connect), 기본) 또는 스케줄러([libs/outbox](libs/outbox), 옵션) ([ADR 0004](docs/adr/0004-debezium-outbox-relay.md))
 - 메인 Saga 는 order-service 가 상태 머신(`OrderSaga`)으로 오케스트레이션, 후속 처리는 `order.events` 코레오그래피 ([ADR 0003](docs/adr/0003-orchestration-for-main-saga.md)). 주문 취소는 같은 Saga 의 취소 단계 ([ADR 0020](docs/adr/0020-order-cancellation.md))
 - 메시지 키 = `orderId` (주문 단위 순서 보장), 커맨드·응답·이벤트 토픽 분리, 스키마는 필드 추가만 ([ADR 0005](docs/adr/0005-message-key-and-topic-rules.md))
 - 멱등 컨슈머 두 겹: 같은 메시지의 재전달은 `processed_message`(헤더 `id`)로 건너뛰고, 내용이 같은 재요청은 주문별 처리 기록으로 한 번만 반영 ([ADR 0006](docs/adr/0006-idempotent-consumer.md)). 일시 오류는 제자리 재시도, 처리할 수 없는 메시지는 `<토픽>.DLT` ([ADR 0012](docs/adr/0012-retry-in-place-and-dlt.md))
@@ -142,8 +142,9 @@ docker compose -f infra/docker-compose.yml up -d --wait     # Postgres, Kafka, K
 ./gradlew :services:notification-service:bootRun           # 8085 (선택)
 ./gradlew :services:auth-service:bootRun                   # 8086 로그인·가입·토큰 (SAS). 소셜 로그인까지 보려면 infra/mock-oidc.env 머리 주석대로
 ./gradlew :services:product-service:bootRun                # 8087 상품·가격·카테고리·이미지 (RustFS)
-./gradlew :services:search-service:bootRun                 # 8089 상품 검색 (Elasticsearch + scripts/register-connectors.sh 의 product-cdc 커넥터)
+./gradlew :services:search-service:bootRun                 # 8089 상품 검색 (Elasticsearch)
 ./gradlew :services:gateway:bootRun                        # 8000 Gateway (BFF 로그인 /oauth2/**, /api/**)
+scripts/register-connectors.sh                             # 서비스가 다 뜬 뒤 Debezium 커넥터 등록(outbox·상품 검색). 등록하기 전에는 주문·가입이 롤백된다. 일부 서비스만 띄우면 CONNECTORS="order-outbox …" 로 고르거나, 서비스를 OUTBOX_RELAY_ENABLED=true(스케줄러 relay)로 띄운다
 (cd frontend && pnpm install && pnpm dev:web)              # 사용자 화면 http://localhost:5173
 (cd frontend && pnpm dev:admin)                            # 관리자 화면 http://localhost:5174
 (cd frontend && pnpm dev:auth)                             # 인증 화면 http://localhost:5175 (로컬 issuer 라 로그인하려면 필요)
@@ -230,7 +231,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 - [0001 모노레포 + 서비스별 독립 실행·배포](docs/adr/0001-monorepo-independent-deploy.md)
 - [0002 영속성: 도메인 모델과 JPA 엔티티 분리](docs/adr/0002-persistence-domain-jpa-separation.md)
 - [0003 메인 주문 Saga는 오케스트레이션, 후속 처리는 코레오그래피](docs/adr/0003-orchestration-for-main-saga.md)
-- [0004 Outbox relay: 운영 기준은 Debezium(CDC), 코드 기본값은 스케줄러 유지](docs/adr/0004-debezium-outbox-relay.md)
+- [0004 Outbox relay: 기본은 Debezium(CDC), 스케줄러는 옵션](docs/adr/0004-debezium-outbox-relay.md)
 - [0005 Kafka 메시지 키 = orderId, 커맨드·응답·이벤트 토픽 분리, 스키마 호환 규칙](docs/adr/0005-message-key-and-topic-rules.md)
 - [0006 멱등 컨슈머: 메시지 ID 기록 + 주문별 기록, 두 겹](docs/adr/0006-idempotent-consumer.md)
 - [0007 Saga 타임아웃과 결제 타임아웃 보정: 재전송 후 포기하면 역순 보상, 결제는 PG 조회로 확정하고 늦은 승인은 자동 환불](docs/adr/0007-saga-timeout.md)

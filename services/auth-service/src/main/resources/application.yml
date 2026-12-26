@@ -73,11 +73,11 @@ spring:
       mail.smtp.timeout: 5000
       mail.smtp.writetimeout: 5000
 
-# outbox relay (libs/outbox). 기본은 스케줄러 relay.
-# Debezium 으로 발행할 때는 OUTBOX_RELAY_ENABLED=false 로 띄우고 커넥터를 등록한다 (scripts/register-connectors.sh)
+# outbox relay (libs/outbox, ADR 0004). 기본은 Debezium: 커넥터를 등록해야 쓸 수 있다 (scripts/register-connectors.sh).
+# 커넥터 없이 띄우려면 OUTBOX_RELAY_ENABLED=true (스케줄러 relay)
 outbox:
   relay:
-    enabled: ${OUTBOX_RELAY_ENABLED:true}
+    enabled: ${OUTBOX_RELAY_ENABLED:false}
     fixed-delay: 200ms
     batch-size: 100
 
