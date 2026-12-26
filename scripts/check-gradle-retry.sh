@@ -23,7 +23,13 @@ createServer((req, res) => {
 EOF
 node "$work/server.mjs" > "$work/port" 2> "$work/requests" &
 server=$!
-for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
+# 바쁜 러너에서는 node 가 뜨는 데 몇 초씩 걸린다. 포트를 모른 채 넘어가면 아래 검사가 엉뚱한 이유로 실패한다
+for _ in $(seq 600); do
+  [ -s "$work/port" ] && break
+  kill -0 "$server" 2> /dev/null || break
+  sleep 0.1
+done
+[ -s "$work/port" ] || { cat "$work/requests" >&2; echo "가짜 저장소가 뜨지 않아 재시도를 확인하지 못했다" >&2; exit 1; }
 
 mkdir "$work/project" "$work/home"
 cp "$ROOT/gradle.properties" "$work/project/"
