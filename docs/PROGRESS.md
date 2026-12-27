@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #367 | 이벤트·배너의 기간을 년월일 달력으로 고르고(`packages/ui` 의 `DatePicker`), 이벤트 카드·홈 배너·관리 목록을 다듬는다 |
 | #366 | [ADR 0059](adr/0059-managed-posts.md) 관리자가 이벤트와 홈 배너를 올리고 끈다: coupon-service `posts`(coupon V4), `GET /posts`(로그인 없이)·`/admin/posts` |
 | #365 | [ADR 0058](adr/0058-events-page.md) 이벤트 페이지 `/events`(로그인 없이 봄): 신규가입 혜택·전 회원 쿠폰·선착순 100명 쿠폰, 예시 쿠폰 둘(coupon V3) |
 | #364 | [ADR 0057](adr/0057-signup-coupon.md) 가입하면 신규가입 쿠폰(3만 원 이상 3,000원 할인) 한 장 자동 지급: coupon-service 가 `auth.events` 소비, 쿠폰에 발급 방법(coupon V2) |
