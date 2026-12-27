@@ -80,8 +80,9 @@ function CouponList() {
             장 · 사용 {c.usedQuantity.toLocaleString("ko-KR")}장
           </span>
           <span className="text-xs text-muted-foreground">
-            {formatTime(c.issueStartsAt)} ~ {formatTime(c.issueEndsAt)} 받기 ·{" "}
-            {formatTime(c.expiresAt)}까지 사용
+            {formatTime(c.issueStartsAt)} ~ {formatTime(c.issueEndsAt)}{" "}
+            {c.issueMethod === "SIGNUP" ? "가입하면 자동 지급" : "받기"} · {formatTime(c.expiresAt)}
+            까지 사용
           </span>
         </li>
       ))}
@@ -107,8 +108,9 @@ export function CouponsPage() {
     <Page title="쿠폰 관리">
       <Section title="쿠폰 관리">
         <p className="text-sm text-muted-foreground">
-          선착순 수량만큼만 발급됩니다. 쿠폰은 주문을 처리할 때 사용이 확정되고, 주문이 실패하거나
-          모두 취소되면 돌려줍니다.
+          선착순 수량만큼만 발급됩니다. 신규가입 쿠폰은 가입한 회원에게 자동으로 주고 쿠폰함의 받을
+          수 있는 쿠폰에는 나오지 않습니다. 쿠폰은 주문을 처리할 때 사용이 확정되고, 주문이
+          실패하거나 모두 취소되면 돌려줍니다.
         </p>
         <CouponList />
       </Section>

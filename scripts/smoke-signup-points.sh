@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 시나리오 13. 가입 → 포인트 계정 (auth.events UserRegistered, 코레오그래피)
+# 시나리오 13. 가입 → 포인트 계정·신규가입 쿠폰 (auth.events UserRegistered, 코레오그래피)
 # (docs/scenarios/13-signup-point-account.md)
 #
-# 준비: 인프라, 다섯 서비스, auth-service(8086), gateway(8000). Debezium 모드면 커넥터 등록(auth-outbox 포함)
+# 준비: 인프라, 다섯 서비스, coupon-service(8090), auth-service(8086), gateway(8000). Debezium 모드면 커넥터 등록(auth-outbox 포함)
 # 실행: scripts/smoke-signup-points.sh
 #
 # 확인하는 것
@@ -11,6 +11,7 @@
 #        (전에는 계정이 없어 보상으로 끝났다)
 #   13c. 계정은 사용자 하나에 하나 (point_db 의 그 사용자 행 1개), 다른 사용자 계정은 그대로
 #   13d. 포인트 내역(GET /api/points/me/history) = 최신순으로 주문 사용, 가입 축하 지급. 지급 기록(point_grants)은 1개
+#   13e. 신규가입 쿠폰(ADR 0057)이 쿠폰함에 한 장. 받을 수 있는 쿠폰에는 없고 직접 받기는 404
 set -euo pipefail
 source "$(dirname "$0")/lib/auth.sh"
 # JSON 값 하나 꺼내기 (field)
@@ -113,4 +114,24 @@ grants=$(psql_point "select count(*) from point_grants where user_id = '$user_id
 [ "$grants" = 1 ] || fail "point_grants 에 사용자 $user_id 행이 $grants 개"
 ok "내역: 주문 −${USE_POINT}P(USED) → 가입 축하 +${SIGNUP_BONUS}P, 지급 기록 1개"
 
-echo "PASS: 시나리오 13 (가입 → 포인트 계정)"
+echo "== 13e. 신규가입 쿠폰 한 장 (ADR 0057)"
+SIGNUP_COUPON=01900000-0000-7000-8004-000000000001
+deadline=$(( $(date +%s) + TIMEOUT_SECONDS ))
+while :; do
+  res=$(call GET /api/coupons/mine "${auth[@]}")
+  [ "$(status_of <<< "$res")" = 200 ] || fail "내 쿠폰 → $(status_of <<< "$res")"
+  mine=$(body_of <<< "$res")
+  [ "$mine" = "[]" ] || break
+  [ "$(date +%s)" -le "$deadline" ] || fail "${TIMEOUT_SECONDS}초 안에 신규가입 쿠폰이 안 생김"
+  sleep 0.5
+done
+[ "$(grep -o '"couponId"' <<< "$mine" | wc -l)" = 1 ] && [ "$(field couponId <<< "$mine")" = "$SIGNUP_COUPON" ] \
+  && [ "$(field status <<< "$mine")" = ISSUED ] || fail "신규가입 쿠폰 한 장이 아님: $mine"
+res=$(call GET /api/coupons "${auth[@]}")
+[ "$(status_of <<< "$res")" = 200 ] || fail "받을 수 있는 쿠폰 → $(status_of <<< "$res")"
+grep -q "$SIGNUP_COUPON" <<< "$(body_of <<< "$res")" && fail "신규가입 쿠폰이 받을 수 있는 쿠폰에 나옴"
+code=$(call POST "/api/coupons/$SIGNUP_COUPON/claim" -H "$(auth "$USER1")" | status_of)
+[ "$code" = 404 ] || fail "기존 회원의 직접 받기 → $code (기대 404)"
+ok "신규가입 쿠폰 한 장(ISSUED), 쿠폰함의 받기 목록에 없음, 기존 회원의 직접 받기 404"
+
+echo "PASS: 시나리오 13 (가입 → 포인트 계정·신규가입 쿠폰)"

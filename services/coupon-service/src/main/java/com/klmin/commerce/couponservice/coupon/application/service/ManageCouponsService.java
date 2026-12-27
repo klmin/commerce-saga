@@ -7,11 +7,10 @@ import com.klmin.commerce.couponservice.coupon.application.port.in.ManageCoupons
 import com.klmin.commerce.couponservice.coupon.application.port.out.CouponPort;
 import com.klmin.commerce.couponservice.coupon.application.port.out.CouponQueryPort;
 import com.klmin.commerce.couponservice.coupon.domain.Coupon;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Clock;
 import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class ManageCouponsService implements ManageCouponsUseCase {
@@ -29,13 +28,30 @@ class ManageCouponsService implements ManageCouponsUseCase {
     @Override
     @Transactional
     public AdminCouponResult create(CreateCouponCommand command) {
-        Coupon coupon = Coupon.create(UuidCreator.getTimeOrderedEpoch(), command.name(), command.discountAmount(),
-                command.minOrderAmount(), command.totalQuantity(), command.issueStartsAt(), command.issueEndsAt(),
-                command.expiresAt(), clock.instant());
+        Coupon coupon = Coupon.create(
+                UuidCreator.getTimeOrderedEpoch(),
+                command.name(),
+                command.discountAmount(),
+                command.minOrderAmount(),
+                command.totalQuantity(),
+                command.issueStartsAt(),
+                command.issueEndsAt(),
+                command.expiresAt(),
+                clock.instant());
         couponPort.insert(coupon);
-        return new AdminCouponResult(coupon.id(), coupon.name(), coupon.discountAmount().value(),
-                coupon.minOrderAmount().value(), coupon.totalQuantity(), 0, 0, coupon.issueStartsAt(),
-                coupon.issueEndsAt(), coupon.expiresAt(), coupon.createdAt());
+        return new AdminCouponResult(
+                coupon.id(),
+                coupon.name(),
+                coupon.discountAmount().value(),
+                coupon.minOrderAmount().value(),
+                coupon.totalQuantity(),
+                0,
+                0,
+                coupon.issueStartsAt(),
+                coupon.issueEndsAt(),
+                coupon.expiresAt(),
+                coupon.createdAt(),
+                coupon.issueMethod());
     }
 
     @Override

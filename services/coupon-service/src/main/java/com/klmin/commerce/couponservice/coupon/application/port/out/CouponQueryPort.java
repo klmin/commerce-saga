@@ -3,7 +3,6 @@ package com.klmin.commerce.couponservice.coupon.application.port.out;
 import com.klmin.commerce.couponservice.coupon.application.port.in.AdminCouponResult;
 import com.klmin.commerce.couponservice.coupon.application.port.in.ClaimableCouponResult;
 import com.klmin.commerce.couponservice.coupon.application.port.in.MyCouponResult;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +19,9 @@ public interface CouponQueryPort {
 
     /** 이 사용자가 이 쿠폰 정의로 받은 쿠폰 */
     Optional<MyCouponResult> findMine(UUID userId, UUID couponId);
+
+    /** registeredAt 에 가입한 회원에게 줄 신규가입 쿠폰 (id 순) */
+    List<UUID> findSignupCouponIds(Instant registeredAt);
 
     /** 모든 쿠폰 (최근에 만든 순, 최대 200개) */
     List<AdminCouponResult> findAllForAdmin();
