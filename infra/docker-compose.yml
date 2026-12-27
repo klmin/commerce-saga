@@ -190,7 +190,7 @@ services:
 
   # 개발용 메일함: 앱이 보낸 메일을 밖으로 내보내지 않고 받아 둔다 (ADR 0044 7절). 다시 띄우면 비워진다
   mailpit:
-    image: axllent/mailpit:v1.31.0
+    image: axllent/mailpit:v1.35.1
     mem_limit: 64m
     environment:
       MP_MAX_MESSAGES: 500
