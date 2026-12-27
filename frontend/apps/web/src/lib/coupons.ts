@@ -85,3 +85,11 @@ export function couponTerms(coupon: { discountAmount: number; minOrderAmount: nu
     ? `${discount} · ${coupon.minOrderAmount.toLocaleString("ko-KR")}원 이상 주문`
     : discount;
 }
+
+/** 마지막 날. 끝 시각에는 이미 끝났으므로 0시에 끝나면 그 전날이다 */
+export function lastDay(endsAt: string): string {
+  return new Date(Date.parse(endsAt) - 1).toLocaleDateString("ko-KR", {
+    timeZone: "Asia/Seoul",
+    dateStyle: "long",
+  });
+}

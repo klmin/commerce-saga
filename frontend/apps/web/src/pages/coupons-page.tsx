@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import { claimableCoupons, myCoupons } from "@/api/coupons";
 import { ClaimButton } from "@/components/claim-button";
 import { ToneBadge } from "@/components/tone-badge";
-import { couponTerms, MY_COUPON_STATE_LABEL, myCouponState } from "@/lib/coupons";
+import { couponTerms, lastDay, MY_COUPON_STATE_LABEL, myCouponState } from "@/lib/coupons";
 import { formatTime } from "@/lib/orders/format";
 
 const MY_STATE_TONE = { usable: "success", used: "muted", expired: "muted" } as const;
@@ -34,7 +34,7 @@ export function CouponsPage() {
                   <span className="font-medium">{c.name}</span>
                   <span className="text-sm text-muted-foreground">
                     {couponTerms(c)} · 남은 수량 {c.remainingQuantity.toLocaleString("ko-KR")}장 ·{" "}
-                    {formatTime(c.issueEndsAt)}까지 받기
+                    {formatTime(c.issueEndsAt)}까지 받기 · {lastDay(c.expiresAt)}까지 사용
                   </span>
                 </div>
                 <ClaimButton coupon={c} />
@@ -46,7 +46,8 @@ export function CouponsPage() {
 
       <Section title="내 쿠폰">
         <p className="text-sm text-muted-foreground">
-          주문할 때 한 장을 고를 수 있습니다. 주문이 실패하거나 취소되면 쓴 쿠폰을 돌려받습니다.
+          주문할 때 한 장을 고를 수 있습니다. 주문이 실패하거나 전부 취소되면 돌려받고, 일부만
+          취소하면 돌려받지 않습니다.
         </p>
         {mine.isPending ? (
           <ListSkeleton />
@@ -63,7 +64,7 @@ export function CouponsPage() {
                   <div className="flex flex-1 flex-col">
                     <span className="font-medium">{c.name}</span>
                     <span className="text-sm text-muted-foreground">
-                      {couponTerms(c)} · {formatTime(c.expiresAt)}까지
+                      {couponTerms(c)} · {lastDay(c.expiresAt)}까지 사용
                       {c.usedOrderId && (
                         <>
                           {" · "}

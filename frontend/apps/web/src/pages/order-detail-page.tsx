@@ -234,6 +234,9 @@ function ReturnItems({
             선택한 상품을 취소·반품할까요? 현금 {won(preview.cash)}
             {preview.point > 0 ? `, 포인트 ${preview.point.toLocaleString("ko-KR")}P를` : "을"}{" "}
             돌려받습니다.
+            {(order.couponDiscount ?? 0) > 0 &&
+              selected.length < lines.length &&
+              " 쿠폰 할인 몫을 뺀 금액이고, 쓴 쿠폰은 돌아오지 않습니다."}
           </p>
           <div className="flex gap-2">
             <Button
