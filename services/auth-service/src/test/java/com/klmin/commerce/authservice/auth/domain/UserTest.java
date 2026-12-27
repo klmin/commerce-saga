@@ -1,20 +1,19 @@
 package com.klmin.commerce.authservice.auth.domain;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.time.Instant;
-import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 class UserTest {
 
     private static final Instant NOW = Instant.parse("2026-11-23T00:00:00Z");
-    private static final Nickname NICKNAME = new Nickname("느긋한 고래 4821");
+    private static final Nickname NICKNAME = new Nickname("느긋한고래4821");
     private static final UserId ID = UserId.of(UUID.fromString("01900000-0000-7000-8001-000000000007"));
 
     @Test
@@ -28,7 +27,8 @@ class UserTest {
 
     @Test
     void 회원_id_는_비어_있을_수_없다() {
-        assertThatThrownBy(() -> User.register(null, "alice", "hash", NICKNAME, NOW)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> User.register(null, "alice", "hash", NICKNAME, NOW))
+                .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> UserId.of(null)).isInstanceOf(NullPointerException.class);
     }
 
@@ -47,7 +47,8 @@ class UserTest {
     @ParameterizedTest
     @ValueSource(strings = {"abc", "has space", "한글아이디", "dash-not-allowed", "a234567890123456789012345678901"})
     void 아이디_규칙에_맞지_않으면_거부(String loginId) {
-        assertThatThrownBy(() -> User.register(ID, loginId, "hash", NICKNAME, NOW)).isInstanceOf(DomainValidationException.class);
+        assertThatThrownBy(() -> User.register(ID, loginId, "hash", NICKNAME, NOW))
+                .isInstanceOf(DomainValidationException.class);
     }
 
     @Test

@@ -196,7 +196,7 @@ class GatewayBffTest {
         // 로그인 기기·내 계정 화면 주소 = SAS 공개 주소 + /sessions/login·/account/login
         assertThat(me.body())
                 .isEqualTo("{\"userId\":\"" + USER_ID
-                        + "\",\"loginId\":\"klmin\",\"nickname\":\"느긋한 고래 4821\",\"roles\":[\"ADMIN\",\"USER\"],\"devicesUrl\":\""
+                        + "\",\"loginId\":\"klmin\",\"nickname\":\"느긋한고래4821\",\"roles\":[\"ADMIN\",\"USER\"],\"devicesUrl\":\""
                         + ISSUER + "/sessions/login\",\"accountUrl\":\"" + ISSUER + "/account/login\"}");
         // 서비스로 넘기지 않는다
         assertThat(LAST_API.get()).isNull();
@@ -210,14 +210,14 @@ class GatewayBffTest {
 
         USER_INFO_DELAY_MS.set(5_000L);
         long started = System.nanoTime();
-        assertThat(get("/api/me", "localhost:5173").body()).contains("\"nickname\":\"느긋한 고래 4821\"");
+        assertThat(get("/api/me", "localhost:5173").body()).contains("\"nickname\":\"느긋한고래4821\"");
         assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(4));
 
         USER_INFO_DELAY_MS.set(0L);
         USER_INFO.set(null);
         HttpResponse<String> me = get("/api/me", "localhost:5173");
         assertThat(me.statusCode()).isEqualTo(200);
-        assertThat(me.body()).contains("\"nickname\":\"느긋한 고래 4821\"");
+        assertThat(me.body()).contains("\"nickname\":\"느긋한고래4821\"");
     }
 
     @Test
@@ -228,7 +228,7 @@ class GatewayBffTest {
         REFRESH_UNAVAILABLE.set(true);
         HttpResponse<String> unavailable = get("/api/me", "localhost:5173");
         assertThat(unavailable.statusCode()).isEqualTo(200);
-        assertThat(unavailable.body()).contains("\"nickname\":\"느긋한 고래 4821\"");
+        assertThat(unavailable.body()).contains("\"nickname\":\"느긋한고래4821\"");
 
         REFRESH_UNAVAILABLE.set(false);
         assertThat(get("/api/me", "localhost:5173").body()).contains("\"nickname\":\"새이름\"");
@@ -250,7 +250,7 @@ class GatewayBffTest {
         HttpResponse<String> me = get("/api/me", "localhost:5173");
         assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(4));
         assertThat(me.statusCode()).isEqualTo(200);
-        assertThat(me.body()).contains("\"nickname\":\"느긋한 고래 4821\"");
+        assertThat(me.body()).contains("\"nickname\":\"느긋한고래4821\"");
 
         // 끊긴 갱신이 저장한 새 토큰을 쓴다. 옛 refresh token 으로 다시 갱신하지 않는다
         assertThat(get("/api/orders/abc", "localhost:5173").statusCode()).isEqualTo(200);
@@ -901,7 +901,7 @@ class GatewayBffTest {
                                     "preferred_username",
                                     "klmin",
                                     "nickname",
-                                    "느긋한 고래 4821"),
+                                    "느긋한고래4821"),
                             600,
                             AUDIENCE.get(),
                             refresh ? null : NONCE.get());
