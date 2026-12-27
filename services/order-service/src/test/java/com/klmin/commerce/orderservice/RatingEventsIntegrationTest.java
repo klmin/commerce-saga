@@ -11,6 +11,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.MyReviewUseCas
 import com.klmin.commerce.orderservice.review.application.port.in.ReconcileRatingsUseCase;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
 import com.klmin.commerce.orderservice.review.domain.ReviewReply;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -162,6 +164,23 @@ class RatingEventsIntegrationTest {
         jdbc.sql("delete from reviews where product_id = ?").param(product).update();
         ratings.reconcile();
         assertThat(awaitEvents(2).getLast().ratings()).isZero();
+    }
+
+    @Test
+    void 알린_합계를_비우는_V21_뒤에는_같은_합계를_다음_version_으로_다시_알린다() throws IOException {
+        insert(UUID.randomUUID(), 5, "글");
+        ratings.reconcile();
+        awaitEvents(1);
+
+        jdbc.sql(new ClassPathResource("db/migration/V21__reannounce_product_ratings.sql")
+                        .getContentAsString(StandardCharsets.UTF_8))
+                .update();
+        ratings.reconcile();
+
+        assertThat(awaitEvents(2).getLast())
+                .returns(2L, ProductRatingChanged::version)
+                .returns(1L, ProductRatingChanged::ratings)
+                .returns(5L, ProductRatingChanged::ratingSum);
     }
 
     /** 이 기능을 모르는 옛 버전이 쓴 리뷰 */

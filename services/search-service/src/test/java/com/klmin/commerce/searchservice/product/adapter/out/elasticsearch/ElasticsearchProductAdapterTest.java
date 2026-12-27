@@ -337,39 +337,39 @@ class ElasticsearchProductAdapterTest {
 
     // ---- 평점 필드 (ADR 0054) ----
 
-    // 평점이 상품보다 먼저 와도 되고, 평가가 없는 상품은 두 정렬 모두 맨 뒤다. 상품이 바뀌어도 평점은 남는다
+    // 평점이 상품보다 먼저 와도 되고, 리뷰가 없는 상품은 두 정렬 모두 맨 뒤다. 별점이 같으면 리뷰가 많은 것부터, 상품이 바뀌어도 평점은 남는다
     @Test
     void ratingSorts_putUnratedLast_andKeepRatingWhenProductChanges() {
         ElasticsearchProductAdapter rated = adapter("http://" + ES.getHttpHostAddress(), "rating-sorts");
-        assertThat(rated.saveRating(id(41), 3.6, 9, 1)).isTrue();
+        assertThat(rated.saveRating(id(41), 4.7, 3, 1)).isTrue();
         refresh("rating-sorts");
         assertThat(sorted(rated, SearchSort.RATING)).isEmpty();
-        for (long n = 41; n <= 44; n++) {
+        for (long n = 41; n <= 45; n++) {
             rated.save(product(n, "평점 " + n, "", 1_000, true, "2026-12-26T00:00:00Z"), 1);
         }
-        rated.saveRating(id(42), 4.7, 2, 1);
-        // 별점만 남긴 평가뿐인 상품
-        rated.saveRating(id(43), 4.0, 0, 1);
+        rated.saveRating(id(42), 5.0, 1, 1);
+        rated.saveRating(id(43), 5.0, 2, 1);
+        rated.saveRating(id(44), 4.0, 2, 1);
         rated.save(product(42, "평점 42", "", 2_000, true, "2026-12-26T00:00:01Z"), 2);
         refresh("rating-sorts");
 
-        assertThat(sorted(rated, SearchSort.RATING)).containsExactly(id(42), id(43), id(41), id(44));
-        assertThat(sorted(rated, SearchSort.REVIEWS)).containsExactly(id(41), id(42), id(43), id(44));
+        assertThat(sorted(rated, SearchSort.RATING)).containsExactly(id(43), id(42), id(41), id(44), id(45));
+        assertThat(sorted(rated, SearchSort.REVIEWS)).containsExactly(id(41), id(43), id(44), id(42), id(45));
 
-        // 평가가 모두 지워지면 별점순에서 맨 뒤 (같으면 id 순)
+        // 리뷰가 모두 지워지면 별점순에서 맨 뒤 (같으면 id 순)
         assertThat(rated.saveRating(id(42), null, 0, 2)).isTrue();
         refresh("rating-sorts");
-        assertThat(sorted(rated, SearchSort.RATING)).containsExactly(id(43), id(41), id(42), id(44));
+        assertThat(sorted(rated, SearchSort.RATING)).containsExactly(id(43), id(41), id(44), id(42), id(45));
     }
 
     @Test
     void ratingVersion_ignoresSameAndOlder_independentOfOtherVersions() {
         ElasticsearchProductAdapter rated = adapter("http://" + ES.getHttpHostAddress(), "rating-versions");
-        rated.save(product(45, "평점 버전", "", 1_000, true, "2026-12-26T00:00:00Z"), 9_000);
-        rated.saveAvailability(id(45), true, 7);
-        assertThat(rated.saveRating(id(45), 4.0, 1, 2)).isTrue();
-        assertThat(rated.saveRating(id(45), 4.0, 1, 2)).isFalse();
-        assertThat(rated.saveRating(id(45), 1.0, 9, 1)).isFalse();
+        rated.save(product(46, "평점 버전", "", 1_000, true, "2026-12-26T00:00:00Z"), 9_000);
+        rated.saveAvailability(id(46), true, 7);
+        assertThat(rated.saveRating(id(46), 4.0, 1, 2)).isTrue();
+        assertThat(rated.saveRating(id(46), 4.0, 1, 2)).isFalse();
+        assertThat(rated.saveRating(id(46), 1.0, 9, 1)).isFalse();
         refresh("rating-versions");
         assertThat(searchIn(rated, "평점", true).items())
                 .singleElement()

@@ -51,7 +51,7 @@ class ReviewEventsListenerTest {
     void event_becomesCommand() {
         listener.onMessage(record(P1, EVENT, "ProductRatingChanged"));
 
-        assertThat(applied).containsExactly(new ApplyProductRatingCommand(UUID.fromString(P1), 4, 18, 2, 3));
+        assertThat(applied).containsExactly(new ApplyProductRatingCommand(UUID.fromString(P1), 4, 18, 3));
         assertThat(meters.get("search_rating_indexed_total")
                         .tag("result", "applied")
                         .counter()

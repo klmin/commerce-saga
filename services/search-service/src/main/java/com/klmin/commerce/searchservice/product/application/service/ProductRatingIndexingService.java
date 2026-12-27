@@ -3,7 +3,6 @@ package com.klmin.commerce.searchservice.product.application.service;
 import com.klmin.commerce.searchservice.product.application.port.in.ApplyProductRatingCommand;
 import com.klmin.commerce.searchservice.product.application.port.in.ApplyProductRatingUseCase;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductRatingIndexPort;
-import com.klmin.commerce.searchservice.product.domain.RatingScore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -22,11 +21,8 @@ class ProductRatingIndexingService implements ApplyProductRatingUseCase {
 
     @Override
     public boolean apply(ApplyProductRatingCommand command) {
-        boolean saved = indexPort.saveRating(
-                command.productId(),
-                RatingScore.of(command.ratings(), command.ratingSum()),
-                command.reviews(),
-                command.version());
+        Double average = command.ratings() == 0 ? null : (double) command.ratingSum() / command.ratings();
+        boolean saved = indexPort.saveRating(command.productId(), average, command.ratings(), command.version());
         if (!saved) {
             log.info("같은·옛 평점 버전이라 건너뜀 (productId={}, version={})", command.productId(), command.version());
         }

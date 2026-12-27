@@ -9,9 +9,9 @@ public enum SearchSort {
     PRICE_ASC,
     PRICE_DESC,
     NEWEST,
-    /** 평가 수를 반영한 점수순 ({@link RatingScore}) */
+    /** 별점의 평균이 높은 순. 같으면 리뷰가 많은 순 */
     RATING,
-    /** 글이 있는 리뷰가 많은 순 */
+    /** 리뷰가 많은 순(별점만 남긴 것 포함). 같으면 별점순 */
     REVIEWS;
 
     /** 비었으면 관련도순. 대소문자·하이픈 무시 (예: price-asc) */

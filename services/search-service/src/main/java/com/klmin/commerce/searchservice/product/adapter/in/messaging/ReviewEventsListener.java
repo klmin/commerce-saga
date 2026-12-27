@@ -75,8 +75,8 @@ class ReviewEventsListener {
                 || event.ratingSum() > 5 * event.ratings()) {
             throw new NonRetryableMessageException("invalid totals: " + describe(record));
         }
-        boolean done = useCase.apply(new ApplyProductRatingCommand(
-                event.productId(), event.ratings(), event.ratingSum(), event.reviews(), event.version()));
+        boolean done = useCase.apply(
+                new ApplyProductRatingCommand(event.productId(), event.ratings(), event.ratingSum(), event.version()));
         (done ? applied : skipped).increment();
     }
 

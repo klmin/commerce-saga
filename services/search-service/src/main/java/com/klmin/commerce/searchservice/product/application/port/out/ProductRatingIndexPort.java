@@ -9,8 +9,9 @@ import java.util.UUID;
 public interface ProductRatingIndexPort {
 
     /**
-     * @param score 별점순 점수. 평가가 없으면 null
+     * @param average 별점의 평균. 리뷰가 없으면 null
+     * @param count   리뷰 수 (별점만 남긴 것 포함)
      * @return 반영했으면 true, 같은·옛 버전이라 건너뛰었으면 false
      */
-    boolean saveRating(UUID productId, Double score, long reviews, long version);
+    boolean saveRating(UUID productId, Double average, long count, long version);
 }

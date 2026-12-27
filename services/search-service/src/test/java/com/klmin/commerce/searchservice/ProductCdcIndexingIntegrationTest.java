@@ -146,17 +146,19 @@ class ProductCdcIndexingIntegrationTest {
         sendRating(few, 1, 5, 1, 1);
         sendRating(many, 100, 480, 0, 2);
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
-            assertThat(sorted("rating")).containsExactly(many, few);
-            assertThat(sorted("reviews")).containsExactly(few, many);
+            assertThat(sorted("rating")).containsExactly(few, many);
+            assertThat(sorted("reviews")).containsExactly(many, few);
         });
 
         sendRating(many, 1, 1, 1, 1); // 늦게 온 옛 version
-        sendRating(few, 200, 1_000, 200, 2);
-        await().atMost(Duration.ofSeconds(30))
-                .untilAsserted(() -> assertThat(sorted("rating")).containsExactly(few, many));
+        sendRating(few, 200, 800, 200, 2);
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            assertThat(sorted("rating")).containsExactly(many, few);
+            assertThat(sorted("reviews")).containsExactly(few, many);
+        });
         sendRating(few, 0, 0, 0, 3);
         await().atMost(Duration.ofSeconds(30))
-                .untilAsserted(() -> assertThat(sorted("rating")).containsExactly(many, few));
+                .untilAsserted(() -> assertThat(sorted("reviews")).containsExactly(many, few));
     }
 
     private List<UUID> sorted(String sort) {
