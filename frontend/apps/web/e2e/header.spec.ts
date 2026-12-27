@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { signUpFresh } from "./helpers";
 
-// 사용자 화면 틀 (후속 9-5a, ADR 0021): 헤더(검색·장바구니 개수·내 주문·내 정보 메뉴)와 카테고리 메뉴
+// 사용자 화면 틀 (후속 9-5a, ADR 0021): 헤더(검색·장바구니 개수·주문 내역·내 정보 메뉴)와 카테고리 메뉴
 const products = (page: Page) =>
   page.getByRole("list", { name: "상품 목록" }).getByRole("listitem");
 

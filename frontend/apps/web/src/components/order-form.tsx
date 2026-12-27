@@ -138,7 +138,7 @@ export function OrderForm({
         // 이 키로 이미 다른 내용의 주문이 있다 (앞 요청이 실제로는 접수됐을 수 있다). 새 키로 다시 받는다
         setIdempotencyKey(uuid());
         showOrderError(
-          "앞서 보낸 주문과 내용이 달라 접수하지 않았습니다. 내 주문 목록을 확인한 뒤 다시 주문해 주세요.",
+          "앞서 보낸 주문과 내용이 달라 접수하지 않았습니다. 주문 내역을 확인한 뒤 다시 주문해 주세요.",
         );
       } else if (e instanceof ApiError) {
         showOrderError(e.message);

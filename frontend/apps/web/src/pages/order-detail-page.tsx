@@ -602,7 +602,7 @@ export function OrderDetailPage() {
     <Page title="주문 상세">
       <nav className="flex gap-2">
         <Button variant="ghost" size="sm" asChild>
-          <Link to="/orders">← 내 주문</Link>
+          <Link to="/orders">← 주문 내역</Link>
         </Button>
       </nav>
       {UUID.test(orderId) ? (
