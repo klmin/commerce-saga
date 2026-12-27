@@ -89,7 +89,6 @@ const ACCOUNT_LINKS = [
   ["/wishes", "찜한 상품"],
   ["/points", "포인트"],
   ["/coupons", "쿠폰함"],
-  ["/payments", "결제 내역"],
   ["/notifications", "알림"],
 ] as const;
 
@@ -203,7 +202,7 @@ export function SiteHeader() {
             <CartLink />
             <Button variant="ghost" size="sm" asChild>
               <NavLink to="/orders" end={false}>
-                내 주문
+                주문 내역
               </NavLink>
             </Button>
             <AccountMenu devicesUrl={me.data.devicesUrl} accountUrl={me.data.accountUrl} />

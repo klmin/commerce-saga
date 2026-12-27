@@ -101,11 +101,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("평균·평가 수·리뷰 수와 점수별 분포, 닉네임이 붙은 리뷰가 보인다", async () => {
+it("평균·리뷰 수와 점수별 분포, 닉네임이 붙은 리뷰가 보인다", async () => {
   open();
   expect(await screen.findByTestId("rating-average")).toHaveTextContent("4.3");
-  expect(screen.getByText("평가 3 · 리뷰 1")).toBeInTheDocument();
-  const counts = within(screen.getByRole("list", { name: "점수별 평가 수" }));
+  expect(screen.getByText("리뷰 3개 (글 1개)")).toBeInTheDocument();
+  const counts = within(screen.getByRole("list", { name: "점수별 리뷰 수" }));
   expect(counts.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     "5점2",
     "4점0",
@@ -166,7 +166,7 @@ it("별점을 골라야 등록되고, 쓴 뒤에는 고치고 지울 수 있다"
 it("산 적이 없거나 숨겨진 리뷰면 쓰는 칸 대신 이유를 보인다", async () => {
   mine = { canWrite: false, review: null };
   open(`/products/${PRODUCT}#reviews`);
-  expect(await screen.findByText("이 상품을 산 회원만 평가할 수 있습니다.")).toBeInTheDocument();
+  expect(await screen.findByText("이 상품을 산 회원만 리뷰를 쓸 수 있습니다.")).toBeInTheDocument();
   expect(screen.queryByRole("form", { name: "리뷰 쓰기" })).not.toBeInTheDocument();
 });
 
@@ -181,7 +181,7 @@ it("로그인하지 않았으면 내 리뷰를 읽지 않고 로그인으로 안
   signedIn = false;
   const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
   open();
-  fireEvent.click(await screen.findByRole("button", { name: "로그인하고 평가하기" }));
+  fireEvent.click(await screen.findByRole("button", { name: "로그인하고 리뷰 쓰기" }));
   await waitFor(() => expect(assign).toHaveBeenCalled());
   expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContain(
     `/api/reviews/me/${PRODUCT}`,

@@ -3,14 +3,14 @@ import { expect, test } from "@playwright/test";
 import { payWithTestPayment, SEED_PRODUCT, signUpFresh } from "./helpers";
 
 // 별점·리뷰 (ADR 0051). 산 회원만 쓴다
-test("사기 전에는 평가할 수 없고, 사면 주문 화면에서 리뷰를 쓰고 고치고 지운다", async ({
+test("사기 전에는 리뷰를 쓸 수 없고, 사면 주문 화면에서 리뷰를 쓰고 고치고 지운다", async ({
   page,
   browser,
 }) => {
   await signUpFresh(page);
   await page.goto(`/products/${SEED_PRODUCT.hub}`);
-  const reviews = page.getByRole("region", { name: "평점과 리뷰" });
-  await expect(reviews.getByText("이 상품을 산 회원만 평가할 수 있습니다.")).toBeVisible();
+  const reviews = page.getByRole("region", { name: "리뷰" });
+  await expect(reviews.getByText("이 상품을 산 회원만 리뷰를 쓸 수 있습니다.")).toBeVisible();
 
   await page.goto(`/orders/new?productId=${SEED_PRODUCT.hub}`);
   await page.getByRole("button", { name: "주문하기" }).click();
