@@ -1,10 +1,17 @@
 package com.klmin.commerce.authservice;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpUseCase;
 import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogoutRetryPort;
 import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogoutRetryPort.PendingLogout;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,14 +20,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 /**
  * Postgres + Redis 를 띄워 가입(outbox)·개발용 시드를 실제 저장소로 확인한다.
  * 로그인·토큰·SSO 는 {@link OAuthFlowIntegrationTest} (기존 자체 JWT API 는 후속 5-3c 에서 지웠다)
@@ -28,10 +27,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 // outbox relay 는 켜 두되 돌지 않게 (Kafka 없이 outbox 행을 확인한다)
 // 로컬 개발용 키 파일(사용자 홈)을 만들지 않게 임시 키로
 // Back-Channel Logout 다시 보내기 스케줄러는 끈다 (목록 행을 직접 확인한다)
-@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
-        // 이메일 인증은 EmailVerificationIntegrationTest 에서 본다
-        "auth.email-verification.enabled=false",
-        "auth.oauth.backchannel-logout.retry.enabled=false"})
+@SpringBootTest(
+        properties = {
+            "auth.cookie.secure=false",
+            "outbox.relay.fixed-delay=1h",
+            "auth.jwt.dev-key-file=",
+            // 이메일 인증은 EmailVerificationIntegrationTest 에서 본다
+            "auth.email-verification.enabled=false",
+            "auth.oauth.backchannel-logout.retry.enabled=false"
+        })
 @Import(TestcontainersConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
 class AuthIntegrationTest {
@@ -61,16 +65,23 @@ class AuthIntegrationTest {
         try {
             // 관리자 id 를 다른 아이디의 일반 사용자가 가진 DB 를 만든다
             jdbc.sql("delete from user_roles where user_id = ?").param(ADMIN).update();
-            jdbc.sql("update users set login_id = 'mallory' where id = ?").param(ADMIN).update();
-            jdbc.sql("insert into user_roles (user_id, role) values (?, 'USER')").param(ADMIN).update();
+            jdbc.sql("update users set login_id = 'mallory' where id = ?")
+                    .param(ADMIN)
+                    .update();
+            jdbc.sql("insert into user_roles (user_id, role) values (?, 'USER')")
+                    .param(ADMIN)
+                    .update();
 
             runSeed();
 
             assertThat(roles(ADMIN)).containsExactly("USER");
         } finally {
-            jdbc.sql("update users set login_id = 'admin' where id = ?").param(ADMIN).update();
+            jdbc.sql("update users set login_id = 'admin' where id = ?")
+                    .param(ADMIN)
+                    .update();
             jdbc.sql("insert into user_roles (user_id, role) values (?, 'ADMIN') on conflict do nothing")
-                    .param(ADMIN).update();
+                    .param(ADMIN)
+                    .update();
         }
     }
 
@@ -83,9 +94,10 @@ class AuthIntegrationTest {
             jdbc.sql("delete from users where id = ?").param(ADMIN).update();
             jdbc.sql("""
                             insert into users (id, login_id, password_hash, status, created_at, updated_at)
-                            values (?, 'admin', 'x', 'ACTIVE', now(), now())""")
-                    .param(mallory).update();
-            jdbc.sql("insert into user_roles (user_id, role) values (?, 'USER')").param(mallory).update();
+                            values (?, 'admin', 'x', 'ACTIVE', now(), now())""").param(mallory).update();
+            jdbc.sql("insert into user_roles (user_id, role) values (?, 'USER')")
+                    .param(mallory)
+                    .update();
 
             runSeed();
 
@@ -102,19 +114,38 @@ class AuthIntegrationTest {
     @Test
     void 닉네임_없이_넣은_회원은_DB_기본값이_행마다_무작위로_채운다() {
         // 이미 가입한 회원과 배포 중의 옛 버전. 시드도 닉네임을 넣지 않는다
-        List<String> names = jdbc.sql("select nickname from users where login_id in ('user1', 'user2', 'user3', 'user4', 'admin')")
-                .query(String.class).list();
+        List<String> names = jdbc.sql(
+                        "select nickname from users where login_id in ('user1', 'user2', 'user3', 'user4', 'admin')")
+                .query(String.class)
+                .list();
         assertThat(names).hasSize(5).allMatch(name -> name.matches("[가-힣]+ [가-힣]+ [0-9]{4}"));
         assertThat(names).doesNotHaveDuplicates();
     }
 
+    @Test
+    void 예시_회원은_닉네임으로_예시임을_밝히고_로그인_수단과_역할이_없다() {
+        String samples = " from users u where u.id::text like '01900000-0000-7000-8002-%'";
+        assertThat(jdbc.sql("select nickname" + samples).query(String.class).list())
+                .hasSize(12)
+                .allMatch(name -> name.startsWith("예시 "));
+        assertThat(jdbc.sql("select count(*)" + samples + """
+                 and (login_id is not null or email is not null
+                      or exists (select 1 from user_identities i where i.user_id = u.id)
+                      or exists (select 1 from user_roles r where r.user_id = u.id))""").query(Long.class).single())
+                .isZero();
+    }
+
     private void runSeed() {
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                new org.springframework.core.io.ClassPathResource("db/dev-seed/R__dev_seed_users.sql")).execute(dataSource);
+                        new org.springframework.core.io.ClassPathResource("db/dev-seed/R__dev_seed_users.sql"))
+                .execute(dataSource);
     }
 
     private List<String> roles(UUID userId) {
-        return jdbc.sql("select role from user_roles where user_id = ?").param(userId).query(String.class).list();
+        return jdbc.sql("select role from user_roles where user_id = ?")
+                .param(userId)
+                .query(String.class)
+                .list();
     }
 
     @Test
@@ -128,12 +159,14 @@ class AuthIntegrationTest {
                         select aggregatetype, type, payload::text as payload from outbox
                         where aggregateid = ?""")
                 .param(userId.toString())
-                .query((rs, n) -> rs.getString("aggregatetype") + "|" + rs.getString("type") + "|"
-                        + rs.getString("payload"))
+                .query((rs, n) ->
+                        rs.getString("aggregatetype") + "|" + rs.getString("type") + "|" + rs.getString("payload"))
                 .list();
         assertThat(rows).hasSize(1);
-        assertThat(rows.getFirst()).startsWith("auth.events|UserRegistered|")
-                .contains("\"userId\": \"" + userId + "\"").contains("\"registeredAt\": \"20");
+        assertThat(rows.getFirst())
+                .startsWith("auth.events|UserRegistered|")
+                .contains("\"userId\": \"" + userId + "\"")
+                .contains("\"registeredAt\": \"20");
     }
 
     @Autowired
@@ -148,28 +181,35 @@ class AuthIntegrationTest {
         logoutRetries.save("gateway-web", user, "sid-due", now.minusSeconds(1), now.plusSeconds(900), now);
         logoutRetries.save("gateway-admin", user, "sid-later", now.plusSeconds(60), now.plusSeconds(900), now);
 
-        PendingLogout claimed = logoutRetries.claimNext(now, now.plusSeconds(30)).orElseThrow();
+        PendingLogout claimed =
+                logoutRetries.claimNext(now, now.plusSeconds(30)).orElseThrow();
 
         assertThat(claimed.clientId()).isEqualTo("gateway-web");
         assertThat(claimed.userId()).isEqualTo(user);
         assertThat(claimed.sid()).isEqualTo("sid-due");
         assertThat(claimed.attempts()).isEqualTo(1);
         assertThat(claimed.deadline()).isEqualTo(now.plusSeconds(900));
-        assertThat(logoutRetries.claimNext(now.plusSeconds(29), now.plusSeconds(60))).isEmpty();
+        assertThat(logoutRetries.claimNext(now.plusSeconds(29), now.plusSeconds(60)))
+                .isEmpty();
 
         // lease 가 지나 다른 인스턴스가 다시 집었다: 앞 작업자의 미루기·지우기는 아무것도 바꾸지 않는다
-        PendingLogout again = logoutRetries.claimNext(now.plusSeconds(30), now.plusSeconds(60)).orElseThrow();
+        PendingLogout again = logoutRetries
+                .claimNext(now.plusSeconds(30), now.plusSeconds(60))
+                .orElseThrow();
         assertThat(again.attempts()).isEqualTo(2);
         logoutRetries.reschedule(claimed.id(), claimed.attempts(), now);
         logoutRetries.delete(claimed.id(), claimed.attempts());
-        assertThat(logoutRetries.claimNext(now.plusSeconds(59), now.plusSeconds(90))).isEmpty();
+        assertThat(logoutRetries.claimNext(now.plusSeconds(59), now.plusSeconds(90)))
+                .isEmpty();
 
         logoutRetries.reschedule(again.id(), again.attempts(), now.plusSeconds(34));
-        assertThat(logoutRetries.claimNext(now.plusSeconds(34), now.plusSeconds(64))).map(PendingLogout::attempts)
+        assertThat(logoutRetries.claimNext(now.plusSeconds(34), now.plusSeconds(64)))
+                .map(PendingLogout::attempts)
                 .contains(3);
 
         logoutRetries.delete(again.id(), 3);
-        assertThat(logoutRetries.claimNext(now.plusSeconds(3600), now.plusSeconds(3630))).map(PendingLogout::sid)
+        assertThat(logoutRetries.claimNext(now.plusSeconds(3600), now.plusSeconds(3630)))
+                .map(PendingLogout::sid)
                 .contains("sid-later");
     }
 }
