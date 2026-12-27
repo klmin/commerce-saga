@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #360 | 시드 상품 25개 → 55개: 사진(Amazon Berkeley Objects, CC BY 4.0)·상세 정보·재고 (product V10, inventory V12) |
 | #359 | [ADR 0055](adr/0055-recent-products.md) 최근 본 상품: 브라우저에 20개까지 두고 홈·상품 상세에 한 줄로 (서버 저장 없음) |
 | #358 | 없는 주소 화면의 탭 제목을 "페이지를 찾을 수 없습니다"로 (사용자·관리자 화면) |
 | #357 | EC2 경보를 Discord 로: 웹훅 주소를 SecureString 에서 읽어 alertmanager 로만 넘긴다. 사이트 설정에 `DISCORD_WEBHOOK_PARAM` 을 넣어야 켜진다 ([deploy/ec2/README](../deploy/ec2/README.md)) |
