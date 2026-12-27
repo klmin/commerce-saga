@@ -86,9 +86,10 @@ class PostPersistenceAdapter implements PostPort {
                 .optional();
     }
 
+    // 여기 없는 게시물은 끌 수도 없으므로 자르지 않는다. 관리자가 손으로 올리는 것이라 많지 않다
     @Override
     public List<AdminPostResult> findAll() {
-        return jdbc.sql(ADMIN + " order by placement, sort_order, id limit 200")
+        return jdbc.sql(ADMIN + " order by placement, sort_order, id")
                 .query(PostPersistenceAdapter::admin)
                 .list();
     }

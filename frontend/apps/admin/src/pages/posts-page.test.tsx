@@ -8,6 +8,8 @@ const POST = "01900000-0000-7000-8005-000000000003";
 const COUPON = "01900000-0000-7000-8004-000000000003";
 
 let post: Record<string, unknown>;
+let coupons: () => Response;
+let open: () => void;
 let sent: { method: string; path: string; body: unknown }[];
 
 beforeEach(() => {
@@ -38,6 +40,7 @@ beforeEach(() => {
     expiresAt: "2028-02-01T00:00:00Z",
     createdAt: "2026-12-01T00:00:00Z",
   };
+  coupons = () => Response.json([coupon]);
   vi.stubGlobal(
     "fetch",
     vi.fn((input: string, init?: RequestInit) => {
@@ -51,16 +54,17 @@ beforeEach(() => {
           pathname.endsWith("/enabled") ? new Response(null, { status: 204 }) : Response.json(post),
         );
       }
-      return Promise.resolve(Response.json(pathname === "/api/admin/coupons" ? [coupon] : [post]));
+      return Promise.resolve(pathname === "/api/admin/coupons" ? coupons() : Response.json([post]));
     }),
   );
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <PostsPage />
-    </QueryClientProvider>,
-  );
+  open = () =>
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <PostsPage />
+      </QueryClientProvider>,
+    );
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -69,6 +73,7 @@ const row = async () =>
   within(await screen.findByRole("list", { name: "게시물 목록" })).getByRole("listitem");
 
 it("끄면 꺼짐으로 바뀐다", async () => {
+  open();
   expect(await row()).toHaveTextContent("이벤트 · 보이는 중");
   fireEvent.click(screen.getByRole("button", { name: "선착순 쿠폰 끄기" }));
   expect(await screen.findByRole("button", { name: "선착순 쿠폰 켜기" })).toBeInTheDocument();
@@ -79,6 +84,7 @@ it("끄면 꺼짐으로 바뀐다", async () => {
 });
 
 it("제목만 고치면 쿠폰과 기간은 그대로 보낸다", async () => {
+  open();
   await row();
   fireEvent.click(screen.getByRole("button", { name: "선착순 쿠폰 고치기" }));
   const form = screen.getByRole("form", { name: "선착순 쿠폰 고치기" });
@@ -104,4 +110,19 @@ it("제목만 고치면 쿠폰과 기간은 그대로 보낸다", async () => {
       },
     },
   ]);
+});
+
+it.each([
+  ["못 읽어도", () => new Response("", { status: 503 })],
+  ["읽었는데 연결된 쿠폰이 없어도", () => Response.json([])],
+])("쿠폰 목록을 %s 저장하면 쿠폰 연결은 그대로다", async (_, response) => {
+  coupons = response;
+  open();
+  await row();
+  fireEvent.click(screen.getByRole("button", { name: "선착순 쿠폰 고치기" }));
+  const form = screen.getByRole("form", { name: "선착순 쿠폰 고치기" });
+  await waitFor(() => expect(within(form).queryByText("불러오는 중...")).not.toBeInTheDocument());
+  fireEvent.click(within(form).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].body).toMatchObject({ couponId: COUPON });
 });

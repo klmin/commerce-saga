@@ -58,7 +58,11 @@ function CouponSelect({ couponId }: { couponId: string | null }) {
     <Labeled label="쿠폰" hint="고르면 이벤트에 쿠폰 조건과 받기 버튼이 나옵니다.">
       {(id) =>
         coupons.isError ? (
-          <LoadError error={coupons.error} retry={() => coupons.refetch()} />
+          <>
+            {/* 목록을 못 읽어도 지금 연결된 쿠폰은 저장할 때 그대로 보낸다 */}
+            <input type="hidden" name="couponId" value={couponId ?? ""} />
+            <LoadError error={coupons.error} retry={() => coupons.refetch()} />
+          </>
         ) : (
           // 목록이 온 뒤에 그려야 지금 쿠폰이 골라진다. 그 전에 저장해도 연결은 그대로다
           <select
@@ -73,6 +77,10 @@ function CouponSelect({ couponId }: { couponId: string | null }) {
             ) : (
               <>
                 <option value="">없음</option>
+                {/* 목록은 최근 쿠폰만 온다. 연결된 쿠폰이 그보다 오래됐어도 풀리지 않게 */}
+                {couponId && !coupons.data.some((c) => c.id === couponId) && (
+                  <option value={couponId}>지금 연결된 쿠폰</option>
+                )}
                 {coupons.data.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({won(c.discountAmount)} 할인)
