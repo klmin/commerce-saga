@@ -8,6 +8,7 @@
     "./brand": "./src/brand.tsx",
     "./card": "./src/card.tsx",
     "./date-picker": "./src/date-picker.tsx",
+    "./dialog": "./src/dialog.tsx",
     "./dropdown-menu": "./src/dropdown-menu.tsx",
     "./error-alert": "./src/error-alert.tsx",
     "./input": "./src/input.tsx",

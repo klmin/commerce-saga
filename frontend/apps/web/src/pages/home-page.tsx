@@ -9,6 +9,8 @@ import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
 import { useSignedIn } from "@commerce/bff/session";
 import { HomeBanners } from "@/components/home-banners";
+import { HomeNotice } from "@/components/home-notice";
+import { HomePopup } from "@/components/home-popup";
 import { ProductList } from "@/components/product-list";
 import { RecentProducts } from "@/components/recent-products";
 import { AppliedFilters, ProductFilters, SortSelect } from "@/components/product-filters";
@@ -153,7 +155,13 @@ export function HomePage() {
   const signedIn = useSignedIn();
   return (
     <Page wide>
-      {browsing && <HomeBanners />}
+      {browsing && (
+        <>
+          <HomeNotice />
+          <HomeBanners />
+          <HomePopup />
+        </>
+      )}
       {signedIn && (
         <Section title="내 포인트">
           <PointBalance />

@@ -8,7 +8,7 @@ import {
   useSignedIn,
 } from "@commerce/bff/session";
 import { ErrorAlertHost } from "@commerce/ui/error-alert";
-import { createBrowserRouter, Outlet, useMatches } from "react-router";
+import { createBrowserRouter, Link, Outlet, useMatches } from "react-router";
 
 import { LegalLinks } from "@/components/legal-links";
 import { SiteHeader } from "@/components/site-header";
@@ -16,6 +16,7 @@ import { useVisit } from "@/hooks/use-visit";
 import { CartPage } from "@/pages/cart-page";
 import { CouponsPage } from "@/pages/coupons-page";
 import { EventsPage } from "@/pages/events-page";
+import { NoticesPage } from "@/pages/notices-page";
 import { NotificationsPage, PaymentsPage, PointsPage } from "@/pages/history-pages";
 import { HomePage } from "@/pages/home-page";
 import { PrivacyPage, PublicLayout, TermsPage } from "@/pages/legal-pages";
@@ -72,7 +73,12 @@ function Layout() {
         <footer className="border-t">
           <div className="mx-auto flex w-full max-w-6xl flex-wrap justify-between gap-x-6 gap-y-2 px-4 py-6 text-xs text-muted-foreground">
             <p>Orderly · 포트폴리오용 쇼핑 데모입니다. 실제 결제는 일어나지 않습니다.</p>
-            <LegalLinks />
+            <div className="flex flex-wrap gap-4">
+              <Link to="/notices" className="underline underline-offset-4">
+                공지사항
+              </Link>
+              <LegalLinks />
+            </div>
           </div>
         </footer>
       </div>
@@ -99,6 +105,7 @@ export const router = createBrowserRouter(
         { index: true, element: <HomePage />, handle: GUEST },
         { path: "products/:productId", element: <ProductDetailPage />, handle: GUEST },
         { path: "events", element: <EventsPage />, handle: GUEST },
+        { path: "notices", element: <NoticesPage />, handle: GUEST },
         { path: "cart", element: <CartPage /> },
         { path: "orders", element: <OrdersPage /> },
         { path: "orders/new", element: <NewOrderPage /> },

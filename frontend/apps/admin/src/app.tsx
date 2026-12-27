@@ -70,7 +70,7 @@ function SiteHeader() {
                 to="/posts"
                 className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
               >
-                이벤트·배너
+                게시물
               </NavLink>
             </Button>
             <Button variant="ghost" size="sm" asChild>

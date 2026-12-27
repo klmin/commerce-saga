@@ -53,6 +53,31 @@ class PostContentTest {
                 Placement.HOME_BANNER, "제목", "", UUID.randomUUID(), "/", BannerTone.BLUE, 0, START, END));
     }
 
+    @Test
+    void 공지는_본문이_길어도_되고_주소와_배경색이_없다() {
+        PostContent notice =
+                new PostContent(Placement.NOTICE, "공지", "가".repeat(1_000), null, null, null, 0, START, END);
+        assertThat(notice.description()).hasSize(1_000);
+
+        invalid(() -> new PostContent(Placement.NOTICE, "공지", "가".repeat(1_001), null, null, null, 0, START, END));
+        invalid(() -> new PostContent(Placement.NOTICE, "공지", "", null, "/", null, 0, START, END));
+        invalid(() -> new PostContent(Placement.NOTICE, "공지", "", UUID.randomUUID(), null, null, 0, START, END));
+    }
+
+    @Test
+    void 팝업은_주소가_없어도_되지만_있으면_이_사이트_안이다() {
+        assertThat(popup(null).linkPath()).isNull();
+        assertThat(popup("/events").linkPath()).isEqualTo("/events");
+
+        invalid(() -> popup("//example.com"));
+        invalid(() -> new PostContent(Placement.POPUP, "팝업", "", null, null, BannerTone.BLUE, 0, START, END));
+        invalid(() -> new PostContent(Placement.POPUP, "팝업", "가".repeat(301), null, null, null, 0, START, END));
+    }
+
+    private static PostContent popup(String linkPath) {
+        return new PostContent(Placement.POPUP, "팝업", "", null, linkPath, null, 0, START, END);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/", "/events", "/?category=digital", "/products/1"})
     void 배너는_이_사이트_안으로만_보낸다(String path) {

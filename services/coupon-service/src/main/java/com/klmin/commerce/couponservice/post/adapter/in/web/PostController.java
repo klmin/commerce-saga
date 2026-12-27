@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 지금 보일 이벤트와 배너. 로그인하지 않아도 읽는다 (Gateway {@code /api/posts}, ADR 0059) */
+/** 지금 보일 게시물(이벤트·배너·공지·팝업). 로그인하지 않아도 읽는다 (Gateway {@code /api/posts}, ADR 0059) */
 @RestController
 @RequestMapping("/posts")
 class PostController {

@@ -25,6 +25,6 @@ public interface PostPort {
     /** 보일 자리, 순서대로 */
     List<AdminPostResult> findAll();
 
-    /** 켜졌고 now 가 기간 안인 것 (순서대로) */
+    /** 켜졌고 now 가 기간 안인 것. 순서대로, 순서가 같으면 새로 시작한 것부터 */
     List<PostResult> findShowing(Instant now);
 }

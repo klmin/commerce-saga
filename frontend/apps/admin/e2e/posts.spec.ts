@@ -6,7 +6,7 @@ import { login, WEB_URL } from "./helpers";
 
 test("관리자가 올린 배너가 홈에 보이고, 끄면 사라진다", async ({ page, browser }) => {
   await login(page, "admin");
-  await page.getByRole("link", { name: "이벤트·배너" }).click();
+  await page.getByRole("link", { name: "게시물" }).click();
   await expect(page).toHaveURL(/\/posts$/);
 
   const title = `e2e 배너 ${Date.now().toString(36)}`;
@@ -33,5 +33,33 @@ test("관리자가 올린 배너가 홈에 보이고, 끄면 사라진다", asyn
   await guest.goto("/");
   await expect(guest.getByRole("list", { name: "배너" })).toBeVisible();
   await expect(guest.getByRole("link", { name: title })).toHaveCount(0);
+  await context.close();
+});
+
+test("관리자가 올린 공지가 홈과 공지사항에 보이고, 끄면 사라진다", async ({ page, browser }) => {
+  await login(page, "admin");
+  await page.getByRole("link", { name: "게시물" }).click();
+
+  const title = `e2e 공지 ${Date.now().toString(36)}`;
+  const form = page.getByRole("form", { name: "게시물 올리기" });
+  await form.getByRole("radio", { name: "공지" }).check({ force: true });
+  await form.getByLabel("제목").fill(title);
+  await form.getByLabel("설명").fill("내일 새벽 2시에 점검합니다.");
+  await form.getByLabel("순서").fill("0");
+  await form.getByRole("button", { name: "올리기" }).click();
+  await expect(form.getByRole("status")).toContainText(`"${title}" 게시물을 올렸습니다`);
+
+  const context = await browser.newContext({ baseURL: WEB_URL });
+  const guest = await context.newPage();
+  await guest.goto("/");
+  await guest.getByRole("link", { name: `공지 ${title}` }).click();
+  await expect(guest).toHaveURL(/\/notices#/);
+  await expect(guest.getByText("내일 새벽 2시에 점검합니다.")).toBeVisible();
+
+  await page.getByRole("button", { name: `${title} 끄기` }).click();
+  await expect(page.getByRole("button", { name: `${title} 켜기` })).toBeVisible();
+  await guest.reload();
+  await expect(guest.getByRole("heading", { name: "공지사항" })).toBeVisible();
+  await expect(guest.getByText(title)).toHaveCount(0);
   await context.close();
 });

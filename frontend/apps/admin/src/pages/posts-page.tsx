@@ -13,7 +13,7 @@ import { listCoupons } from "@/api/admin";
 import { type AdminPost, listPosts, savePost, setPostEnabled } from "@/api/posts";
 import { failureMessage, won } from "@/lib/format";
 import {
-  DESCRIPTION_MAX_LENGTH,
+  descriptionMaxLength,
   kstDay,
   lastKstDay,
   parsePostInput,
@@ -221,38 +221,41 @@ function PostFields({ post }: { post?: AdminPost }) {
           <Textarea
             id={id}
             name="description"
-            rows={2}
-            maxLength={DESCRIPTION_MAX_LENGTH}
+            rows={placement === "NOTICE" ? 6 : 2}
+            maxLength={descriptionMaxLength(placement)}
             defaultValue={post?.description}
           />
         )}
       </Labeled>
-      {placement === "EVENT" ? (
-        <CouponSelect couponId={post?.couponId ?? null} />
-      ) : (
-        <>
-          <Labeled label="누르면 갈 주소" hint="이 사이트의 경로. 예: /events, /?category=digital">
-            {(id) => (
-              <Input
-                id={id}
-                name="linkPath"
-                className="max-w-md"
-                defaultValue={post?.linkPath ?? "/events"}
-              />
-            )}
-          </Labeled>
-          <Choices
-            legend="배경색"
-            name="tone"
-            options={TONE_LABEL}
-            value={tone}
-            onChange={setTone}
-            swatch={TONE_SWATCH}
-          />
-        </>
+      {placement === "EVENT" && <CouponSelect couponId={post?.couponId ?? null} />}
+      {(placement === "HOME_BANNER" || placement === "POPUP") && (
+        <Labeled
+          key={placement}
+          label="누르면 갈 주소"
+          hint={`이 사이트의 경로. 예: /events, /?category=digital${placement === "POPUP" ? ". 비우면 자세히 보기 버튼이 없습니다." : ""}`}
+        >
+          {(id) => (
+            <Input
+              id={id}
+              name="linkPath"
+              className="max-w-md"
+              defaultValue={post?.linkPath ?? (placement === "HOME_BANNER" ? "/events" : "")}
+            />
+          )}
+        </Labeled>
+      )}
+      {placement === "HOME_BANNER" && (
+        <Choices
+          legend="배경색"
+          name="tone"
+          options={TONE_LABEL}
+          value={tone}
+          onChange={setTone}
+          swatch={TONE_SWATCH}
+        />
       )}
       <PeriodFields post={post} />
-      <Labeled label="순서" hint="작은 숫자가 먼저 나옵니다.">
+      <Labeled label="순서" hint="작은 숫자가 먼저, 같으면 새로 시작한 것이 먼저 나옵니다.">
         {(id) => (
           <Input
             id={id}
@@ -368,7 +371,7 @@ function PostList() {
   );
 }
 
-/** 이벤트와 홈 배너 관리 (ADR 0059). 켜졌고 기간 안인 것만 사용자 화면에 보인다 */
+/** 이벤트·홈 배너·공지·팝업 관리 (ADR 0059). 켜졌고 기간 안인 것만 사용자 화면에 보인다 */
 export function PostsPage() {
   const queryClient = useQueryClient();
   const [created, setCreated] = useState(0);
@@ -386,11 +389,11 @@ export function PostsPage() {
   }
 
   return (
-    <Page title="이벤트·배너 관리">
-      <Section title="이벤트·배너 관리">
+    <Page title="게시물 관리">
+      <Section title="게시물 관리">
         <p className="text-sm text-muted-foreground">
-          켜져 있고 기간 안인 것만 쇼핑몰에 보입니다. 이벤트는 이벤트 화면에, 배너는 홈 위쪽에
-          나옵니다.
+          켜져 있고 기간 안인 것만 쇼핑몰에 보입니다. 이벤트는 이벤트 화면에, 배너는 홈 위쪽에,
+          공지는 공지사항 화면과 홈 맨 위 한 줄에, 팝업은 홈을 열 때 나옵니다.
         </p>
         <PostList />
       </Section>
