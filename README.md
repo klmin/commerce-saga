@@ -121,6 +121,12 @@ flowchart LR
 - 관측성: outbox 행의 `traceparent` 를 Kafka 헤더로 옮겨 주문 한 건이 trace 하나. Saga·결제·outbox 메트릭, lag·DLT·slot 적체 경보, Grafana 대시보드 ([ADR 0013](docs/adr/0013-observability.md))
 - 서비스 내부는 헥사고날 + DDD 애그리거트, ArchUnit 으로 의존 방향 검사 ([ADR 0002](docs/adr/0002-persistence-domain-jpa-separation.md), [ADR 0015](docs/adr/0015-context-map-and-glossary.md)). 서비스별 DB·계정 분리 ([ADR 0001](docs/adr/0001-monorepo-independent-deploy.md)). 밖으로 나가는 id 는 UUIDv7 ([ADR 0018](docs/adr/0018-uuidv7-ids.md))
 
+### 운영 환경 (AWS)
+
+[app.klmin.dev](https://app.klmin.dev) 가 도는 모양이다. 화면은 CloudFront → S3, 서버 경로는 CloudFront → ALB → EC2 한 대(Docker Compose)로 간다. main 에 머지하면 GitHub Actions 가 이미지를 GHCR 에 올리고 SSM 으로 서버에 배포 명령을 보낸다. 자세한 것은 [deploy/ec2](deploy/ec2/README.md).
+
+![운영 환경 인프라 구성도: CloudFront, S3, ALB, EC2 안의 서비스와 데이터 저장소, 외부 서비스, 배포 흐름](docs/images/infra-ec2.png)
+
 ## 실행
 
 ### 한 번에 (컨테이너)
