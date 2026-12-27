@@ -107,6 +107,12 @@ spring:
               predicates:
                 - Path=/api/coupons,/api/coupons/**
               filters: *user-api
+            # 이벤트와 홈 배너 → coupon-service /posts (로그인 없이 GatewaySecurityConfig, ADR 0059)
+            - id: posts
+              uri: ${COUPON_SERVICE_URL:http://localhost:8090}
+              predicates:
+                - Path=/api/posts
+              filters: *user-api
             - id: payments
               uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
               predicates:
@@ -146,6 +152,12 @@ spring:
               uri: ${COUPON_SERVICE_URL:http://localhost:8090}
               predicates:
                 - Path=/api/admin/coupons,/api/admin/coupons/**
+              filters: *user-api
+            # 이벤트와 홈 배너 관리: /api/admin/posts/** → coupon-service /admin/posts/** (ADMIN 역할, ADR 0059)
+            - id: admin-posts
+              uri: ${COUPON_SERVICE_URL:http://localhost:8090}
+              predicates:
+                - Path=/api/admin/posts,/api/admin/posts/**
               filters: *user-api
             # 매출 통계: /api/admin/sales/** → order-service /admin/sales/** (ADMIN 역할, ADR 0049)
             - id: admin-sales

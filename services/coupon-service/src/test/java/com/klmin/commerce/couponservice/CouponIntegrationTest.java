@@ -293,7 +293,6 @@ class CouponIntegrationTest {
         assertThat(query.mine(user)).isEmpty();
     }
 
-    /** 화면(frontend/apps/web/src/lib/events.ts)에 적힌 조건과 같아야 한다 */
     @Test
     void 이벤트_쿠폰은_누구나_받을_수_있다() {
         UUID user = UUID.randomUUID();

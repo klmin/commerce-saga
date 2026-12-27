@@ -4,16 +4,28 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { SHOP_EVENTS } from "@/lib/events";
-
 import { EventsPage } from "./events-page";
 
-const [, everyone, firstCome] = SHOP_EVENTS;
+const id = (n: number) => `01900000-0000-7000-8004-${String(n).padStart(12, "0")}`;
+const EVERYONE = id(2);
+const FIRST_COME = id(3);
+
+const event = (n: number, title: string, remainingQuantity: number, signup = false) => ({
+  id: id(n),
+  placement: "EVENT",
+  title,
+  description: "",
+  linkPath: null,
+  tone: null,
+  endsAt: "2028-01-01T00:00:00+09:00",
+  coupon: { id: id(n), discountAmount: 2_000, minOrderAmount: 0, remainingQuantity, signup },
+});
 
 let signedIn: boolean;
 let remaining: number;
 let claimed: string[];
 let called: string[];
+let events: unknown[];
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
@@ -32,16 +44,19 @@ const claimable = (id: string, name: string, remainingQuantity: number) => ({
 function serve(input: string): Response {
   const { pathname } = new URL(input, "http://localhost");
   called.push(pathname);
+  if (pathname === "/api/posts") {
+    return json(events);
+  }
   if (!signedIn) {
     return new Response("", { status: 401 });
   }
   if (pathname === "/api/me") {
-    return json({ userId: everyone.coupon.id, nickname: "나", roles: ["USER"] });
+    return json({ userId: EVERYONE, nickname: "나", roles: ["USER"] });
   }
   if (pathname === "/api/coupons") {
     return json([
-      claimable(everyone.coupon.id, "전 회원 감사 쿠폰", 1_000),
-      claimable(firstCome.coupon.id, "선착순 100명 쿠폰", remaining),
+      claimable(EVERYONE, "전 회원 감사 쿠폰", 999_999),
+      claimable(FIRST_COME, "선착순 100명 쿠폰", remaining),
     ]);
   }
   const id = pathname.split("/").at(-2)!;
@@ -77,6 +92,21 @@ beforeEach(() => {
   remaining = 7;
   claimed = [];
   called = [];
+  events = [
+    event(1, "신규가입 혜택", 1_000_000, true),
+    event(2, "전 회원 감사 쿠폰", 999_999),
+    event(3, "선착순 100명 쿠폰", remaining),
+    {
+      id: id(4),
+      placement: "HOME_BANNER",
+      title: "배너",
+      description: "",
+      linkPath: "/events",
+      tone: "BLUE",
+      endsAt: "2028-01-01T00:00:00+09:00",
+      coupon: null,
+    },
+  ];
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => Promise.resolve(serve(String(input)))),
@@ -84,7 +114,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -92,12 +121,14 @@ afterEach(() => {
 it("쿠폰을 받으면 받음으로 바뀌고, 선착순은 남은 수량을 보인다", async () => {
   open();
   const button = await screen.findByRole("button", { name: "전 회원 감사 쿠폰 받기" });
+  expect(screen.getAllByText(/남은 수량/)).toHaveLength(1);
   expect(screen.getByText("남은 수량 7장")).toBeInTheDocument();
+  expect(screen.queryByText("배너")).not.toBeInTheDocument();
   expect(screen.getByText("새로 가입한 회원에게만 드립니다.")).toBeInTheDocument();
 
   fireEvent.click(button);
   await waitFor(() => expect(button).toHaveTextContent("받음"));
-  expect(claimed).toEqual([everyone.coupon.id]);
+  expect(claimed).toEqual([EVERYONE]);
 });
 
 it("선착순 쿠폰이 다 나가면 받을 수 없다", async () => {
@@ -119,9 +150,8 @@ it("로그인하지 않아도 이벤트를 보고, 쿠폰은 읽지 않으며, �
   expect(assign).toHaveBeenCalledOnce();
 });
 
-it("끝난 이벤트는 종료로 보이고 받을 수 없다", async () => {
-  vi.useFakeTimers({ now: Date.parse(everyone.endsAt), toFake: ["Date"] });
+it("진행 중인 이벤트가 없으면 없다고 알린다", async () => {
+  events = [];
   open();
-  expect(await screen.findAllByText("종료")).toHaveLength(SHOP_EVENTS.length);
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(await screen.findByText("지금 진행 중인 이벤트가 없습니다.")).toBeInTheDocument();
 });

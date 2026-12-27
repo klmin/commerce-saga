@@ -1,0 +1,107 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { PostsPage } from "./posts-page";
+
+const POST = "01900000-0000-7000-8005-000000000003";
+const COUPON = "01900000-0000-7000-8004-000000000003";
+
+let post: Record<string, unknown>;
+let sent: { method: string; path: string; body: unknown }[];
+
+beforeEach(() => {
+  sent = [];
+  post = {
+    id: POST,
+    placement: "EVENT",
+    title: "선착순 쿠폰",
+    description: "먼저 받는 100명",
+    couponId: COUPON,
+    linkPath: null,
+    tone: null,
+    enabled: true,
+    sortOrder: 30,
+    startsAt: "2026-12-01T00:00:00Z",
+    endsAt: "2099-01-01T00:00:00Z",
+  };
+  const coupon = {
+    id: COUPON,
+    name: "선착순 100명 쿠폰",
+    discountAmount: 5_000,
+    minOrderAmount: 50_000,
+    totalQuantity: 100,
+    issuedQuantity: 0,
+    usedQuantity: 0,
+    issueStartsAt: "2026-12-01T00:00:00Z",
+    issueEndsAt: "2028-01-01T00:00:00Z",
+    expiresAt: "2028-02-01T00:00:00Z",
+    createdAt: "2026-12-01T00:00:00Z",
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string, init?: RequestInit) => {
+      const { pathname } = new URL(input, "http://localhost");
+      const method = init?.method ?? "GET";
+      if (method !== "GET") {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        sent.push({ method, path: pathname, body });
+        post = { ...post, ...body };
+        return Promise.resolve(
+          pathname.endsWith("/enabled") ? new Response(null, { status: 204 }) : Response.json(post),
+        );
+      }
+      return Promise.resolve(Response.json(pathname === "/api/admin/coupons" ? [coupon] : [post]));
+    }),
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <PostsPage />
+    </QueryClientProvider>,
+  );
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+const row = async () =>
+  within(await screen.findByRole("list", { name: "게시물 목록" })).getByRole("listitem");
+
+it("끄면 꺼짐으로 바뀐다", async () => {
+  expect(await row()).toHaveTextContent("이벤트 · 보이는 중");
+  fireEvent.click(screen.getByRole("button", { name: "선착순 쿠폰 끄기" }));
+  expect(await screen.findByRole("button", { name: "선착순 쿠폰 켜기" })).toBeInTheDocument();
+  expect(await row()).toHaveTextContent("이벤트 · 꺼짐");
+  expect(sent).toEqual([
+    { method: "PUT", path: `/api/admin/posts/${POST}/enabled`, body: { enabled: false } },
+  ]);
+});
+
+it("제목만 고치면 쿠폰과 기간은 그대로 보낸다", async () => {
+  await row();
+  fireEvent.click(screen.getByRole("button", { name: "선착순 쿠폰 고치기" }));
+  const form = screen.getByRole("form", { name: "선착순 쿠폰 고치기" });
+  await waitFor(() => expect(within(form).getByLabelText("쿠폰")).toHaveValue(COUPON));
+  fireEvent.change(within(form).getByLabelText("제목"), { target: { value: "새 제목" } });
+  fireEvent.click(within(form).getByRole("button", { name: "저장" }));
+
+  expect(await screen.findByText("새 제목")).toBeInTheDocument();
+  expect(sent).toEqual([
+    {
+      method: "PUT",
+      path: `/api/admin/posts/${POST}`,
+      body: {
+        placement: "EVENT",
+        title: "새 제목",
+        description: "먼저 받는 100명",
+        couponId: COUPON,
+        linkPath: null,
+        tone: null,
+        sortOrder: 30,
+        startsAt: "2026-12-01T00:00:00.000Z",
+        endsAt: "2099-01-01T00:00:00.000Z",
+      },
+    },
+  ]);
+});
