@@ -16,6 +16,7 @@ import { createBrowserRouter, Link, NavLink, Outlet } from "react-router";
 import { CouponsPage } from "@/pages/coupons-page";
 import { HomePage } from "@/pages/home-page";
 import { ErrorPage, NotFoundPage } from "@/pages/not-found-page";
+import { PostsPage } from "@/pages/posts-page";
 import { ProductPage } from "@/pages/product-page";
 import { ProductsPage } from "@/pages/products-page";
 import { ReviewsPage } from "@/pages/reviews-page";
@@ -62,6 +63,14 @@ function SiteHeader() {
                 className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
               >
                 쿠폰 관리
+              </NavLink>
+            </Button>
+            <Button variant="ghost" size="sm" asChild>
+              <NavLink
+                to="/posts"
+                className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
+              >
+                이벤트·배너
               </NavLink>
             </Button>
             <Button variant="ghost" size="sm" asChild>
@@ -143,6 +152,7 @@ export const router = createBrowserRouter(
         { path: "stats/products", element: <ProductSalesPage /> },
         { path: "stats/products/:productId", element: <ProductStatsPage /> },
         { path: "coupons", element: <CouponsPage /> },
+        { path: "posts", element: <PostsPage /> },
         { path: "reviews", element: <ReviewsPage /> },
         { path: "*", element: <NotFoundPage /> },
       ],

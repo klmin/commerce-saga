@@ -1,0 +1,72 @@
+package com.klmin.commerce.couponservice.post.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.klmin.commerce.couponservice.common.error.DomainValidationException;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class PostContentTest {
+
+    private static final Instant START = Instant.parse("2026-12-27T00:00:00Z");
+    private static final Instant END = START.plusSeconds(60);
+
+    private static PostContent event(String title, String description, int order, Instant start, Instant end) {
+        return new PostContent(Placement.EVENT, title, description, null, null, null, order, start, end);
+    }
+
+    private static PostContent banner(String linkPath) {
+        return new PostContent(Placement.HOME_BANNER, "배너", "", null, linkPath, BannerTone.BLUE, 0, START, END);
+    }
+
+    @Test
+    void 앞뒤_공백을_빼고_설명은_없어도_된다() {
+        PostContent content = event("  이벤트 ", null, 0, START, END);
+
+        assertThat(content.title()).isEqualTo("이벤트");
+        assertThat(content.description()).isEmpty();
+    }
+
+    @Test
+    void 제목_설명_순서_기간의_범위를_지킨다() {
+        invalid(() -> event(" ", "", 0, START, END));
+        invalid(() -> event("가".repeat(61), "", 0, START, END));
+        invalid(() -> event("이벤트", "가".repeat(301), 0, START, END));
+        invalid(() -> event("이벤트", "", -1, START, END));
+        invalid(() -> event("이벤트", "", 1_000, START, END));
+        invalid(() -> event("이벤트", "", 0, START, START));
+        invalid(() -> event("이벤트", "", 0, START, null));
+    }
+
+    @Test
+    void 자리에_맞는_것만_둔다() {
+        invalid(() -> new PostContent(null, "제목", "", null, null, null, 0, START, END));
+        invalid(() -> new PostContent(Placement.EVENT, "제목", "", null, "/events", null, 0, START, END));
+        invalid(() -> new PostContent(Placement.EVENT, "제목", "", null, null, BannerTone.BLUE, 0, START, END));
+        invalid(() -> new PostContent(Placement.HOME_BANNER, "제목", "", null, "/", null, 0, START, END));
+        invalid(() -> new PostContent(
+                Placement.HOME_BANNER, "제목", "", UUID.randomUUID(), "/", BannerTone.BLUE, 0, START, END));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "/events", "/?category=digital", "/products/1"})
+    void 배너는_이_사이트_안으로만_보낸다(String path) {
+        assertThat(banner(path).linkPath()).isEqualTo(path);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "events", "https://example.com", "//example.com", "/\\example.com", "/a b"})
+    void 다른_사이트나_이상한_주소는_거절한다(String path) {
+        invalid(() -> banner(path));
+    }
+
+    private static void invalid(org.assertj.core.api.ThrowableAssert.ThrowingCallable content) {
+        assertThatThrownBy(content).isInstanceOf(DomainValidationException.class);
+    }
+}
