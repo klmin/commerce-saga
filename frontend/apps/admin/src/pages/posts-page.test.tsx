@@ -74,10 +74,10 @@ const row = async () =>
 
 it("끄면 꺼짐으로 바뀐다", async () => {
   open();
-  expect(await row()).toHaveTextContent("이벤트 · 보이는 중");
+  expect(await row()).toHaveTextContent("보이는 중");
   fireEvent.click(screen.getByRole("button", { name: "선착순 쿠폰 끄기" }));
   expect(await screen.findByRole("button", { name: "선착순 쿠폰 켜기" })).toBeInTheDocument();
-  expect(await row()).toHaveTextContent("이벤트 · 꺼짐");
+  expect(await row()).toHaveTextContent("꺼짐");
   expect(sent).toEqual([
     { method: "PUT", path: `/api/admin/posts/${POST}/enabled`, body: { enabled: false } },
   ]);
@@ -105,8 +105,8 @@ it("제목만 고치면 쿠폰과 기간은 그대로 보낸다", async () => {
         linkPath: null,
         tone: null,
         sortOrder: 30,
-        startsAt: "2026-12-01T00:00:00.000Z",
-        endsAt: "2099-01-01T00:00:00.000Z",
+        startsAt: "2026-12-01T00:00:00Z",
+        endsAt: "2099-01-01T00:00:00Z",
       },
     },
   ]);
@@ -125,4 +125,27 @@ it.each([
   fireEvent.click(within(form).getByRole("button", { name: "저장" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0].body).toMatchObject({ couponId: COUPON });
+});
+
+it("달력에서 끝나는 날을 고르면 그날 밤까지로 보낸다", async () => {
+  post = { ...post, startsAt: "2026-12-09T15:00:00Z", endsAt: "2026-12-20T15:00:00Z" };
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "선착순 쿠폰 고치기" }));
+  const form = screen.getByRole("form", { name: "선착순 쿠폰 고치기" });
+  fireEvent.click(within(form).getByRole("button", { name: /^끝나는 날 2026년 12월 20일/ }));
+
+  const calendar = await screen.findByRole("dialog", { name: "끝나는 날 고르기" });
+  // 시작하는 날보다 앞은 고를 수 없다
+  expect(within(calendar).getByRole("button", { name: /12월 9일/ })).toBeDisabled();
+  fireEvent.click(within(calendar).getByRole("button", { name: /12월 25일/ }));
+  expect(
+    await within(form).findByRole("button", { name: /^끝나는 날 2026년 12월 25일/ }),
+  ).toBeInTheDocument();
+
+  fireEvent.click(within(form).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].body).toMatchObject({
+    startsAt: "2026-12-09T15:00:00Z",
+    endsAt: "2026-12-25T15:00:00.000Z",
+  });
 });

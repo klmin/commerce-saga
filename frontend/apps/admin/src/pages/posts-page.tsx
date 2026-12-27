@@ -1,4 +1,5 @@
 import { Button } from "@commerce/ui/button";
+import { DatePicker } from "@commerce/ui/date-picker";
 import { showError } from "@commerce/ui/error-alert";
 import { Input } from "@commerce/ui/input";
 import { Label } from "@commerce/ui/label";
@@ -10,16 +11,18 @@ import { type ReactNode, useId, useState } from "react";
 
 import { listCoupons } from "@/api/admin";
 import { type AdminPost, listPosts, savePost, setPostEnabled } from "@/api/posts";
-import { failureMessage, formatTime, won } from "@/lib/format";
+import { failureMessage, won } from "@/lib/format";
 import {
   DESCRIPTION_MAX_LENGTH,
+  kstDay,
+  lastKstDay,
   parsePostInput,
   type Placement,
   PLACEMENT_LABEL,
   POST_PHASE_LABEL,
   postPhase,
   TITLE_MAX_LENGTH,
-  toKstInput,
+  type Tone,
   TONE_LABEL,
 } from "@/lib/post-input";
 
@@ -28,6 +31,25 @@ import { ActionForm, type SubmitResult } from "./product-forms";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const SELECT =
   "h-9 w-full max-w-md rounded-md border border-input bg-transparent px-2 text-sm dark:bg-input/30";
+
+const TONE_SWATCH: Record<Tone, string> = {
+  BLUE: "bg-blue-700",
+  GREEN: "bg-emerald-700",
+  DARK: "bg-zinc-800 dark:ring-1 dark:ring-zinc-500",
+};
+
+const PHASE_STYLE: Record<ReturnType<typeof postPhase>, string> = {
+  showing: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  scheduled: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  off: "bg-muted text-muted-foreground",
+  ended: "bg-muted text-muted-foreground",
+};
+
+/** "2026-12-27" → "2026년 12월 27일" */
+function dayText(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return `${year}년 ${month}월 ${date}일`;
+}
 
 function useCoupons() {
   return useQuery({ queryKey: ["admin-coupons"], queryFn: listCoupons });
@@ -95,28 +117,100 @@ function CouponSelect({ couponId }: { couponId: string | null }) {
   );
 }
 
+/** 라디오 버튼 몇 개 중 하나. 고른 것은 테두리와 배경으로 보인다 */
+function Choices<T extends string>({
+  legend,
+  name,
+  options,
+  value,
+  onChange,
+  swatch,
+}: {
+  legend: string;
+  name: string;
+  options: Record<T, string>;
+  value: T;
+  onChange: (value: T) => void;
+  swatch?: Record<T, string>;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1 text-sm font-medium">{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {(Object.entries(options) as [T, string][]).map(([key, label]) => (
+          <label
+            key={key}
+            className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-checked:border-primary has-checked:bg-primary/10 has-checked:font-medium has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+          >
+            <input
+              type="radio"
+              name={name}
+              value={key}
+              checked={value === key}
+              onChange={() => onChange(key)}
+              className="sr-only"
+            />
+            {swatch && <span aria-hidden className={`size-4 rounded-full ${swatch[key]}`} />}
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function PeriodFields({ post }: { post?: AdminPost }) {
+  const [today] = useState(() => kstDay(Date.now()));
+  const [firstDay, setFirstDay] = useState(post ? kstDay(post.startsAt) : today);
+  const [lastDay, setLastDay] = useState(() =>
+    post ? lastKstDay(post.endsAt) : kstDay(Date.now() + WEEK_MS),
+  );
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1 text-sm font-medium">기간</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        <DatePicker
+          name="firstDay"
+          label="시작하는 날"
+          value={firstDay}
+          today={today}
+          onChange={(day) => {
+            setFirstDay(day);
+            // 끝이 시작보다 앞서지 않게 함께 옮긴다
+            if (lastDay < day) {
+              setLastDay(day);
+            }
+          }}
+        />
+        <span aria-hidden>~</span>
+        <DatePicker
+          name="lastDay"
+          label="끝나는 날"
+          value={lastDay}
+          today={today}
+          min={firstDay}
+          onChange={setLastDay}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        시작하는 날 0시부터 끝나는 날 밤 12시까지 보입니다. (한국 시간)
+      </p>
+    </fieldset>
+  );
+}
+
 function PostFields({ post }: { post?: AdminPost }) {
   const [placement, setPlacement] = useState<Placement>(post?.placement ?? "EVENT");
-  const [opened] = useState(() => Date.now());
+  const [tone, setTone] = useState<Tone>(post?.tone ?? "BLUE");
   return (
     <>
-      <Labeled label="보일 자리">
-        {(id) => (
-          <select
-            id={id}
-            name="placement"
-            value={placement}
-            onChange={(e) => setPlacement(e.currentTarget.value as Placement)}
-            className={SELECT}
-          >
-            {Object.entries(PLACEMENT_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        )}
-      </Labeled>
+      <Choices
+        legend="보일 자리"
+        name="placement"
+        options={PLACEMENT_LABEL}
+        value={placement}
+        onChange={setPlacement}
+      />
       <Labeled label="제목">
         {(id) => (
           <Input id={id} name="title" maxLength={TITLE_MAX_LENGTH} defaultValue={post?.title} />
@@ -138,45 +232,26 @@ function PostFields({ post }: { post?: AdminPost }) {
       ) : (
         <>
           <Labeled label="누르면 갈 주소" hint="이 사이트의 경로. 예: /events, /?category=digital">
-            {(id) => <Input id={id} name="linkPath" defaultValue={post?.linkPath ?? "/events"} />}
-          </Labeled>
-          <Labeled label="배경색">
             {(id) => (
-              <select id={id} name="tone" defaultValue={post?.tone ?? "BLUE"} className={SELECT}>
-                {Object.entries(TONE_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              <Input
+                id={id}
+                name="linkPath"
+                className="max-w-md"
+                defaultValue={post?.linkPath ?? "/events"}
+              />
             )}
           </Labeled>
+          <Choices
+            legend="배경색"
+            name="tone"
+            options={TONE_LABEL}
+            value={tone}
+            onChange={setTone}
+            swatch={TONE_SWATCH}
+          />
         </>
       )}
-      <div className="flex flex-wrap gap-3">
-        <Labeled label="시작 (한국 시간)">
-          {(id) => (
-            <Input
-              id={id}
-              name="startsAt"
-              type="datetime-local"
-              className="w-56"
-              defaultValue={toKstInput(post?.startsAt ?? opened)}
-            />
-          )}
-        </Labeled>
-        <Labeled label="끝 (한국 시간)">
-          {(id) => (
-            <Input
-              id={id}
-              name="endsAt"
-              type="datetime-local"
-              className="w-56"
-              defaultValue={toKstInput(post?.endsAt ?? opened + WEEK_MS)}
-            />
-          )}
-        </Labeled>
-      </div>
+      <PeriodFields post={post} />
       <Labeled label="순서" hint="작은 숫자가 먼저 나옵니다.">
         {(id) => (
           <Input
@@ -195,6 +270,7 @@ function PostFields({ post }: { post?: AdminPost }) {
 function PostRow({ post, couponName }: { post: AdminPost; couponName?: string }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const phase = postPhase(post, new Date());
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-posts"] });
   const toggle = useMutation({
     mutationFn: () => setPostEnabled(post.id, !post.enabled),
@@ -203,7 +279,7 @@ function PostRow({ post, couponName }: { post: AdminPost; couponName?: string })
   });
 
   async function save(formData: FormData): Promise<SubmitResult> {
-    const input = parsePostInput(formData);
+    const input = parsePostInput(formData, post);
     if (!input.ok) {
       return { error: input.error };
     }
@@ -215,16 +291,22 @@ function PostRow({ post, couponName }: { post: AdminPost; couponName?: string })
 
   return (
     <li className="flex flex-col gap-3 py-3">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="font-medium break-words">{post.title}</span>
-          <span className="text-muted-foreground">
-            {PLACEMENT_LABEL[post.placement]} · {POST_PHASE_LABEL[postPhase(post, new Date())]}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${PHASE_STYLE[phase]}`}>
+              {POST_PHASE_LABEL[phase]}
+            </span>
+            <span className="font-medium break-words">{post.title}</span>
+          </span>
+          <span className="break-words text-muted-foreground">
+            {PLACEMENT_LABEL[post.placement]}
             {couponName && ` · ${couponName}`}
             {post.linkPath && ` · ${post.linkPath}`}
           </span>
           <span className="text-xs text-muted-foreground">
-            {formatTime(post.startsAt)} ~ {formatTime(post.endsAt)} · 순서 {post.sortOrder}
+            {dayText(kstDay(post.startsAt))} ~ {dayText(lastKstDay(post.endsAt))} · 순서{" "}
+            {post.sortOrder}
           </span>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -300,7 +382,7 @@ export function PostsPage() {
     await queryClient.invalidateQueries({ queryKey: ["admin-posts"] });
     // 다음 게시물을 위해 입력을 처음 값으로 다시 그린다
     setCreated((n) => n + 1);
-    return { saved: `"${post.title}" 게시물을 올렸습니다. 시작 시각이 되면 보입니다.` };
+    return { saved: `"${post.title}" 게시물을 올렸습니다. 시작하는 날부터 보입니다.` };
   }
 
   return (
