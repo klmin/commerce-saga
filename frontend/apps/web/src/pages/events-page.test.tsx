@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browser } from "@commerce/bff/api";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ToastHost } from "@commerce/ui/toast";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -82,6 +83,7 @@ function open() {
     >
       <MemoryRouter>
         <EventsPage />
+        <ToastHost />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -123,12 +125,21 @@ it("쿠폰을 받으면 받음으로 바뀌고, 선착순은 남은 수량을 �
   const button = await screen.findByRole("button", { name: "전 회원 감사 쿠폰 받기" });
   expect(screen.getAllByText(/남은 수량/)).toHaveLength(1);
   expect(screen.getByText("남은 수량 7장")).toBeInTheDocument();
+  expect(screen.getAllByText("받으면 2028년 1월 31일까지 사용")).toHaveLength(2);
   expect(screen.queryByText("배너")).not.toBeInTheDocument();
   expect(screen.getByText("새로 가입한 회원에게만 드립니다.")).toBeInTheDocument();
 
   fireEvent.click(button);
   await waitFor(() => expect(button).toHaveTextContent("받음"));
   expect(claimed).toEqual([EVERYONE]);
+  const toast = within(screen.getByRole("region", { name: /^알림/ }));
+  expect(
+    toast.getByText("전 회원 감사 쿠폰을 받았습니다. 2028년 1월 31일까지 쓸 수 있습니다."),
+  ).toBeInTheDocument();
+  expect(toast.getByRole("link", { name: "쿠폰함 보기" })).toHaveAttribute("href", "/coupons");
+
+  fireEvent.click(toast.getByRole("button", { name: "알림 닫기" }));
+  expect(toast.queryByText(/쿠폰을 받았습니다/)).not.toBeInTheDocument();
 });
 
 it("선착순 쿠폰이 다 나가면 받을 수 없다", async () => {

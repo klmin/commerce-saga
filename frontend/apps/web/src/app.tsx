@@ -8,6 +8,7 @@ import {
   useSignedIn,
 } from "@commerce/bff/session";
 import { ErrorAlertHost } from "@commerce/ui/error-alert";
+import { ToastHost } from "@commerce/ui/toast";
 import { createBrowserRouter, Link, Outlet, ScrollRestoration, useMatches } from "react-router";
 
 import { LegalLinks } from "@/components/legal-links";
@@ -83,6 +84,7 @@ function Layout() {
         </footer>
       </div>
       <ErrorAlertHost />
+      <ToastHost />
     </SessionReady>
   );
 }

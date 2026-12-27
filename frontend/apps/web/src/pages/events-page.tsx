@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { claimableCoupons } from "@/api/coupons";
 import { type EventCoupon, type EventPost, usePosts } from "@/api/posts";
 import { ClaimButton } from "@/components/claim-button";
+import { lastDay } from "@/lib/coupons";
 
 /** 이만큼 남으면 남은 수량을 보인다. 사실상 모두에게 주는 쿠폰의 큰 숫자는 뜻이 없다 */
 const SHOW_REMAINING_UP_TO = 1_000;
@@ -35,9 +36,12 @@ function ClaimEventCoupon({ couponId }: { couponId: string }) {
     return <p className="text-sm text-muted-foreground">지금은 받을 수 없는 쿠폰입니다.</p>;
   }
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <ClaimButton coupon={coupon} />
       <Remaining quantity={coupon.remainingQuantity} />
+      <span className="text-xs text-muted-foreground">
+        받으면 {lastDay(coupon.expiresAt)}까지 사용
+      </span>
     </div>
   );
 }
@@ -60,14 +64,6 @@ function CouponAction({ coupon }: { coupon: EventCoupon }) {
   ) : (
     <ClaimEventCoupon couponId={coupon.id} />
   );
-}
-
-/** 마지막 날. 끝 시각에는 이미 끝났으므로 0시에 끝나면 그 전날이다 */
-function lastDay(endsAt: string): string {
-  return new Date(Date.parse(endsAt) - 1).toLocaleDateString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    dateStyle: "long",
-  });
 }
 
 /** 쿠폰이 있으면 왼쪽(좁은 화면은 위)에 할인액을 크게 보이는 쿠폰 모양 */
