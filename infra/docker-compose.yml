@@ -43,7 +43,7 @@ services:
   # 매초 fsync(재시작 때 최대 1초 손실), RDB 스냅샷은 끈다. 메모리가 차면 세션을 몰래 지우지 않고 쓰기를 거절한다(noeviction),
   # maxmemory 는 컨테이너 한도보다 낮게(AOF 재작성 fork 여유). 지우려면 docker compose down -v
   redis:
-    image: redis:8.12.1-alpine
+    image: redis:8.12.2-alpine
     command: ["redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec",
               "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     mem_limit: 320m
