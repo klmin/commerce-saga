@@ -1,6 +1,6 @@
 import { browser } from "@commerce/bff/api";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -41,6 +41,9 @@ function serve(input: RequestInfo | URL) {
   if (pathname === "/api/products/categories") {
     return json([]);
   }
+  if (pathname === "/api/products") {
+    return json({ items: [PRODUCT] });
+  }
   if (pathname === `/api/products/${PRODUCT.id}/detail`) {
     return json({ body: "조용한 버튼", specs: [] });
   }
@@ -71,6 +74,7 @@ beforeEach(async () => {
   available = 5;
   meStatus = 401;
   reviewsDown = false;
+  localStorage.clear();
   document.head.innerHTML = '<base href="/">';
   vi.resetModules();
   vi.stubGlobal(
@@ -135,6 +139,23 @@ it.each(["/", `/products/${PRODUCT.id}`])(
     expect(replace).not.toHaveBeenCalled();
   },
 );
+
+it("본 상품은 홈의 최근 본 상품에 모이고, 모두 지우면 사라진다", async () => {
+  await open(`/products/${PRODUCT.id}`);
+  await screen.findByRole("heading", { level: 1, name: PRODUCT.name });
+  // 지금 보고 있는 상품은 그 화면에서 빼고 보인다
+  expect(screen.queryByText("최근 본 상품")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("link", { name: "← 상품 목록" }));
+  const recent = await screen.findByRole("list", { name: "최근 본 상품" });
+  expect(await within(recent).findByRole("link", { name: /무선 마우스/ })).toHaveAttribute(
+    "href",
+    `/products/${PRODUCT.id}`,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "모두 지우기" }));
+  expect(screen.queryByText("최근 본 상품")).not.toBeInTheDocument();
+  expect(called.filter((path) => PRIVATE.test(path))).toEqual(["/api/me"]);
+});
 
 it("바로 주문은 고른 수량의 주문 화면으로 돌아오게 로그인한다", async () => {
   await open(`/products/${PRODUCT.id}`);

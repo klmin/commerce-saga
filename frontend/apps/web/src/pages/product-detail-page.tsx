@@ -12,10 +12,12 @@ import { getProduct, stocksByProduct } from "@/api/products";
 import { ProductDetailInfo } from "@/components/product-detail-info";
 import { ProductImage } from "@/components/product-image";
 import { ProductReviews } from "@/components/product-reviews";
+import { RecentProducts } from "@/components/recent-products";
 import { RestockButton } from "@/components/restock-button";
 import { WishButton } from "@/components/wish-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
+import { useRecordRecent } from "@/hooks/use-recent-products";
 import { categoryUrl } from "@/lib/search";
 import { MAX_QUANTITY, parseQuantity } from "@/lib/orders/order-input";
 import { isProductId, type Product, won } from "@/lib/products";
@@ -157,6 +159,7 @@ export function ProductDetailPage() {
     queryFn: () => getProduct(productId),
     enabled: valid,
   });
+  useRecordRecent(product.data?.id);
   // UUID 가 아니거나 없는 상품이면 같은 화면
   if (!valid || (product.error instanceof ApiError && product.error.status === 404)) {
     return <NotFoundPage />;
@@ -175,6 +178,7 @@ export function ProductDetailPage() {
           <Detail product={product.data} />
           <ProductDetailInfo productId={productId} />
           <ProductReviews key={productId} productId={productId} />
+          <RecentProducts exclude={productId} />
         </>
       )}
     </Page>

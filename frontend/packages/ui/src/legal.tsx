@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
  * 저장하는 개인정보, 보관 기간, 맡기는 업체가 바뀌면 이 글과 시행일도 함께 고친다
  */
 const CONTACT = "help@klmin.dev";
-const EFFECTIVE_DATE = "2026년 12월 26일";
+const EFFECTIVE_DATE = "2026년 12월 27일";
 
 export function PrivacyPolicy() {
   return (
@@ -59,6 +59,10 @@ export function PrivacyPolicy() {
           <li>
             방문 쿠키: 그날 자정(한국 시간)까지. 방문자 목록은 만들지 않고, 날짜별 방문자 수를 세는
             통계만 약 13개월 둡니다
+          </li>
+          <li>
+            최근 본 상품: 서버에 저장하지 않고 쓰던 브라우저에만 최근 20개를 둡니다. &quot;모두
+            지우기&quot;를 누르거나 브라우저의 사이트 데이터를 지우면 없어집니다
           </li>
           <li>로그인 기기 목록: 마지막 로그인부터 최대 15일</li>
           <li>서버 운영 기록: 장애를 확인하는 동안 두고, 서버를 정리할 때 지웁니다</li>
