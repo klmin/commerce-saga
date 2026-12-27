@@ -13,6 +13,7 @@ public record PostResult(
         String description,
         String linkPath,
         BannerTone tone,
+        Instant startsAt,
         Instant endsAt,
         Coupon coupon) {
 

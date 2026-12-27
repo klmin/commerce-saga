@@ -65,7 +65,26 @@ describe("게시물 입력", () => {
     });
   });
 
+  it("공지는 본문이 길어도 되고, 팝업은 주소가 없어도 된다. 자리에 맞지 않는 값은 보내지 않는다", () => {
+    expect(
+      parsePostInput(form({ placement: "NOTICE", description: "가".repeat(1_000) })),
+    ).toMatchObject({
+      ok: true,
+      value: { placement: "NOTICE", couponId: null, linkPath: null, tone: null },
+    });
+    expect(parsePostInput(form({ placement: "POPUP" }))).toMatchObject({
+      ok: true,
+      value: { placement: "POPUP", couponId: null, linkPath: "/events", tone: null },
+    });
+    expect(parsePostInput(form({ placement: "POPUP", linkPath: "" }))).toMatchObject({
+      ok: true,
+      value: { linkPath: null },
+    });
+  });
+
   it.each([
+    [{ placement: "NOTICE", description: "가".repeat(1_001) }, /설명/],
+    [{ placement: "POPUP", linkPath: "https://example.com" }, /주소/],
     [{ title: " " }, /제목/],
     [{ title: "가".repeat(61) }, /제목/],
     [{ description: "가".repeat(301) }, /설명/],

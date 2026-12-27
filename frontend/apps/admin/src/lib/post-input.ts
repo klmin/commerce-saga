@@ -2,12 +2,19 @@
 // 백엔드가 최종 검사하고, 여기서는 보내기 전에 알려 준다
 
 export const TITLE_MAX_LENGTH = 60;
-export const DESCRIPTION_MAX_LENGTH = 300;
+const DESCRIPTION_MAX_LENGTH = 300;
+/** 공지는 설명이 본문이라 길게 */
+const NOTICE_MAX_LENGTH = 1_000;
 const MAX_SORT_ORDER = 999;
 const KST_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const PLACEMENT_LABEL = { EVENT: "이벤트", HOME_BANNER: "홈 배너" } as const;
+export const PLACEMENT_LABEL = {
+  EVENT: "이벤트",
+  HOME_BANNER: "홈 배너",
+  NOTICE: "공지",
+  POPUP: "팝업",
+} as const;
 export const TONE_LABEL = { BLUE: "파랑", GREEN: "초록", DARK: "검정" } as const;
 
 export type Placement = keyof typeof PLACEMENT_LABEL;
@@ -24,6 +31,10 @@ export type PostInput = {
   startsAt: string;
   endsAt: string;
 };
+
+export function descriptionMaxLength(placement: Placement): number {
+  return placement === "NOTICE" ? NOTICE_MAX_LENGTH : DESCRIPTION_MAX_LENGTH;
+}
 
 type Parsed = { ok: true; value: PostInput } | { ok: false; error: string };
 
@@ -51,17 +62,22 @@ export function parsePostInput(
   current?: { startsAt: string; endsAt: string },
 ): Parsed {
   const text = (name: string) => String(formData.get(name) ?? "").trim();
-  const placement: Placement = text("placement") === "HOME_BANNER" ? "HOME_BANNER" : "EVENT";
+  const placement = text("placement") as Placement;
   const title = text("title");
   if (title.length === 0 || title.length > TITLE_MAX_LENGTH) {
     return { ok: false, error: `제목은 1~${TITLE_MAX_LENGTH}자로 입력하세요.` };
   }
   const description = text("description");
-  if (description.length > DESCRIPTION_MAX_LENGTH) {
-    return { ok: false, error: `설명은 ${DESCRIPTION_MAX_LENGTH}자까지 입력하세요.` };
+  if (description.length > descriptionMaxLength(placement)) {
+    return { ok: false, error: `설명은 ${descriptionMaxLength(placement)}자까지 입력하세요.` };
   }
+  const banner = placement === "HOME_BANNER";
   const linkPath = text("linkPath");
-  if (placement === "HOME_BANNER" && !/^\/(?!\/)[^\s\\]{0,199}$/.test(linkPath)) {
+  // 팝업은 주소가 없어도 된다
+  if (
+    (banner || (placement === "POPUP" && linkPath)) &&
+    !/^\/(?!\/)[^\s\\]{0,199}$/.test(linkPath)
+  ) {
     return { ok: false, error: "누르면 갈 주소는 /로 시작하는 이 사이트의 경로로 입력하세요." };
   }
   const sortOrder = text("sortOrder");
@@ -81,15 +97,14 @@ export function parsePostInput(
     current && lastKstDay(current.endsAt) === lastDay
       ? current.endsAt
       : new Date(startOfKstDay(lastDay) + DAY_MS).toISOString();
-  const banner = placement === "HOME_BANNER";
   return {
     ok: true,
     value: {
       placement,
       title,
       description,
-      couponId: banner ? null : text("couponId") || null,
-      linkPath: banner ? linkPath : null,
+      couponId: placement === "EVENT" ? text("couponId") || null : null,
+      linkPath: banner || placement === "POPUP" ? linkPath || null : null,
       tone: banner ? (text("tone") as Tone) : null,
       sortOrder: Number(sortOrder),
       startsAt,

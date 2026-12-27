@@ -66,6 +66,7 @@ class PostControllerTest {
                         "",
                         null,
                         null,
+                        Instant.parse("2026-12-27T00:00:00Z"),
                         Instant.parse("2026-12-28T00:00:00Z"),
                         new PostResult.Coupon(UUID.randomUUID(), 5_000, 50_000, 42, false))));
 
@@ -126,6 +127,6 @@ class PostControllerTest {
                         .content(BANNER.formatted("//example.com"))
                         .with(as("ADMIN")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("배너 주소는 /로 시작하는 이 사이트의 경로여야 합니다."));
+                .andExpect(jsonPath("$.detail").value("주소는 /로 시작하는 이 사이트의 경로여야 합니다."));
     }
 }

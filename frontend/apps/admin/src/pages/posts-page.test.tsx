@@ -149,3 +149,20 @@ it("달력에서 끝나는 날을 고르면 그날 밤까지로 보낸다", asyn
     endsAt: "2026-12-25T15:00:00.000Z",
   });
 });
+
+it("공지를 고르면 쿠폰·주소·배경색 칸이 없고, 팝업에는 주소만 있다", async () => {
+  open();
+  await row();
+  const form = screen.getByRole("form", { name: "게시물 올리기" });
+  fireEvent.click(within(form).getByRole("radio", { name: "팝업" }));
+  expect(within(form).getByLabelText("누르면 갈 주소")).toHaveValue("");
+  expect(within(form).queryByRole("group", { name: "배경색" })).not.toBeInTheDocument();
+
+  fireEvent.click(within(form).getByRole("radio", { name: "공지" }));
+  expect(within(form).queryByLabelText("누르면 갈 주소")).not.toBeInTheDocument();
+  expect(within(form).queryByLabelText("쿠폰")).not.toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText("제목"), { target: { value: "점검 안내" } });
+  fireEvent.click(within(form).getByRole("button", { name: "올리기" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].body).toMatchObject({ placement: "NOTICE", title: "점검 안내", linkPath: null });
+});

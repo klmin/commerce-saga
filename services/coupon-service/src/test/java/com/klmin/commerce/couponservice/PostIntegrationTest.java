@@ -99,6 +99,41 @@ class PostIntegrationTest {
     }
 
     @Test
+    void 공지와_팝업도_올리고_순서가_같으면_새로_시작한_것부터_보인다() {
+        manage.create(new PostContent(
+                Placement.NOTICE, "지난주 공지", "가".repeat(1_000), null, null, null, 100, NOW.minusSeconds(60), later()));
+        manage.create(
+                new PostContent(Placement.NOTICE, "오늘 공지", "", null, null, null, 100, NOW.minusSeconds(30), later()));
+        manage.create(
+                new PostContent(Placement.NOTICE, "맨 앞 공지", "", null, null, null, 0, NOW.minusSeconds(90), later()));
+        manage.create(new PostContent(
+                Placement.POPUP, "링크 있는 팝업", "", null, "/events", null, 1, NOW.minusSeconds(1), later()));
+        manage.create(new PostContent(Placement.POPUP, "링크 없는 팝업", "", null, null, null, 2, NOW, later()));
+
+        assertThat(show.showing().stream().filter(p -> p.placement() == Placement.NOTICE))
+                .extracting(PostResult::title)
+                .containsExactly("맨 앞 공지", "오늘 공지", "지난주 공지");
+        assertThat(show.showing().stream().filter(p -> p.placement() == Placement.POPUP))
+                .extracting(PostResult::linkPath)
+                .containsExactly("/events", null);
+    }
+
+    @Test
+    void 공지가_많이_쌓여도_이벤트와_배너는_보인다() {
+        for (int i = 0; i < 101; i++) {
+            manage.create(new PostContent(Placement.NOTICE, "공지 " + i, "", null, null, null, 0, NOW, later()));
+        }
+
+        assertThat(show.showing().stream().filter(p -> p.placement() == Placement.NOTICE))
+                .hasSize(100);
+        assertThat(show.showing()).extracting(PostResult::placement).contains(Placement.EVENT, Placement.HOME_BANNER);
+    }
+
+    private static Instant later() {
+        return NOW.plusSeconds(3_600);
+    }
+
+    @Test
     void 없는_쿠폰과_없는_게시물은_거절한다() {
         PostContent unknownCoupon = event("이벤트", UUID.randomUUID(), 0, Duration.ZERO, Duration.ofHours(1));
         PostContent valid = event("이벤트", null, 0, Duration.ZERO, Duration.ofHours(1));

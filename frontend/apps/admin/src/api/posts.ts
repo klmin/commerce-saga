@@ -3,11 +3,11 @@ import { z } from "zod";
 
 import type { PostInput } from "@/lib/post-input";
 
-// 이벤트와 홈 배너 관리 (coupon-service /admin/posts, ADR 0059)
+// 이벤트·홈 배너·공지·팝업 관리 (coupon-service /admin/posts, ADR 0059)
 
 const post = z.object({
   id: z.uuid(),
-  placement: z.enum(["EVENT", "HOME_BANNER"]),
+  placement: z.enum(["EVENT", "HOME_BANNER", "NOTICE", "POPUP"]),
   title: z.string(),
   description: z.string(),
   couponId: z.uuid().nullable(),

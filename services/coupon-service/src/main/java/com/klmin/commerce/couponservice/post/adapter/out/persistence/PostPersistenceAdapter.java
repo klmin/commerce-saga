@@ -20,14 +20,17 @@ import org.springframework.stereotype.Component;
 @Component
 class PostPersistenceAdapter implements PostPort {
 
+    // 자리마다 100개까지. 공지가 쌓여도 이벤트·배너가 밀려 나가지 않는다
     private static final String SHOWING = """
-            select p.id, p.placement, p.title, p.description, p.link_path, p.tone, p.ends_at, p.coupon_id,
+            select p.id, p.placement, p.title, p.description, p.link_path, p.tone, p.starts_at, p.ends_at, p.coupon_id,
                    c.discount_amount, c.min_order_amount, c.total_quantity - c.issued_quantity as remaining,
                    c.issue_method = 'SIGNUP' as signup
-              from posts p left join coupons c on c.id = p.coupon_id
-             where p.enabled and p.starts_at <= :now and :now < p.ends_at
-             order by p.sort_order, p.id
-             limit 100
+              from (select *, row_number() over (partition by placement order by sort_order, starts_at desc, id desc) as nth
+                      from posts
+                     where enabled and starts_at <= :now and :now < ends_at) p
+              left join coupons c on c.id = p.coupon_id
+             where p.nth <= 100
+             order by p.sort_order, p.starts_at desc, p.id desc
             """;
 
     private static final String ADMIN = """
@@ -124,6 +127,7 @@ class PostPersistenceAdapter implements PostPort {
                 rs.getString("description"),
                 rs.getString("link_path"),
                 tone(rs),
+                rs.getTimestamp("starts_at").toInstant(),
                 rs.getTimestamp("ends_at").toInstant(),
                 couponId == null
                         ? null
