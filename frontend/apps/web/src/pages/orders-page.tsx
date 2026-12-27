@@ -92,12 +92,12 @@ function OrderList() {
 
 export function OrdersPage() {
   return (
-    <Page title="내 주문">
+    <Page title="주문 내역">
       <Section
-        title="내 주문"
+        title="주문 내역"
         action={
-          <Button size="sm" asChild>
-            <Link to="/">상품 보러 가기</Link>
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/payments">결제·환불 내역</Link>
           </Button>
         }
       >

@@ -36,7 +36,7 @@ const koreanDate = (at: string) =>
 
 const count = (n: number) => n.toLocaleString("ko-KR");
 
-/** 상품 상세의 평점과 리뷰 (ADR 0051). 못 읽어도 위의 주문 버튼은 그대로 쓸 수 있다 */
+/** 상품 상세의 리뷰 (ADR 0051). 별점은 필수, 글은 선택이라 별점만 남긴 것도 리뷰로 센다. 못 읽어도 위의 주문 버튼은 그대로 쓸 수 있다 */
 export function ProductReviews({ productId }: { productId: ProductId }) {
   const queryClient = useQueryClient();
   const ref = useRef<HTMLElement>(null);
@@ -88,7 +88,7 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
       className="flex scroll-mt-40 flex-col gap-4 border-t pt-6 md:scroll-mt-28"
     >
       <h2 id="product-reviews" className="text-lg font-semibold">
-        평점과 리뷰
+        리뷰
       </h2>
       {!rating ? (
         reviews.isError ? (
@@ -141,7 +141,7 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
 
 function RatingSummary({ rating }: { rating: Rating }) {
   if (rating.ratings === 0) {
-    return <p className="text-sm text-muted-foreground">아직 평가가 없습니다.</p>;
+    return <p className="text-sm text-muted-foreground">아직 리뷰가 없습니다.</p>;
   }
   return (
     <div className="flex flex-col gap-4 rounded-lg border p-4 sm:flex-row sm:items-center sm:gap-10">
@@ -153,10 +153,11 @@ function RatingSummary({ rating }: { rating: Rating }) {
           <Stars value={rating.average} className="text-xl" />
         </p>
         <p className="text-sm text-muted-foreground">
-          평가 {count(rating.ratings)} · 리뷰 {count(rating.reviews)}
+          리뷰 {count(rating.ratings)}개
+          {rating.reviews < rating.ratings && ` (글 ${count(rating.reviews)}개)`}
         </p>
       </div>
-      <ul aria-label="점수별 평가 수" className="flex max-w-sm flex-1 flex-col gap-1 text-sm">
+      <ul aria-label="점수별 리뷰 수" className="flex max-w-sm flex-1 flex-col gap-1 text-sm">
         {rating.counts
           .map((n, i) => ({ score: i + 1, n }))
           .reverse()
@@ -179,7 +180,7 @@ function RatingSummary({ rating }: { rating: Rating }) {
   );
 }
 
-/** 내 평가. 산 회원에게만 쓰는 칸이 열리고, 산 적이 있는지는 서버가 주문으로 확인한다 */
+/** 내 리뷰. 산 회원에게만 쓰는 칸이 열리고, 산 적이 있는지는 서버가 주문으로 확인한다 */
 function WriteReview({
   productId,
   open,
@@ -200,9 +201,9 @@ function WriteReview({
   if (!signedIn) {
     return (
       <p className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        이 상품을 산 회원은 로그인하고 평가할 수 있습니다.
+        이 상품을 산 회원은 로그인하고 리뷰를 쓸 수 있습니다.
         <Button type="button" variant="outline" size="sm" onClick={() => void startLogin(true)}>
-          로그인하고 평가하기
+          로그인하고 리뷰 쓰기
         </Button>
       </p>
     );
@@ -222,7 +223,9 @@ function WriteReview({
     );
   }
   if (!canWrite) {
-    return <p className="text-sm text-muted-foreground">이 상품을 산 회원만 평가할 수 있습니다.</p>;
+    return (
+      <p className="text-sm text-muted-foreground">이 상품을 산 회원만 리뷰를 쓸 수 있습니다.</p>
+    );
   }
   if (editing) {
     return (
@@ -244,7 +247,7 @@ function WriteReview({
       </Button>
       {review && (
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          내 평가 <Stars value={review.rating} />
+          내 별점 <Stars value={review.rating} />
         </span>
       )}
     </div>

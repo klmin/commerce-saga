@@ -1,3 +1,4 @@
+import { Button } from "@commerce/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import type { ReactNode } from "react";
@@ -153,8 +154,15 @@ export function PaymentsPage() {
     queryFn: () => myPayments(before),
   });
   return (
-    <Page title="결제 내역">
-      <Section title="결제 내역">
+    <Page title="결제·환불 내역">
+      <Section
+        title="결제·환불 내역"
+        action={
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/orders">← 주문 내역</Link>
+          </Button>
+        }
+      >
         <p className="text-sm text-muted-foreground">
           결제 단계까지 간 주문만 남습니다. 승인 뒤 주문이 취소되면 결제사 환불까지 끝나
           &quot;환불됨&quot;이 되고, 결제사 응답이 늦은 결제는 결과가 확정될 때까지 &quot;결과 확인
