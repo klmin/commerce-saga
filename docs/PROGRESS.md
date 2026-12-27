@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #368 | 관리자가 공지와 팝업도 올리고 끈다: `posts` 에 자리 `NOTICE`·`POPUP`(coupon V5), 공지사항 화면 `/notices`·홈 공지 한 줄·홈 팝업 (ADR 0059 결정 7) |
 | #367 | 이벤트·배너의 기간을 년월일 달력으로 고르고(`packages/ui` 의 `DatePicker`), 이벤트 카드·홈 배너·관리 목록을 다듬는다 |
 | #366 | [ADR 0059](adr/0059-managed-posts.md) 관리자가 이벤트와 홈 배너를 올리고 끈다: coupon-service `posts`(coupon V4), `GET /posts`(로그인 없이)·`/admin/posts` |
 | #365 | [ADR 0058](adr/0058-events-page.md) 이벤트 페이지 `/events`(로그인 없이 봄): 신규가입 혜택·전 회원 쿠폰·선착순 100명 쿠폰, 예시 쿠폰 둘(coupon V3) |
