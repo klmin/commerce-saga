@@ -70,6 +70,17 @@ export async function signUp(user: Page) {
   await user.getByRole("button", { name: "가입하고 로그인" }).click();
 }
 
+/** 가입 축하 포인트 계정이 생길 때까지 기다린다 (시나리오 13). 로그인이 끝난 뒤에 화면을 옮긴다 */
+export async function waitForWelcomePoints(user: Page) {
+  await expect(user.getByRole("banner").getByRole("button", { name: "로그아웃" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(async () => {
+    await user.goto("/points");
+    await expect(user.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 async function mailCode(page: Page, email: string): Promise<string> {
   const res = await page.request.get(`${MAILPIT_URL}/api/v1/search`, {
     params: { query: `to:${email}`, limit: 1 },
