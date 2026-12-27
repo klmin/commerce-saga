@@ -9,6 +9,7 @@ import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
 import { useSignedIn } from "@commerce/bff/session";
 import { ProductList } from "@/components/product-list";
+import { RecentProducts } from "@/components/recent-products";
 import { AppliedFilters, ProductFilters, SortSelect } from "@/components/product-filters";
 import { useCategories } from "@/hooks/use-categories";
 import type { Product } from "@/lib/products";
@@ -145,6 +146,8 @@ function useListingTitle(): string {
 }
 
 export function HomePage() {
+  const [params] = useSearchParams();
+  const browsing = parseSearch(Object.fromEntries(params)) === null;
   const title = useListingTitle();
   const signedIn = useSignedIn();
   return (
@@ -154,6 +157,8 @@ export function HomePage() {
           <PointBalance />
         </Section>
       )}
+      {/* 찾는 중에는 결과가 먼저 보이게 뺀다 */}
+      {browsing && <RecentProducts />}
       {/* 고른 카테고리·검색어가 바뀌는 목록 제목 (화면 읽기 프로그램이 제목으로 찾게) */}
       <Section title={<h2>{title}</h2>}>
         <p className="text-sm text-muted-foreground">
