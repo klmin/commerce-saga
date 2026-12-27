@@ -22,7 +22,7 @@ test("사기 전에는 평가할 수 없고, 사면 주문 화면에서 리뷰�
   // 다른 실행이 남긴 리뷰와 섞이지 않게 글로 찾는다
   const text = `튼튼해요 ${Date.now()}`;
   const mine = reviews.getByRole("list", { name: "리뷰" }).getByRole("listitem");
-  await reviews.getByRole("radio", { name: "4점" }).check({ force: true });
+  await reviews.getByRole("radio", { name: "5점" }).check({ force: true });
   await reviews.getByLabel("리뷰 (선택)").fill(text);
   await reviews.getByRole("button", { name: "등록" }).click();
   await expect(mine.filter({ hasText: text })).toContainText(/[가-힣]+ ?\d{4}/);
@@ -32,13 +32,18 @@ test("사기 전에는 평가할 수 없고, 사면 주문 화면에서 리뷰�
   await reviews.getByRole("button", { name: "고치기", exact: true }).click();
   await expect(mine.filter({ hasText: `${text} 다시` })).toContainText("(고침)");
 
-  // 평점은 이벤트로 검색에 들어가 몇 초 뒤 정렬에 반영된다 (ADR 0054). 리뷰를 쓰는 e2e 는 이 상품 하나뿐이다
+  // 평점은 이벤트로 검색에 들어가 몇 초 뒤 정렬에 반영된다 (ADR 0054).
+  // 예시 리뷰(order V20)로는 5점 둘인 머그컵 세트가 앞이고, 5점을 하나 더 받은 허브(4·5점)가 두 정렬 모두에서 앞지른다
   for (const sort of ["rating", "reviews"]) {
     await expect(async () => {
       await page.goto(`/?sort=${sort}`);
-      await expect(
-        page.getByRole("list", { name: "상품 목록" }).getByRole("listitem").first(),
-      ).toContainText("허브", { timeout: 2_000 });
+      const cards = page.getByRole("list", { name: "상품 목록" }).getByRole("listitem");
+      await expect(cards.first()).toBeVisible({ timeout: 2_000 });
+      const names = await cards.allInnerTexts();
+      const hub = names.findIndex((name) => name.includes("허브"));
+      const mug = names.findIndex((name) => name.includes("머그컵"));
+      expect(hub).toBeGreaterThanOrEqual(0);
+      expect(hub).toBeLessThan(mug);
     }).toPass({ timeout: 30_000 });
   }
   await page.goto(`/products/${SEED_PRODUCT.hub}`);
