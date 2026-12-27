@@ -24,6 +24,8 @@ test("주문하면 통계에 들어가고 취소하면 환불로 빠진다", asy
   await expect(page.getByTestId("today-orders")).toHaveText(/^[1-9][\d,]*건$/);
   await page.getByRole("link", { name: "통계", exact: true }).click();
   await expect(page.getByTestId("sales-today")).toHaveText(/원$/);
+  // 방금 방문하고 샀으므로 0 보다 크다 (ADR 0056)
+  await expect(page.getByTestId("conversion-today")).toHaveText(/^(?!0\.0)[\d,]+\.\d%$/);
 
   // 물품 → 산 회원 → 그 회원의 주문
   await page.goto(`/stats/products/${SEED_PRODUCT.mouse}`);

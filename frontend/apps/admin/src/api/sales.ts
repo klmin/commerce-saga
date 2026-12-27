@@ -26,7 +26,7 @@ const lastOrderedAt = z.string().nullable();
 
 const overview = z.object({
   total: orderSales,
-  days: z.array(orderSales.extend({ date: z.string() })).nonempty(),
+  days: z.array(orderSales.extend({ date: z.string(), buyers: z.number().int() })).nonempty(),
 });
 
 const customerSales = orderSales.extend({ userId: z.string(), lastOrderedAt });

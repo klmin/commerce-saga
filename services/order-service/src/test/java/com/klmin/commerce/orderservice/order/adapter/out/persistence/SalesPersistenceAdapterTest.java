@@ -3,6 +3,7 @@ package com.klmin.commerce.orderservice.order.adapter.out.persistence;
 import static com.klmin.commerce.orderservice.TestProductIds.pid;
 import static com.klmin.commerce.orderservice.TestUserIds.uid;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.klmin.commerce.orderservice.order.application.port.in.SalesResult;
 import java.sql.Timestamp;
@@ -71,9 +72,21 @@ class SalesPersistenceAdapterTest {
         assertThat(adapter.total()).isEqualTo(new SalesResult(2, 2_500, 0));
         assertThat(adapter.days(Instant.EPOCH, SEOUL))
                 .containsExactlyInAnyOrder(
-                        new SalesResult.Day(LocalDate.of(2026, 12, 24), new SalesResult(1, 2_000, 0)),
-                        new SalesResult.Day(LocalDate.of(2026, 12, 25), new SalesResult(1, 500, 0)));
+                        new SalesResult.Day(LocalDate.of(2026, 12, 24), 1, new SalesResult(1, 2_000, 0)),
+                        new SalesResult.Day(LocalDate.of(2026, 12, 25), 1, new SalesResult(1, 500, 0)));
         assertThat(adapter.days(DAY25, SEOUL)).hasSize(1);
+    }
+
+    @Test
+    void 구매자는_그날_산_회원_수라_한_회원이_여러_번_사도_한_명이다() {
+        order(uid(1), DAY24, 0, 0, new Line(pid(1), 1, 1_000, 0), new Line(pid(2), 1, 1_000, 0));
+        order(uid(1), DAY24, 0, 0, new Line(pid(1), 1, 1_000, 0));
+        order(uid(2), DAY24, 0, 0, new Line(pid(1), 1, 1_000, 0));
+        order(uid(1), DAY25, 0, 0, new Line(pid(1), 1, 1_000, 0));
+
+        assertThat(adapter.days(Instant.EPOCH, SEOUL))
+                .extracting(SalesResult.Day::buyers, day -> day.sales().orders())
+                .containsExactlyInAnyOrder(tuple(2L, 3L), tuple(1L, 1L));
     }
 
     @Test
@@ -146,8 +159,8 @@ class SalesPersistenceAdapterTest {
         assertThat(adapter.total()).isEqualTo(new SalesResult(1, 5_500, 2_000));
         assertThat(adapter.days(Instant.EPOCH, SEOUL))
                 .containsExactlyInAnyOrder(
-                        new SalesResult.Day(LocalDate.of(2026, 12, 24), new SalesResult(1, 5_500, 0)),
-                        new SalesResult.Day(LocalDate.of(2026, 12, 25), new SalesResult(0, 0, 2_000)));
+                        new SalesResult.Day(LocalDate.of(2026, 12, 24), 1, new SalesResult(1, 5_500, 0)),
+                        new SalesResult.Day(LocalDate.of(2026, 12, 25), 0, new SalesResult(0, 0, 2_000)));
         assertThat(adapter.products(Instant.EPOCH, 0, 10))
                 .containsExactly(
                         new SalesResult.Product(pid(2), 1, 0, 3_000, 0),

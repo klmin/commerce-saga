@@ -63,14 +63,15 @@ class AdminSalesControllerTest {
         given(sales.overview())
                 .willReturn(new SalesResult.Overview(
                         new SalesResult(3, 5_000, 1_000),
-                        List.of(new SalesResult.Day(LocalDate.of(2026, 12, 25), new SalesResult(1, 2_000, 0)))));
+                        List.of(new SalesResult.Day(LocalDate.of(2026, 12, 25), 1, new SalesResult(1, 2_000, 0)))));
 
         mvc.perform(get("/admin/sales").with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total.paid").value(5_000))
                 .andExpect(jsonPath("$.total.refunded").value(1_000))
                 .andExpect(jsonPath("$.days[0].date").value("2026-12-25"))
-                .andExpect(jsonPath("$.days[0].orders").value(1));
+                .andExpect(jsonPath("$.days[0].orders").value(1))
+                .andExpect(jsonPath("$.days[0].buyers").value(1));
     }
 
     @Test

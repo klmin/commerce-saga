@@ -19,7 +19,13 @@ public record SalesResult(long orders, long paid, long refunded) {
     /** @param days 최근 30일, 오래된 날부터. 마지막이 오늘(한국 시간) */
     public record Overview(SalesResult total, List<Day> days) {}
 
-    public record Day(LocalDate date, SalesResult sales) {}
+    /** @param buyers 그날 주문을 완료한 회원 수. 여러 번 사도 한 명 */
+    public record Day(LocalDate date, long buyers, SalesResult sales) {
+
+        public static Day none(LocalDate date) {
+            return new Day(date, 0, NONE);
+        }
+    }
 
     /** @param lastOrderedAt 기간 안의 마지막 주문 완료 시각 (환불만 있으면 null) */
     public record Customer(UUID userId, SalesResult sales, Instant lastOrderedAt) {}
