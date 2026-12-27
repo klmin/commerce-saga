@@ -8,7 +8,7 @@ import {
   useSignedIn,
 } from "@commerce/bff/session";
 import { ErrorAlertHost } from "@commerce/ui/error-alert";
-import { createBrowserRouter, Link, Outlet, useMatches } from "react-router";
+import { createBrowserRouter, Link, Outlet, ScrollRestoration, useMatches } from "react-router";
 
 import { LegalLinks } from "@/components/legal-links";
 import { SiteHeader } from "@/components/site-header";
@@ -87,38 +87,54 @@ function Layout() {
   );
 }
 
+/** 새 화면은 맨 위부터, 뒤로·앞으로 가면 보던 자리부터 보인다. 화면 틀이 바뀌어도 자리를 잊지 않게 가장 바깥에 둔다 */
+function Root() {
+  return (
+    <>
+      <Outlet />
+      <ScrollRestoration />
+    </>
+  );
+}
+
 // 화면 경로는 Gateway·SAS 경로(/api, /oauth2, /login, /logout 등, 설계 문서 7-1)를 쓰지 않는다
 export const router = createBrowserRouter(
   [
     {
-      element: <PublicLayout />,
+      element: <Root />,
       errorElement: <ErrorPage />,
       children: [
-        { path: "privacy", element: <PrivacyPage /> },
-        { path: "terms", element: <TermsPage /> },
-      ],
-    },
-    {
-      element: <Layout />,
-      errorElement: <ErrorPage />,
-      children: [
-        { index: true, element: <HomePage />, handle: GUEST },
-        { path: "products/:productId", element: <ProductDetailPage />, handle: GUEST },
-        { path: "events", element: <EventsPage />, handle: GUEST },
-        { path: "notices", element: <NoticesPage />, handle: GUEST },
-        { path: "cart", element: <CartPage /> },
-        { path: "orders", element: <OrdersPage /> },
-        { path: "orders/new", element: <NewOrderPage /> },
-        { path: "orders/:orderId", element: <OrderDetailPage /> },
-        // 토스 결제창에서 돌아오는 주소 (ADR 0043)
-        { path: "orders/:orderId/payment/success", element: <PaymentSuccessPage /> },
-        { path: "orders/:orderId/payment/fail", element: <PaymentFailPage /> },
-        { path: "wishes", element: <WishesPage /> },
-        { path: "points", element: <PointsPage /> },
-        { path: "coupons", element: <CouponsPage /> },
-        { path: "payments", element: <PaymentsPage /> },
-        { path: "notifications", element: <NotificationsPage /> },
-        { path: "*", element: <NotFoundPage />, handle: GUEST },
+        {
+          element: <PublicLayout />,
+          errorElement: <ErrorPage />,
+          children: [
+            { path: "privacy", element: <PrivacyPage /> },
+            { path: "terms", element: <TermsPage /> },
+          ],
+        },
+        {
+          element: <Layout />,
+          errorElement: <ErrorPage />,
+          children: [
+            { index: true, element: <HomePage />, handle: GUEST },
+            { path: "products/:productId", element: <ProductDetailPage />, handle: GUEST },
+            { path: "events", element: <EventsPage />, handle: GUEST },
+            { path: "notices", element: <NoticesPage />, handle: GUEST },
+            { path: "cart", element: <CartPage /> },
+            { path: "orders", element: <OrdersPage /> },
+            { path: "orders/new", element: <NewOrderPage /> },
+            { path: "orders/:orderId", element: <OrderDetailPage /> },
+            // 토스 결제창에서 돌아오는 주소 (ADR 0043)
+            { path: "orders/:orderId/payment/success", element: <PaymentSuccessPage /> },
+            { path: "orders/:orderId/payment/fail", element: <PaymentFailPage /> },
+            { path: "wishes", element: <WishesPage /> },
+            { path: "points", element: <PointsPage /> },
+            { path: "coupons", element: <CouponsPage /> },
+            { path: "payments", element: <PaymentsPage /> },
+            { path: "notifications", element: <NotificationsPage /> },
+            { path: "*", element: <NotFoundPage />, handle: GUEST },
+          ],
+        },
       ],
     },
   ],
