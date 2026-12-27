@@ -49,13 +49,13 @@ class AccountServiceTest {
 
     /** 이메일을 받기 전에 가입한 회원 */
     private final UUID alice = users.save(
-                    User.register(UserId.of(UUID.randomUUID()), "alice", "hash", new Nickname("느긋한 고래 4821"), NOW))
+                    User.register(UserId.of(UUID.randomUUID()), "alice", "hash", new Nickname("느긋한고래4821"), NOW))
             .id()
             .value();
     /** 소셜로만 가입한 회원 */
     private final UUID social = users.save(User.registerSocial(
                     UserId.of(UUID.randomUUID()),
-                    new Nickname("푸른 고래"),
+                    new Nickname("푸른고래"),
                     new VerifiedEmail(new EmailAddress("social@example.com"), NOW),
                     NOW))
             .id()

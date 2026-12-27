@@ -1,5 +1,10 @@
 package com.klmin.commerce.authservice;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
 import com.klmin.commerce.authservice.auth.application.DuplicateEmailException;
 import com.klmin.commerce.authservice.auth.application.port.out.EmailCodePort;
 import com.klmin.commerce.authservice.auth.application.port.out.RateLimitPort;
@@ -10,6 +15,14 @@ import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
 import jakarta.servlet.http.Cookie;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,23 +42,14 @@ import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.Map;
-import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-
 /** 가입 화면처럼 코드를 받고(실제 SMTP → Mailpit) 그 코드로 가입한다. 저장소 어댑터(Redis·Postgres)도 여기서 본다 (ADR 0044) */
-@SpringBootTest(properties = {"auth.cookie.secure=false", "outbox.relay.fixed-delay=1h", "auth.jwt.dev-key-file=",
-        "auth.oauth.backchannel-logout.retry.enabled=false"})
+@SpringBootTest(
+        properties = {
+            "auth.cookie.secure=false",
+            "outbox.relay.fixed-delay=1h",
+            "auth.jwt.dev-key-file=",
+            "auth.oauth.backchannel-logout.retry.enabled=false"
+        })
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, EmailVerificationIntegrationTest.MailpitConfiguration.class})
 @Testcontainers(disabledWithoutDocker = true)
@@ -57,7 +61,8 @@ class EmailVerificationIntegrationTest {
         @Bean
         GenericContainer<?> mailpit() {
             return new GenericContainer<>(DockerImageName.parse("axllent/mailpit:v1.31.0"))
-                    .withExposedPorts(1025, 8025).waitingFor(Wait.forHttp("/readyz").forPort(8025));
+                    .withExposedPorts(1025, 8025)
+                    .waitingFor(Wait.forHttp("/readyz").forPort(8025));
         }
 
         @Bean
@@ -88,11 +93,11 @@ class EmailVerificationIntegrationTest {
     RateLimitPort limits;
 
     private final JsonMapper json = JsonMapper.builder().build();
-    private final String loginId = "e" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    private final String loginId =
+            "e" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     private final String email = loginId + "@example.com";
 
-    private record Session(Cookie cookie, String csrf) {
-    }
+    private record Session(Cookie cookie, String csrf) {}
 
     private Session open() throws Exception {
         MvcResult result = mvc.perform(get("/csrf")).andReturn();
@@ -106,24 +111,39 @@ class EmailVerificationIntegrationTest {
     }
 
     private MvcResult reset(Session session, String code) throws Exception {
-        return postJson(session, "/account/password-resets",
+        return postJson(
+                session,
+                "/account/password-resets",
                 Map.of("email", email, "emailCode", code, "newPassword", "password2"));
     }
 
     private MvcResult postJson(Session session, String path, Map<String, String> body) throws Exception {
-        return mvc.perform(post(path).cookie(session.cookie()).header("X-CSRF-TOKEN", session.csrf())
-                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn();
+        return mvc.perform(post(path)
+                        .cookie(session.cookie())
+                        .header("X-CSRF-TOKEN", session.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(body)))
+                .andReturn();
     }
 
     private int sessions(Cookie cookie) throws Exception {
-        return mvc.perform(get("/sessions").cookie(cookie)).andReturn().getResponse().getStatus();
+        return mvc.perform(get("/sessions").cookie(cookie))
+                .andReturn()
+                .getResponse()
+                .getStatus();
     }
 
     /** 새 브라우저에서 로그인 폼을 보내고 돌아온 주소 */
     private String login(String password) throws Exception {
         Session session = open();
-        return mvc.perform(post("/login").cookie(session.cookie()).param("_csrf", session.csrf())
-                .param("username", loginId).param("password", password)).andReturn().getResponse().getHeader("Location");
+        return mvc.perform(post("/login")
+                        .cookie(session.cookie())
+                        .param("_csrf", session.csrf())
+                        .param("username", loginId)
+                        .param("password", password))
+                .andReturn()
+                .getResponse()
+                .getHeader("Location");
     }
 
     private String lastCode(String to) throws Exception {
@@ -136,16 +156,24 @@ class EmailVerificationIntegrationTest {
     }
 
     private String signUp(Session session, String loginId, String email, String code) throws Exception {
-        return mvc.perform(post("/signup").cookie(session.cookie()).param("_csrf", session.csrf())
-                        .param("loginId", loginId).param("password", "password1").param("email", email).param("emailCode", code))
-                .andReturn().getResponse().getHeader("Location");
+        return mvc.perform(post("/signup")
+                        .cookie(session.cookie())
+                        .param("_csrf", session.csrf())
+                        .param("loginId", loginId)
+                        .param("password", "password1")
+                        .param("email", email)
+                        .param("emailCode", code))
+                .andReturn()
+                .getResponse()
+                .getHeader("Location");
     }
 
     private JsonNode lastMail(String to) throws Exception {
-        URI uri = URI.create("http://" + mailpit.getHost() + ":" + mailpit.getMappedPort(8025)
-                + "/api/v1/search?query=to:" + to);
+        URI uri = URI.create(
+                "http://" + mailpit.getHost() + ":" + mailpit.getMappedPort(8025) + "/api/v1/search?query=to:" + to);
         try (HttpClient http = HttpClient.newHttpClient()) {
-            String body = http.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString()).body();
+            String body = http.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString())
+                    .body();
             return json.readTree(body).get("messages").get(0);
         }
     }
@@ -153,7 +181,8 @@ class EmailVerificationIntegrationTest {
     @Test
     void 메일로_받은_코드로_가입하면_인증한_이메일이_저장되고_로그인된다() throws Exception {
         Session session = open();
-        assertThat(requestCode(session, email.toUpperCase()).getResponse().getStatus()).isEqualTo(202);
+        assertThat(requestCode(session, email.toUpperCase()).getResponse().getStatus())
+                .isEqualTo(202);
 
         JsonNode mail = lastMail(email);
         assertThat(mail.get("From").get("Address").asString()).isEqualTo("no-reply@klmin.dev");
@@ -163,8 +192,12 @@ class EmailVerificationIntegrationTest {
         assertThat(signUp(session, loginId, email, code.equals("000000") ? "111111" : "000000"))
                 .isEqualTo("register?error=code");
         assertThat(signUp(session, loginId, email, code)).doesNotContain("error");
-        assertThat(jdbc.sql("select count(*) from users where login_id = ? and email = ? and email_verified_at is not null")
-                .params(loginId, email).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql(
+                                "select count(*) from users where login_id = ? and email = ? and email_verified_at is not null")
+                        .params(loginId, email)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1);
     }
 
     @Test
@@ -183,10 +216,14 @@ class EmailVerificationIntegrationTest {
         requestCode(session, email);
         MvcResult again = requestCode(session, email);
         assertThat(again.getResponse().getStatus()).isEqualTo(429);
-        assertThat(Integer.parseInt(again.getResponse().getHeader("Retry-After"))).isBetween(1, 60);
+        assertThat(Integer.parseInt(again.getResponse().getHeader("Retry-After")))
+                .isBetween(1, 60);
 
-        assertThat(requestCode(session, "not-an-email").getResponse().getStatus()).isEqualTo(400);
-        assertThat(requestCode(new Session(session.cookie(), "forged"), "b" + email).getResponse().getStatus())
+        assertThat(requestCode(session, "not-an-email").getResponse().getStatus())
+                .isEqualTo(400);
+        assertThat(requestCode(new Session(session.cookie(), "forged"), "b" + email)
+                        .getResponse()
+                        .getStatus())
                 .isEqualTo(403);
     }
 
@@ -194,23 +231,36 @@ class EmailVerificationIntegrationTest {
     void 비밀번호를_재설정하면_로그인해_있던_브라우저도_끝나고_새_비밀번호로만_로그인된다() throws Exception {
         Session signedUp = open();
         requestCode(signedUp, email);
-        MvcResult signUp = mvc.perform(post("/signup").cookie(signedUp.cookie()).param("_csrf", signedUp.csrf())
-                .param("loginId", loginId).param("password", "password1").param("email", email)
-                .param("emailCode", lastCode(email))).andReturn();
+        MvcResult signUp = mvc.perform(post("/signup")
+                        .cookie(signedUp.cookie())
+                        .param("_csrf", signedUp.csrf())
+                        .param("loginId", loginId)
+                        .param("password", "password1")
+                        .param("email", email)
+                        .param("emailCode", lastCode(email)))
+                .andReturn();
         Cookie signedIn = sessionOf(signUp); // 로그인하면 세션 id 가 바뀐다
         assertThat(sessions(signedIn)).isEqualTo(200);
 
         // 로그인한 바로 그 브라우저에서 바꾼다
-        String csrf = json.readTree(mvc.perform(get("/csrf").cookie(signedIn)).andReturn().getResponse().getContentAsString())
-                .get("token").asString();
+        String csrf = json.readTree(mvc.perform(get("/csrf").cookie(signedIn))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("token")
+                .asString();
         Session browser = new Session(signedIn, csrf);
-        assertThat(postJson(browser, "/account/password-resets/codes", Map.of("email", email)).getResponse().getStatus())
+        assertThat(postJson(browser, "/account/password-resets/codes", Map.of("email", email))
+                        .getResponse()
+                        .getStatus())
                 .isEqualTo(202);
         String code = lastCode(email);
 
         MvcResult wrong = reset(browser, code.equals("000000") ? "111111" : "000000");
         assertThat(wrong.getResponse().getStatus()).isEqualTo(400);
-        assertThat(json.readTree(wrong.getResponse().getContentAsString()).get("type").asString())
+        assertThat(json.readTree(wrong.getResponse().getContentAsString())
+                        .get("type")
+                        .asString())
                 .isEqualTo("urn:commerce-saga:problem:invalid-email-code");
         assertThat(reset(browser, code).getResponse().getStatus()).isEqualTo(204);
 
@@ -222,10 +272,15 @@ class EmailVerificationIntegrationTest {
     @Test
     void 가입되지_않은_이메일의_재설정_요청도_202_이고_CSRF_가_없으면_403() throws Exception {
         Session session = open();
-        assertThat(postJson(session, "/account/password-resets/codes", Map.of("email", email)).getResponse().getStatus())
+        assertThat(postJson(session, "/account/password-resets/codes", Map.of("email", email))
+                        .getResponse()
+                        .getStatus())
                 .isEqualTo(202);
         assertThat(lastMail(email).get("Subject").asString()).isEqualTo("[Orderly] 비밀번호 재설정 안내");
-        assertThat(reset(new Session(session.cookie(), "forged"), "123456").getResponse().getStatus()).isEqualTo(403);
+        assertThat(reset(new Session(session.cookie(), "forged"), "123456")
+                        .getResponse()
+                        .getStatus())
+                .isEqualTo(403);
     }
 
     @Test
@@ -235,7 +290,8 @@ class EmailVerificationIntegrationTest {
 
         users.save(user("z" + loginId, null));
         users.save(user("w" + loginId, null));
-        assertThat(users.findByEmail(new EmailAddress(email)).orElseThrow().loginId()).isEqualTo(loginId);
+        assertThat(users.findByEmail(new EmailAddress(email)).orElseThrow().loginId())
+                .isEqualTo(loginId);
         assertThat(users.findByLoginId("z" + loginId).orElseThrow().email()).isNull();
     }
 
@@ -261,15 +317,15 @@ class EmailVerificationIntegrationTest {
         Duration window = Duration.ofMillis(500);
         assertThat(limits.acquire(loginId, 2, window)).isEmpty();
         assertThat(limits.acquire(loginId, 2, window)).isEmpty();
-        assertThat(limits.acquire(loginId, 2, window)).hasValueSatisfying(wait ->
-                assertThat(wait).isPositive().isLessThanOrEqualTo(window));
+        assertThat(limits.acquire(loginId, 2, window))
+                .hasValueSatisfying(wait -> assertThat(wait).isPositive().isLessThanOrEqualTo(window));
         Thread.sleep(600);
         assertThat(limits.acquire(loginId, 2, window)).isEmpty();
     }
 
     private static User user(String loginId, String email) {
         Instant now = Instant.parse("2026-12-23T00:00:00Z");
-        User user = User.register(UserId.of(UUID.randomUUID()), loginId, "hash", new Nickname("느긋한 고래 4821"), now);
+        User user = User.register(UserId.of(UUID.randomUUID()), loginId, "hash", new Nickname("느긋한고래4821"), now);
         return email == null ? user : user.withEmail(new VerifiedEmail(new EmailAddress(email), now));
     }
 }

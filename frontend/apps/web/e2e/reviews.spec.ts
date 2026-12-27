@@ -25,7 +25,7 @@ test("사기 전에는 리뷰를 쓸 수 없고, 사면 주문 화면에서 리�
   await reviews.getByRole("radio", { name: "5점" }).check({ force: true });
   await reviews.getByLabel("리뷰 (선택)").fill(text);
   await reviews.getByRole("button", { name: "등록" }).click();
-  await expect(mine.filter({ hasText: text })).toContainText(/[가-힣]+ ?\d{4}/);
+  await expect(mine.filter({ hasText: text })).toContainText(/[가-힣]+\d{4}/);
 
   await reviews.getByRole("button", { name: "내 리뷰 고치기" }).click();
   await reviews.getByLabel("리뷰 (선택)").fill(`${text} 다시`);
