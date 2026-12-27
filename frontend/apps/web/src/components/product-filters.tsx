@@ -17,10 +17,11 @@ import {
 
 type Props = { criteria: SearchCriteria | null };
 
-/** 조건은 URL 에 남아 새로고침·공유가 된다. 카테고리는 헤더 메뉴가 정하고 여기서는 그대로 둔다 */
+/** 조건은 URL 에 남아 새로고침·공유가 된다. 바꿔도 보던 자리는 그대로 둔다. 카테고리는 헤더 메뉴가 정하고 여기서는 그대로 둔다 */
 function useApplyFilters() {
   const [, setParams] = useSearchParams();
-  return (changes: FilterChanges) => setParams((current) => withFilters(current, changes));
+  return (changes: FilterChanges) =>
+    setParams((current) => withFilters(current, changes), { preventScrollReset: true });
 }
 
 /**
