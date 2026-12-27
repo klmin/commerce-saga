@@ -21,6 +21,25 @@ let puts: { quantity: number; respond: () => void }[];
 let holdPuts: boolean;
 let failPut: boolean;
 let orders: unknown[];
+let claimed: boolean;
+
+const COUPON = "01900000-0000-7000-8004-000000000002";
+const MINE = "01900000-0000-7000-8005-000000000001";
+const coupon = {
+  name: "감사 쿠폰",
+  discountAmount: 3_000,
+  minOrderAmount: 50_000,
+  expiresAt: "2099-01-01T00:00:00Z",
+};
+const mine = {
+  ...coupon,
+  id: MINE,
+  couponId: COUPON,
+  status: "ISSUED",
+  usedOrderId: null,
+  issuedAt: "2026-12-27T00:00:00Z",
+  usedAt: null,
+};
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -64,6 +83,16 @@ async function serve(input: RequestInfo | URL, init?: RequestInit) {
   if (url.includes("/api/stocks/")) {
     return json({ productId: id, available: id === SOLD_OUT ? 0 : 50, reserved: 0 });
   }
+  if (url.endsWith("/claim")) {
+    claimed = true;
+    return json(mine);
+  }
+  if (url.endsWith("/api/coupons/mine")) return json(claimed ? [mine] : []);
+  if (url.endsWith("/api/coupons")) {
+    return json([
+      { ...coupon, id: COUPON, remainingQuantity: 5, issueEndsAt: coupon.expiresAt, claimed },
+    ]);
+  }
   if (url.endsWith("/api/orders") && init?.method === "POST") {
     orders.push(JSON.parse(String(init.body)));
     return json({ detail: "x" }, 500);
@@ -104,6 +133,7 @@ beforeEach(() => {
   ];
   puts = [];
   orders = [];
+  claimed = false;
   holdPuts = false;
   failPut = false;
   vi.stubGlobal("fetch", vi.fn(serve));
@@ -238,6 +268,24 @@ describe("주문서", () => {
     expect(screen.queryByText("-0P")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("사용할 포인트"), { target: { value: "300" } });
     expect(screen.getByText("-300P")).toBeInTheDocument();
+  });
+
+  it("최소 주문 금액을 채우면 쿠폰을 받아 바로 적용하고 그 쿠폰으로 주문한다", async () => {
+    await open(`/orders/new?productId=${MOUSE}&quantity=1`);
+    await screen.findByText("이 주문에 쓸 수 있는 쿠폰이 없습니다.");
+    expect(screen.queryByRole("button", { name: /받아서 쓰기/ })).not.toBeInTheDocument();
+
+    click("마우스 하나 늘리기");
+    fireEvent.click(await screen.findByRole("button", { name: "감사 쿠폰 받아서 쓰기" }));
+    expect(await screen.findByTestId("coupon-discount")).toHaveTextContent("-3,000원");
+    expect(screen.getByLabelText("쿠폰")).toHaveValue(MINE);
+    expect(screen.queryByRole("button", { name: /받아서 쓰기/ })).not.toBeInTheDocument();
+    // 쿠폰 받기는 주문을 보내지 않는다
+    expect(orders).toHaveLength(0);
+
+    click("주문하기");
+    await waitFor(() => expect(orders).toHaveLength(1));
+    expect(orders[0]).toMatchObject({ userCouponId: MINE });
   });
 
   it("고른 상품이 없으면 전체 상품 대신 안내를 보인다", async () => {

@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { getProduct, stocksByProduct } from "@/api/products";
+import { ProductCoupons } from "@/components/product-coupons";
 import { ProductDetailInfo } from "@/components/product-detail-info";
 import { ProductImage } from "@/components/product-image";
 import { ProductReviews } from "@/components/product-reviews";
@@ -68,6 +69,7 @@ function Detail({ product }: { product: Product }) {
         <p className="text-2xl font-semibold" data-testid="detail-price">
           {won(product.price)}
         </p>
+        {product.onSale && <ProductCoupons />}
         <p
           className={`text-sm ${
             state.kind === "soldOut" || state.kind === "low"

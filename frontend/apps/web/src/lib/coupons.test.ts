@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applicableCoupons,
+  claimableForOrder,
   claimState,
   couponRejectionMessage,
   couponTerms,
@@ -61,6 +62,27 @@ describe("주문에 쓸 수 있는 쿠폰", () => {
     );
     expect(list.map((c) => c.id)).toEqual(["early", "late", "small"]);
   });
+});
+
+it("받아서 바로 쓸 쿠폰은 받지 않았고 남아 있으며 주문 금액에 맞는 것만", () => {
+  const offer = (id: string, over: object = {}) => ({
+    ...coupon({ id }),
+    claimed: false,
+    remainingQuantity: 1,
+    ...over,
+  });
+  const list = claimableForOrder(
+    [
+      offer("small", { discountAmount: 1_000 }),
+      offer("big"),
+      offer("claimed", { claimed: true }),
+      offer("soldOut", { remainingQuantity: 0 }),
+      offer("minimum", { minOrderAmount: 30_000 }),
+    ],
+    25_000,
+    NOW,
+  );
+  expect(list.map((c) => c.id)).toEqual(["big", "small"]);
 });
 
 describe("받기 버튼", () => {
