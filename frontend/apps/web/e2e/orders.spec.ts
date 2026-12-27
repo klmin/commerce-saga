@@ -38,8 +38,8 @@ test("포인트를 써서 주문하면 Saga 가 재고 → 포인트 → 결제 
     page.getByRole("list", { name: "주문 처리 기록" }).getByText("결제 요청", { exact: true }),
   ).toBeVisible();
 
-  await page.goto("/");
-  await expect(page.getByText("700P")).toBeVisible();
+  await page.goto("/points");
+  await expect(page.getByText("700P", { exact: true })).toBeVisible();
 });
 
 // 주문 취소 (ADR 0020·0024): 완료된 주문을 취소하면 남은 줄 전부의 취소 건으로 결제 환불 → 포인트 환불 → 재고 반환
@@ -69,8 +69,8 @@ test("완료된 주문을 취소하면 결제·포인트가 환불되고 재고�
   ).toBeVisible();
 
   // 포인트가 가입 축하 1,000P 그대로
-  await page.goto("/");
-  await expect(page.getByText("1,000P")).toBeVisible();
+  await page.goto("/points");
+  await expect(page.getByText("1,000P", { exact: true })).toBeVisible();
 });
 
 // 결제 대기 중 취소 (ADR 0043·0020): 기다릴 응답이 없어 바로 포인트 환불 → 재고 해제. 결제는 하지 않았다
@@ -97,8 +97,8 @@ test("결제하기 전에 주문을 취소하면 잡아 둔 포인트·재고를
   await expect(steps.nth(2)).toContainText("진행 안 함");
   await page.goto("/payments");
   await expect(page.getByText("아직 결제가 없습니다.")).toBeVisible();
-  await page.goto("/");
-  await expect(page.getByText("1,000P")).toBeVisible();
+  await page.goto("/points");
+  await expect(page.getByText("1,000P", { exact: true })).toBeVisible();
 });
 
 // 품절 상품은 주문 폼에서 수량을 넣을 수 없다 (ADR 0025). 화면을 거치지 않은 품절 주문은 서버가 주문 전에 409 로 거절하고
@@ -129,8 +129,8 @@ test("포인트가 모자라면 포인트 단계에서 실패하고 재고를 �
   await expect(
     page.getByRole("list", { name: "주문 처리 기록" }).getByText("재고 해제됨", { exact: true }),
   ).toBeVisible();
-  await page.goto("/");
-  await expect(page.getByText("1,000P")).toBeVisible();
+  await page.goto("/points");
+  await expect(page.getByText("1,000P", { exact: true })).toBeVisible();
 });
 
 test("주문 버튼을 여러 번 눌러도 주문은 한 건이다 (Idempotency-Key, 시나리오 10)", async ({
