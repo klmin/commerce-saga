@@ -2,15 +2,22 @@ import { Button } from "@commerce/ui/button";
 import { showError } from "@commerce/ui/error-alert";
 import { Input } from "@commerce/ui/input";
 import { Label } from "@commerce/ui/label";
+import { showToast } from "@commerce/ui/toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { myCoupons } from "@/api/coupons";
+import { claimableCoupons, type MyCoupon, myCoupons } from "@/api/coupons";
 import { placeOrder } from "@/api/orders";
+import { ClaimButton } from "@/components/claim-button";
 import { ProductImage } from "@/components/product-image";
 import { QuantityStepper } from "@/components/quantity-stepper";
-import { applicableCoupons, couponRejectionMessage, couponTerms } from "@/lib/coupons";
+import {
+  applicableCoupons,
+  claimableForOrder,
+  couponRejectionMessage,
+  couponTerms,
+} from "@/lib/coupons";
 import { ApiError } from "@commerce/bff/api";
 import { MAX_QUANTITY, orderTotal, toOrderInput } from "@/lib/orders/order-input";
 import { type Product, type ProductId, won } from "@/lib/products";
@@ -71,6 +78,8 @@ export function OrderForm({
   // 받은 쿠폰 (ADR 0028). 못 읽으면 쿠폰 없이 주문할 수 있다
   const coupons = useQuery({ queryKey: ["coupons", "mine"], queryFn: myCoupons });
   const [couponId, setCouponId] = useState("");
+  // 아직 받지 않은 쿠폰도 여기서 받아 바로 쓴다. 못 읽으면 보이지 않을 뿐이다
+  const claimable = useQuery({ queryKey: ["coupons", "claimable"], queryFn: claimableCoupons });
 
   // 409 로 받은 지금 가격이 있으면 그 가격으로 보여 주고 보낸다
   const shown = products.map((p) => ({
@@ -84,10 +93,24 @@ export function OrderForm({
   const applicable = applicableCoupons(coupons.data ?? [], total, new Date());
   const coupon = applicable.find((c) => c.id === couponId);
   const discount = coupon?.discountAmount ?? 0;
+  // 한 건에 한 장이라 지금 고른 것보다 많이 깎는 쿠폰만 권한다
+  const toClaim = claimableForOrder(claimable.data ?? [], total, new Date()).filter(
+    (c) => c.discountAmount > discount,
+  );
   const pointAmount = toNumber(point);
   // 막지는 않는다: 결과는 서버(Saga 포인트 단계)가 정하고, 모자라면 되돌린다
   const overBalance = pointBalance != null && pointAmount > pointBalance;
   const toPay = Math.max(0, total - discount - pointAmount);
+
+  // 다시 읽기(ClaimButton)가 늦거나 실패해도 쿠폰 없이 주문되지 않게, 받은 쿠폰을 내 쿠폰에 바로 더한다
+  function applyClaimed(claimed: MyCoupon) {
+    queryClient.setQueryData<MyCoupon[]>(["coupons", "mine"], (mine = []) => [
+      ...mine.filter((c) => c.id !== claimed.id),
+      claimed,
+    ]);
+    setCouponId(claimed.id);
+    showToast(`${claimed.name}을 받아 이 주문에 적용했습니다.`);
+  }
 
   const showOrderError = (message: string) => showError(message, "주문하지 못했습니다");
 
@@ -209,14 +232,32 @@ export function OrderForm({
           ))}
         </select>
         <p className="text-xs text-muted-foreground">
-          {coupons.isError
+          {coupons.isLoadingError
             ? "쿠폰을 불러오지 못했습니다. 쿠폰 없이 주문할 수 있습니다."
             : coupons.isPending
               ? "쿠폰을 불러오는 중..."
               : applicable.length === 0
-                ? "이 주문에 쓸 수 있는 쿠폰이 없습니다. 쿠폰함에서 받을 수 있습니다."
+                ? toClaim.length > 0
+                  ? "아래 쿠폰을 받으면 이 주문에 바로 쓸 수 있습니다."
+                  : "이 주문에 쓸 수 있는 쿠폰이 없습니다."
                 : "쿠폰은 주문 한 건에 한 장. 주문을 전부 취소하면 돌려받고, 일부만 취소하면 돌려받지 않습니다."}
         </p>
+        {toClaim.length > 0 && (
+          <ul
+            aria-label="받아서 쓸 수 있는 쿠폰"
+            className="flex flex-col divide-y rounded-md border"
+          >
+            {toClaim.map((c) => (
+              <li key={c.id} className="flex items-center gap-3 px-3 py-2">
+                <div className="flex min-w-0 flex-1 flex-col text-sm">
+                  <span className="font-medium break-words">{c.name}</span>
+                  <span className="text-xs text-muted-foreground">{couponTerms(c)}</span>
+                </div>
+                <ClaimButton coupon={c} label="받아서 쓰기" onClaimed={applyClaimed} />
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="flex flex-col gap-2">

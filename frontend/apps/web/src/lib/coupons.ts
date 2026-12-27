@@ -50,6 +50,17 @@ export function applicableCoupons<C extends CouponLike>(
     );
 }
 
+/** 받으면 이 주문에 바로 쓸 수 있는 쿠폰 (아직 받지 않았고 남아 있는 것) */
+export function claimableForOrder<
+  C extends Omit<CouponLike, "status"> & { claimed: boolean; remainingQuantity: number },
+>(coupons: readonly C[], total: number, now: Date): C[] {
+  return applicableCoupons(
+    coupons.filter((c) => claimState(c) === "claimable").map((c) => ({ ...c, status: "ISSUED" })),
+    total,
+    now,
+  );
+}
+
 const COUPON_REJECTION_MESSAGE: Record<string, string> = {
   DISCOUNT_MISMATCH: "쿠폰 할인액이 바뀌었습니다",
   ALREADY_USED: "이미 다른 주문에 쓴 쿠폰입니다",

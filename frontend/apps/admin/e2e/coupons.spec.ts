@@ -73,8 +73,9 @@ test("관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰고, 주문
 
   // 마우스 25,000 - 쿠폰 3,000 - 포인트 1,000 = 21,000
   await user.goto(`/orders/new?productId=${SEED_PRODUCT.mouse}`);
+  // 받을 수 있는 쿠폰의 목록·버튼 이름에도 "쿠폰"이 들어간다 → 고르는 칸만 정확히
   await user
-    .getByLabel("쿠폰")
+    .getByLabel("쿠폰", { exact: true })
     .selectOption({ label: `${name} (3,000원 할인 · 20,000원 이상 주문)` });
   await user.getByLabel("사용할 포인트").fill("1000");
   await expect(user.getByTestId("coupon-discount")).toHaveText("-3,000원");
