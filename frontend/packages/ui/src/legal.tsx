@@ -147,8 +147,9 @@ export function TermsOfService() {
     <LegalDocument title="이용약관">
       <LegalSection title="1. 서비스">
         <p>
-          Orderly 는 개인이 만든 포트폴리오용 쇼핑 데모입니다. 상품은 예시이고 결제는 테스트라 돈이
-          나가지 않으며, 실제로 배송되는 물건도 없습니다.
+          Orderly 는 개인이 만든 포트폴리오용 쇼핑 데모입니다. 상품과 닉네임이 &quot;예시&quot;로
+          시작하는 회원의 리뷰는 지어낸 예시입니다. 결제는 테스트라 돈이 나가지 않으며, 실제로
+          배송되는 물건도 없습니다.
         </p>
       </LegalSection>
       <LegalSection title="2. 계정">
