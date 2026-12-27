@@ -59,6 +59,7 @@
 - k8s: Helm 차트에 RustFS StatefulSet + PVC. 계정은 Secret(로컬·CI 는 개발용 값만, 운영은 외부 비밀 저장소)
 - 시드 상품을 카테고리마다 늘린다(product V5·inventory V8, 고정 UUID 6~12). 가격·이름은 기존 검색 시나리오와 겹치지 않게
   - 2026-12-23: 직접 그린 SVG 를 실제 상품 사진(`seed.jpg`)으로 바꾸고 상품을 25개로 늘렸다(product V6·inventory V11, 고정 UUID 13~25). 사진은 Amazon Berkeley Objects(CC BY 4.0), 출처는 `seed-images/ATTRIBUTION.md`. 관리자가 사진을 바꾼 상품은 그대로 둔다
+  - 2026-12-27: 상품을 55개로 늘렸다(product V10·inventory V12, 고정 UUID 26~55). 사진 출처와 방법은 같다
 - CI: compose 전체 실행(stack)·kind 검증에 포함. product-service 저장소 어댑터는 Testcontainers 로 RustFS 를 띄워 테스트한다
 
 ### 6. 화면
