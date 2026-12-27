@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parsePostInput, postPhase, toKstInput } from "./post-input";
+import { kstDay, lastKstDay, parsePostInput, postPhase } from "./post-input";
 
 function form(values: Record<string, string>): FormData {
   const data = new FormData();
@@ -12,8 +12,8 @@ function form(values: Record<string, string>): FormData {
     linkPath: "/events",
     tone: "GREEN",
     sortOrder: "10",
-    startsAt: "2026-12-27T09:00",
-    endsAt: "2026-12-28T00:00",
+    firstDay: "2026-12-27",
+    lastDay: "2026-12-28",
   };
   for (const [k, v] of Object.entries({ ...base, ...values })) {
     data.set(k, v);
@@ -22,7 +22,7 @@ function form(values: Record<string, string>): FormData {
 }
 
 describe("게시물 입력", () => {
-  it("시각은 한국 시간으로 읽고, 이벤트에는 주소와 배경색을 보내지 않는다", () => {
+  it("첫날 0시부터 마지막 날까지(한국 시간)이고, 이벤트에는 주소와 배경색을 보내지 않는다", () => {
     expect(parsePostInput(form({}))).toEqual({
       ok: true,
       value: {
@@ -33,11 +33,25 @@ describe("게시물 입력", () => {
         linkPath: null,
         tone: null,
         sortOrder: 10,
-        startsAt: "2026-12-27T00:00:00.000Z",
-        endsAt: "2026-12-27T15:00:00.000Z",
+        startsAt: "2026-12-26T15:00:00.000Z",
+        endsAt: "2026-12-28T15:00:00.000Z",
       },
     });
-    expect(toKstInput("2026-12-27T15:00:00Z")).toBe("2026-12-28T00:00");
+    expect(kstDay("2026-12-26T15:00:00Z")).toBe("2026-12-27");
+    expect(lastKstDay("2026-12-28T15:00:00Z")).toBe("2026-12-28");
+  });
+
+  it("하루짜리도 되고, 고칠 때 바꾸지 않은 날의 시각은 그대로 둔다", () => {
+    expect(parsePostInput(form({ lastDay: "2026-12-27" }))).toMatchObject({
+      ok: true,
+      value: { endsAt: "2026-12-27T15:00:00.000Z" },
+    });
+    const current = { startsAt: "2026-12-27T05:30:00Z", endsAt: "2026-12-28T06:00:00Z" };
+    expect(parsePostInput(form({}), current)).toMatchObject({ ok: true, value: current });
+    expect(parsePostInput(form({ lastDay: "2026-12-29" }), current)).toMatchObject({
+      ok: true,
+      value: { startsAt: current.startsAt, endsAt: "2026-12-29T15:00:00.000Z" },
+    });
   });
 
   it("배너에는 쿠폰을 보내지 않고, 쿠폰 없는 이벤트는 null", () => {
@@ -60,8 +74,8 @@ describe("게시물 입력", () => {
     [{ placement: "HOME_BANNER", linkPath: "/\\example.com" }, /주소/],
     [{ sortOrder: "1000" }, /순서/],
     [{ sortOrder: "-1" }, /순서/],
-    [{ endsAt: "" }, /끝/],
-    [{ endsAt: "2026-12-27T09:00" }, /끝/],
+    [{ lastDay: "" }, /끝/],
+    [{ lastDay: "2026-12-26" }, /끝/],
   ])("잘못된 값 %o 은 오류", (values, message) => {
     const parsed = parsePostInput(form(values));
     expect(parsed.ok ? "" : parsed.error).toMatch(message);

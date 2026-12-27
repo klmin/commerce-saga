@@ -11,7 +11,7 @@ test("관리자가 올린 배너가 홈에 보이고, 끄면 사라진다", asyn
 
   const title = `e2e 배너 ${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "게시물 올리기" });
-  await form.getByLabel("보일 자리").selectOption({ label: "홈 배너" });
+  await form.getByRole("radio", { name: "홈 배너" }).check({ force: true });
   await form.getByLabel("제목").fill(title);
   // 다른 사이트로는 보낼 수 없다
   await form.getByLabel("누르면 갈 주소").fill("https://example.com");
