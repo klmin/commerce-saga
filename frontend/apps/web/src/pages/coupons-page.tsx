@@ -1,70 +1,15 @@
-import { Button } from "@commerce/ui/button";
-import { showError } from "@commerce/ui/error-alert";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
-import { claimableCoupons, claimCoupon, type ClaimableCoupon, myCoupons } from "@/api/coupons";
+import { claimableCoupons, myCoupons } from "@/api/coupons";
+import { ClaimButton } from "@/components/claim-button";
 import { ToneBadge } from "@/components/tone-badge";
-import { ApiError } from "@commerce/bff/api";
-import { claimState, couponTerms, MY_COUPON_STATE_LABEL, myCouponState } from "@/lib/coupons";
+import { couponTerms, MY_COUPON_STATE_LABEL, myCouponState } from "@/lib/coupons";
 import { formatTime } from "@/lib/orders/format";
 
 const MY_STATE_TONE = { usable: "success", used: "muted", expired: "muted" } as const;
-
-function claimError(e: unknown): string {
-  if (e instanceof ApiError && e.status === 409) {
-    return e.problem?.reason === "soldOut"
-      ? "쿠폰이 모두 나갔습니다."
-      : "지금은 받을 수 있는 기간이 아닙니다.";
-  }
-  if (e instanceof ApiError) {
-    return e.message;
-  }
-  return "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.";
-}
-
-/** 받기 버튼 하나. 여러 번 눌러도 한 장만 받는다(서버가 이미 받은 쿠폰을 돌려준다) */
-function ClaimButton({ coupon }: { coupon: ClaimableCoupon }) {
-  const queryClient = useQueryClient();
-  const [pending, setPending] = useState(false);
-  const state = claimState(coupon);
-
-  async function claim() {
-    setPending(true);
-    try {
-      await claimCoupon(coupon.id);
-    } catch (e) {
-      showError(claimError(e), "쿠폰을 받지 못했습니다");
-    } finally {
-      setPending(false);
-      // 받았든 다 나갔든 남은 수량·내 쿠폰을 다시 읽는다
-      await queryClient.invalidateQueries({ queryKey: ["coupons"] });
-    }
-  }
-
-  return (
-    <div className="flex flex-col items-end gap-1">
-      <Button
-        size="sm"
-        variant={state === "claimable" ? "default" : "outline"}
-        disabled={state !== "claimable" || pending}
-        onClick={() => void claim()}
-        aria-label={`${coupon.name} 받기`}
-      >
-        {state === "claimed"
-          ? "받음"
-          : state === "soldOut"
-            ? "모두 나감"
-            : pending
-              ? "받는 중..."
-              : "받기"}
-      </Button>
-    </div>
-  );
-}
 
 /** 쿠폰함: 지금 받을 수 있는 쿠폰(선착순)과 내가 받은 쿠폰 (ADR 0028) */
 export function CouponsPage() {

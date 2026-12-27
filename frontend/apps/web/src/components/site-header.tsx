@@ -132,7 +132,7 @@ function AccountMenu({
   );
 }
 
-/** 카테고리 메뉴 (ADR 0021). 못 읽으면 메뉴만 빠지고 화면은 그대로 */
+/** 카테고리 메뉴 (ADR 0021)와 이벤트 (ADR 0058). 카테고리를 못 읽으면 그 메뉴만 빠지고 화면은 그대로 */
 function CategoryNav() {
   const categories = useCategories();
   const { pathname } = useLocation();
@@ -149,32 +149,43 @@ function CategoryNav() {
     }
   }, [active, loaded]);
   return (
-    <nav aria-label="카테고리" className="border-t">
-      <ul
-        ref={list}
-        className="relative mx-auto flex h-10 w-full max-w-6xl items-center gap-1 overflow-x-auto px-4 text-sm whitespace-nowrap"
-      >
-        {categories.data &&
-          items.map((c) => {
-            const current = active === c.code;
-            return (
-              <li key={c.code || "all"}>
-                <Link
-                  to={categoryUrl(c.code || undefined, params)}
-                  aria-current={current ? "page" : undefined}
-                  className={
-                    current
-                      ? "rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground"
-                      : "rounded-full px-3 py-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                  }
-                >
-                  {c.name}
-                </Link>
-              </li>
-            );
-          })}
-      </ul>
-    </nav>
+    <div className="border-t">
+      <div className="mx-auto flex w-full max-w-6xl items-center px-4">
+        <nav aria-label="카테고리" className="min-w-0 flex-1">
+          <ul
+            ref={list}
+            className="relative flex h-10 items-center gap-1 overflow-x-auto text-sm whitespace-nowrap"
+          >
+            {categories.data &&
+              items.map((c) => {
+                const current = active === c.code;
+                return (
+                  <li key={c.code || "all"}>
+                    <Link
+                      to={categoryUrl(c.code || undefined, params)}
+                      aria-current={current ? "page" : undefined}
+                      className={
+                        current
+                          ? "rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground"
+                          : "rounded-full px-3 py-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                      }
+                    >
+                      {c.name}
+                    </Link>
+                  </li>
+                );
+              })}
+          </ul>
+        </nav>
+        {/* 카테고리를 옆으로 밀어도 늘 보이게 목록 밖에 둔다 */}
+        <NavLink
+          to="/events"
+          className="ml-2 shrink-0 border-l pl-4 text-sm font-medium hover:underline aria-[current=page]:underline"
+        >
+          이벤트
+        </NavLink>
+      </div>
+    </div>
   );
 }
 

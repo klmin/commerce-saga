@@ -15,6 +15,7 @@ import { SiteHeader } from "@/components/site-header";
 import { useVisit } from "@/hooks/use-visit";
 import { CartPage } from "@/pages/cart-page";
 import { CouponsPage } from "@/pages/coupons-page";
+import { EventsPage } from "@/pages/events-page";
 import { NotificationsPage, PaymentsPage, PointsPage } from "@/pages/history-pages";
 import { HomePage } from "@/pages/home-page";
 import { PrivacyPage, PublicLayout, TermsPage } from "@/pages/legal-pages";
@@ -97,6 +98,7 @@ export const router = createBrowserRouter(
       children: [
         { index: true, element: <HomePage />, handle: GUEST },
         { path: "products/:productId", element: <ProductDetailPage />, handle: GUEST },
+        { path: "events", element: <EventsPage />, handle: GUEST },
         { path: "cart", element: <CartPage /> },
         { path: "orders", element: <OrdersPage /> },
         { path: "orders/new", element: <NewOrderPage /> },
