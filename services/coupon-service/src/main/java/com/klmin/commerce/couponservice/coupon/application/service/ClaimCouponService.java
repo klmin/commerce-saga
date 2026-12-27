@@ -12,13 +12,12 @@ import com.klmin.commerce.couponservice.coupon.application.port.out.UserCouponPo
 import com.klmin.commerce.couponservice.coupon.domain.Coupon;
 import com.klmin.commerce.couponservice.coupon.domain.UserCoupon;
 import com.klmin.commerce.couponservice.coupon.domain.UserId;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionOperations;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * 선착순 쿠폰 받기 (ADR 0028 결정 3).
@@ -37,8 +36,12 @@ class ClaimCouponService implements ClaimCouponUseCase {
     private final TransactionOperations tx;
     private final Clock clock;
 
-    ClaimCouponService(CouponPort couponPort, UserCouponPort userCouponPort, CouponQueryPort queryPort,
-                       TransactionOperations tx, Clock clock) {
+    ClaimCouponService(
+            CouponPort couponPort,
+            UserCouponPort userCouponPort,
+            CouponQueryPort queryPort,
+            TransactionOperations tx,
+            Clock clock) {
         this.couponPort = couponPort;
         this.userCouponPort = userCouponPort;
         this.queryPort = queryPort;
@@ -51,8 +54,11 @@ class ClaimCouponService implements ClaimCouponUseCase {
         try {
             return tx.execute(status -> claimOnce(userId, couponId));
         } catch (ClaimedConcurrently e) {
-            return tx.execute(status -> new ClaimCouponResult(false, queryPort.findMine(userId, couponId)
-                    .orElseThrow(() -> new IllegalStateException("claimed coupon disappeared: " + couponId))));
+            return tx.execute(status -> new ClaimCouponResult(
+                    false,
+                    queryPort
+                            .findMine(userId, couponId)
+                            .orElseThrow(() -> new IllegalStateException("claimed coupon disappeared: " + couponId))));
         }
     }
 
@@ -61,7 +67,11 @@ class ClaimCouponService implements ClaimCouponUseCase {
         if (existing.isPresent()) {
             return new ClaimCouponResult(false, existing.get());
         }
-        Coupon coupon = couponPort.findById(couponId).orElseThrow(() -> new CouponNotFoundException(couponId));
+        // 신규가입 쿠폰은 받기로 받을 수 없다. 있는지도 알리지 않는다 (ADR 0057)
+        Coupon coupon = couponPort
+                .findById(couponId)
+                .filter(Coupon::isClaimable)
+                .orElseThrow(() -> new CouponNotFoundException(couponId));
         Instant now = clock.instant();
         if (!couponPort.increaseIssued(couponId, now)) {
             // 같은 사용자의 동시 요청이 마지막 한 장을 받고 커밋했으면 UPDATE 는 그 커밋을 기다린 뒤 수량 조건에서
@@ -70,16 +80,20 @@ class ClaimCouponService implements ClaimCouponUseCase {
             if (claimedMeanwhile.isPresent()) {
                 return new ClaimCouponResult(false, claimedMeanwhile.get());
             }
-            throw new CouponNotClaimableException(coupon.isInIssuePeriod(now)
-                    ? CouponNotClaimableException.Reason.SOLD_OUT
-                    : CouponNotClaimableException.Reason.NOT_ISSUABLE);
+            throw new CouponNotClaimableException(
+                    coupon.isInIssuePeriod(now)
+                            ? CouponNotClaimableException.Reason.SOLD_OUT
+                            : CouponNotClaimableException.Reason.NOT_ISSUABLE);
         }
         UserCoupon issued = UserCoupon.issue(UuidCreator.getTimeOrderedEpoch(), couponId, UserId.of(userId), now);
         if (!userCouponPort.insertIfAbsent(issued)) {
             throw new ClaimedConcurrently();
         }
-        return new ClaimCouponResult(true, queryPort.findMine(userId, couponId)
-                .orElseThrow(() -> new IllegalStateException("issued coupon not found: " + issued.id())));
+        return new ClaimCouponResult(
+                true,
+                queryPort
+                        .findMine(userId, couponId)
+                        .orElseThrow(() -> new IllegalStateException("issued coupon not found: " + issued.id())));
     }
 
     /** 같은 사용자의 동시 요청이 먼저 받았다. 롤백 신호로만 쓴다 */

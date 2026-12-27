@@ -33,6 +33,7 @@
 | order → inventory·point·payment (커맨드·응답) | **Open Host Service + Published Language**. 참여 서비스가 자기 커맨드 토픽(`<수신 서비스>.command`)과 응답을 정하고, 오케스트레이터가 따른다 | 참여 서비스 | 참여 서비스는 order 를 모른다. 커맨드만 보고 처리하고 응답한다 (ADR 0003·0005) |
 | order → inventory·notification (`order.events`) | **Published Language**. 발행자가 정한 과거형 사실을 소비자가 각자 해석 | order | 소비자는 0~N. 관심 없는 타입은 건너뛴다 (ADR 0012) |
 | auth → point (`auth.events`) | **Published Language** | auth | 가입 사실만 알리고 포인트 계정은 point 가 만든다 (ADR 0008) |
+| auth → coupon (`auth.events`) | **Published Language** | auth | 같은 가입 사실로 신규가입 쿠폰을 준다 ([ADR 0057](0057-signup-coupon.md)) |
 | auth → gateway·서비스 (JWT `sub`) | **Conformist** | auth | 서비스는 사용자 모델을 따로 두지 않고 토큰의 `sub` 를 사용자 id 로 쓴다 |
 | payment → 외부 PG | **Anti-Corruption Layer** | PG | `PaymentGatewayPort` 가 PG 개념(승인·거절·타임아웃·조회·환불)을 결제 도메인 말로 바꾼다. PG 를 바꿔도 도메인은 그대로 |
 | 모든 서비스 ↔ `libs/messaging-contract` | **Shared Kernel 을 메시지 스키마로만 한정** | 각 토픽 소유 서비스 | 공유하는 것은 record(스키마)와 토픽 이름뿐. 도메인 클래스·값 객체는 공유하지 않는다. 변경은 필드 추가만 (ADR 0005) |

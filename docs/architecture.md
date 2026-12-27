@@ -73,7 +73,7 @@ flowchart TB
 | notification-service | 8085 | 주문 결과 알림, 재입고 알림 신청·알림 (ADR 0026) | `notification_db` | `order.events`, `inventory.events` | - |
 | product-service | 8087 | 상품·가격·카테고리·대표 이미지, 관리 이력, 공개 조회 API | `product_db`, RustFS(이미지) | HTTP | (테이블 CDC 만) |
 | search-service | 8089 | 상품 검색 읽기 모델(품절 여부 포함, ADR 0025) | Elasticsearch | `product.cdc.products`, `inventory.events`, `review.events`(별점순, ADR 0054) | - |
-| coupon-service | 8090 | 정액 쿠폰 생성(관리자)·선착순 받기, 주문의 쿠폰 사용·복원 (ADR 0028) | `coupon_db` | HTTP, `coupon.command` | `coupon.reply` |
+| coupon-service | 8090 | 정액 쿠폰 생성(관리자)·선착순 받기, 주문의 쿠폰 사용·복원 (ADR 0028), 신규가입 쿠폰 (ADR 0057) | `coupon_db` | HTTP, `coupon.command`, `auth.events` | `coupon.reply` |
 
 - Postgres 는 로컬에서 하나지만 서비스마다 DB 와 계정이 따로다. 다른 서비스 DB 에 접근하지 않는다
 - 서비스끼리 모듈을 공유하지 않는다. 공유는 `libs/messaging-contract`(메시지 스키마)와 `libs/outbox`(인프라)뿐
@@ -206,7 +206,7 @@ sequenceDiagram
 
 - 화면은 토큰을 모른다. access·refresh token 은 Gateway 세션(Redis)에만 있다 ([ADR 0017](adr/0017-auth-sas-gateway-bff-spa.md), [인증 재구성 설계](auth-sas-bff-design.md)) refresh token 은 갱신마다 바뀌고(옛 토큰이 오면 SAS 가 그 로그인을 끊음), 같은 세션의 동시 갱신은 Gateway 가 Redis 잠금으로 하나로 묶는다 ([ADR 0031](adr/0031-refresh-token-rotation.md))
 - 서비스는 Gateway 를 믿지 않고 JWT 를 다시 검증한다. 사용자 id 는 토큰 `sub` 만 쓰고, 리소스마다 소유자를 비교한다(남의 주문은 404) ([ADR 0008](adr/0008-auth-self-issued-jwt.md))
-- 가입하면 `auth.events`(`UserRegistered`)로 point-service 가 포인트 계정을 만든다
+- 가입하면 `auth.events`(`UserRegistered`)로 point-service 가 포인트 계정을 만들고, coupon-service 가 신규가입 쿠폰을 준다 ([ADR 0057](adr/0057-signup-coupon.md))
 - 메시지에는 토큰·비밀값을 싣지 않고 식별자만 싣는다
 
 ## 7. 상품 · 검색 · 이미지

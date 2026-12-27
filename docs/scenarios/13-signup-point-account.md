@@ -41,6 +41,7 @@ CI `e2e`가 두 relay 모드에서 시나리오 10 다음에 돈다. 시나리�
 | 13b | 그 사용자가 300P를 써서 주문 → `COMPLETED`, 잔액 700P |
 | 13c | `point_accounts`에 그 사용자 행 1개, 시드 계정 user1~user4(고정 UUID, `scripts/lib/users.sh`) 그대로 |
 | 13d (F-2a) | `GET /api/points/me/history` → 최신순으로 주문 사용(−300P, `USED`), 가입 축하 지급(+1,000P, `SIGNUP_BONUS`). `point_grants`에 그 사용자 행 1개 |
+| 13e ([ADR 0057](../adr/0057-signup-coupon.md)) | `GET /api/coupons/mine` → 신규가입 쿠폰 한 장(`ISSUED`). 받을 수 있는 쿠폰 목록에는 없고, 기존 회원이 직접 받으면 404 |
 
 테스트로도 확인한다: `AuthServiceTest`(가입 성공 때만 이벤트 1번), `AuthIntegrationTest`(가입하면 outbox에 `auth.events`/`UserRegistered` 1행, 중복 가입은 409이고 행 없음), `PointAccountServiceTest`(재전달·중복·시드 계정·잔액 보존), `AuthEventsListenerTest`(타입 분기, DLT 대상), `PointIntegrationTest`(Kafka로 같은 이벤트 재전달·중복 → 계정 1개·1,000P, 포인트를 쓴 뒤 늦게 온 같은 이벤트가 잔액을 되돌리지 않음).
 

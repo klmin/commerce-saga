@@ -129,7 +129,7 @@ jobs:
         run: bash scripts/smoke-stock-availability.sh
 
       # 가입 → auth.events(UserRegistered, outbox) → point-service 가 계정 생성(가입 축하 포인트) → 그 포인트로 주문
-      - name: 가입 → 포인트 계정 (시나리오 13)
+      - name: 가입 → 포인트 계정·신규가입 쿠폰 (시나리오 13)
         run: bash scripts/smoke-signup-points.sh
 
       # 메일로 받은 6자리 코드로만 가입: 재요청 제한, 틀린 코드·다른 이메일 거절, 한 번만 사용. 메일은 Mailpit (ADR 0044)
