@@ -65,7 +65,7 @@ function serve(input: string): Response {
   return json({
     id,
     couponId: id,
-    name: "",
+    name: "전 회원 감사 쿠폰",
     discountAmount: 2_000,
     minOrderAmount: 20_000,
     expiresAt: "2028-02-01T00:00:00+09:00",

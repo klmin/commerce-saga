@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { signUpFresh } from "./helpers";
+import { SEED_PRODUCT, signUpFresh } from "./helpers";
 
 // 이벤트 (ADR 0058): 로그인하지 않아도 보고, 회원은 받은 쿠폰을 쿠폰함에서 본다
 test("이벤트는 로그인 없이 보이고, 회원이 받은 쿠폰은 쿠폰함에 들어간다", async ({ page }) => {
@@ -25,4 +25,13 @@ test("이벤트는 로그인 없이 보이고, 회원이 받은 쿠폰은 쿠폰
       .getByRole("listitem")
       .filter({ hasText: "전 회원 감사 쿠폰" }),
   ).toContainText("사용 가능");
+});
+
+// 쿠폰을 미리 받지 않아도 주문서에서 받아 바로 쓴다 (ADR 0028)
+test("주문서에서 쿠폰을 받으면 바로 할인된다", async ({ page }) => {
+  await signUpFresh(page);
+  await page.goto(`/orders/new?productId=${SEED_PRODUCT.keyboard}&quantity=1`);
+  await page.getByRole("button", { name: "전 회원 감사 쿠폰 받아서 쓰기" }).click();
+  await expect(page.getByTestId("coupon-discount")).toHaveText("-2,000원");
+  await expect(page.getByText("37,000원")).toBeVisible();
 });

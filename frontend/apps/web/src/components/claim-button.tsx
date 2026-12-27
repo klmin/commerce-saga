@@ -6,8 +6,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { claimCoupon, type ClaimableCoupon } from "@/api/coupons";
+import { claimCoupon, type ClaimableCoupon, type MyCoupon } from "@/api/coupons";
 import { claimState, lastDay } from "@/lib/coupons";
+
+function announce({ name, expiresAt }: MyCoupon) {
+  showToast(
+    `${name}을 받았습니다. ${lastDay(expiresAt)}까지 쓸 수 있습니다.`,
+    <Link to="/coupons">쿠폰함 보기</Link>,
+  );
+}
 
 function claimError(e: unknown): string {
   if (e instanceof ApiError && e.status === 409) {
@@ -21,8 +28,19 @@ function claimError(e: unknown): string {
   return "서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.";
 }
 
-/** 받기 버튼 하나. 여러 번 눌러도 한 장만 받는다(서버가 이미 받은 쿠폰을 돌려준다) */
-export function ClaimButton({ coupon }: { coupon: ClaimableCoupon }) {
+/**
+ * 받기 버튼 하나. 여러 번 눌러도 한 장만 받는다(서버가 이미 받은 쿠폰을 돌려준다).
+ * onClaimed 를 주면 받은 쿠폰으로 할 일과 알림을 부른 쪽이 정한다
+ */
+export function ClaimButton({
+  coupon,
+  label = "받기",
+  onClaimed = announce,
+}: {
+  coupon: ClaimableCoupon;
+  label?: string;
+  onClaimed?: (claimed: MyCoupon) => void;
+}) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState(false);
   const state = claimState(coupon);
@@ -30,11 +48,7 @@ export function ClaimButton({ coupon }: { coupon: ClaimableCoupon }) {
   async function claim() {
     setPending(true);
     try {
-      const { expiresAt } = await claimCoupon(coupon.id);
-      showToast(
-        `${coupon.name}을 받았습니다. ${lastDay(expiresAt)}까지 쓸 수 있습니다.`,
-        <Link to="/coupons">쿠폰함 보기</Link>,
-      );
+      onClaimed(await claimCoupon(coupon.id));
     } catch (e) {
       showError(claimError(e), "쿠폰을 받지 못했습니다");
     } finally {
@@ -47,11 +61,12 @@ export function ClaimButton({ coupon }: { coupon: ClaimableCoupon }) {
   return (
     <div className="flex flex-col items-end gap-1">
       <Button
+        type="button"
         size="sm"
         variant={state === "claimable" ? "default" : "outline"}
         disabled={state !== "claimable" || pending}
         onClick={() => void claim()}
-        aria-label={`${coupon.name} 받기`}
+        aria-label={`${coupon.name} ${label}`}
       >
         {state === "claimed"
           ? "받음"
@@ -59,7 +74,7 @@ export function ClaimButton({ coupon }: { coupon: ClaimableCoupon }) {
             ? "모두 나감"
             : pending
               ? "받는 중..."
-              : "받기"}
+              : label}
       </Button>
     </div>
   );
