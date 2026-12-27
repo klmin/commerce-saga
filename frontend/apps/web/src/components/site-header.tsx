@@ -179,7 +179,7 @@ function CategoryNav() {
         {/* 카테고리를 옆으로 밀어도 늘 보이게 목록 밖에 둔다 */}
         <NavLink
           to="/events"
-          className="ml-2 shrink-0 border-l pl-4 text-sm font-medium hover:underline aria-[current=page]:underline"
+          className="ml-2 shrink-0 border-l pl-4 text-sm font-semibold text-primary hover:underline aria-[current=page]:underline"
         >
           이벤트
         </NavLink>

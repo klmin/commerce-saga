@@ -15,7 +15,10 @@ test("이벤트는 로그인 없이 보이고, 회원이 받은 쿠폰은 쿠폰
   await claim.click();
   await expect(claim).toHaveText("받음");
 
-  await page.getByRole("link", { name: "쿠폰함 보기" }).click();
+  const toast = page.getByRole("region", { name: /^알림/ });
+  await expect(toast).toContainText("전 회원 감사 쿠폰을 받았습니다");
+  await toast.getByRole("link", { name: "쿠폰함 보기" }).click();
+  await expect(toast).not.toContainText("쿠폰을 받았습니다");
   await expect(
     page
       .getByRole("list", { name: "내 쿠폰" })

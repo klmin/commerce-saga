@@ -1,11 +1,13 @@
 import { ApiError } from "@commerce/bff/api";
 import { Button } from "@commerce/ui/button";
 import { showError } from "@commerce/ui/error-alert";
+import { showToast } from "@commerce/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { claimCoupon, type ClaimableCoupon } from "@/api/coupons";
-import { claimState } from "@/lib/coupons";
+import { claimState, lastDay } from "@/lib/coupons";
 
 function claimError(e: unknown): string {
   if (e instanceof ApiError && e.status === 409) {
@@ -28,7 +30,11 @@ export function ClaimButton({ coupon }: { coupon: ClaimableCoupon }) {
   async function claim() {
     setPending(true);
     try {
-      await claimCoupon(coupon.id);
+      const { expiresAt } = await claimCoupon(coupon.id);
+      showToast(
+        `${coupon.name}을 받았습니다. ${lastDay(expiresAt)}까지 쓸 수 있습니다.`,
+        <Link to="/coupons">쿠폰함 보기</Link>,
+      );
     } catch (e) {
       showError(claimError(e), "쿠폰을 받지 못했습니다");
     } finally {
