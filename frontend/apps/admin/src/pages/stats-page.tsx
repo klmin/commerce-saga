@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import { getSales, net, type OrderSales, sum } from "@/api/sales";
+import { Conversion } from "@/components/conversion";
 import { DailyChart } from "@/components/daily-chart";
 import { CustomerSalesList, ProductSalesList } from "@/components/sales-list";
 import { Stat, Stats } from "@/components/stat";
@@ -98,6 +99,9 @@ export function StatsPage() {
       </Section>
       <Section title="방문자">
         <Visitors />
+      </Section>
+      <Section title="구매 전환율">
+        <Conversion />
       </Section>
     </Page>
   );

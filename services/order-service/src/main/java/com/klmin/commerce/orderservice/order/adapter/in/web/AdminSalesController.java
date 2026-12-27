@@ -84,11 +84,12 @@ class AdminSalesController {
 
     record OverviewResponse(SalesResult total, List<DayResponse> days) {}
 
-    record DayResponse(LocalDate date, long orders, long paid, long refunded) {
+    record DayResponse(LocalDate date, long buyers, long orders, long paid, long refunded) {
 
         static DayResponse from(SalesResult.Day day) {
             return new DayResponse(
                     day.date(),
+                    day.buyers(),
                     day.sales().orders(),
                     day.sales().paid(),
                     day.sales().refunded());

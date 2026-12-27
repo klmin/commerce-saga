@@ -20,6 +20,7 @@ class SalesPersistenceAdapter implements LoadSalesPort {
 
     private static final String AMOUNTS = "coalesce(sum(paid), 0) as paid, coalesce(sum(refunded), 0) as refunded";
     private static final String ORDERS = "count(distinct order_id) filter (where sold > 0) as orders, " + AMOUNTS;
+    private static final String BUYERS = "count(distinct user_id) filter (where sold > 0) as buyers";
     private static final String UNITS = "sum(sold) as sold, sum(returned) as returned, " + AMOUNTS;
     private static final String LAST_ORDERED = "max(occurred_at) filter (where sold > 0) as last_ordered_at";
     private static final String DAY = "(occurred_at at time zone :zone)::date as day";
@@ -40,10 +41,11 @@ class SalesPersistenceAdapter implements LoadSalesPort {
 
     @Override
     public List<SalesResult.Day> days(Instant since, ZoneId zone) {
-        return jdbc.sql("select " + DAY + ", " + ORDERS + " from sales_ledger where occurred_at >= :since group by 1")
+        return jdbc.sql("select " + DAY + ", " + BUYERS + ", " + ORDERS
+                        + " from sales_ledger where occurred_at >= :since group by 1")
                 .param("zone", zone.getId())
                 .param("since", Timestamp.from(since))
-                .query((rs, n) -> new SalesResult.Day(day(rs), sales(rs)))
+                .query((rs, n) -> new SalesResult.Day(day(rs), rs.getLong("buyers"), sales(rs)))
                 .list();
     }
 

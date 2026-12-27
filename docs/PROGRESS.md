@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #363 | [ADR 0056](adr/0056-conversion-rate.md) 관리자 통계에 구매 전환율: 그날 산 회원 ÷ 방문자, `GET /admin/sales` 의 날마다 `buyers` |
 | #362 | 예시 회원 12명과 예시 리뷰 39개(auth V9, order V20). 닉네임이 모두 "예시"로 시작하고 로그인 수단·주문이 없다 ([ADR 0051](adr/0051-reviews.md) 7) |
 | #360 | 시드 상품 25개 → 55개: 사진(Amazon Berkeley Objects, CC BY 4.0)·상세 정보·재고 (product V10, inventory V12) |
 | #359 | [ADR 0055](adr/0055-recent-products.md) 최근 본 상품: 브라우저에 20개까지 두고 홈·상품 상세에 한 줄로 (서버 저장 없음) |
