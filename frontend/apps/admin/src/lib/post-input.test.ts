@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+
+import { parsePostInput, postPhase, toKstInput } from "./post-input";
+
+function form(values: Record<string, string>): FormData {
+  const data = new FormData();
+  const base = {
+    placement: "EVENT",
+    title: " 겨울 이벤트 ",
+    description: "설명",
+    couponId: "c1",
+    linkPath: "/events",
+    tone: "GREEN",
+    sortOrder: "10",
+    startsAt: "2026-12-27T09:00",
+    endsAt: "2026-12-28T00:00",
+  };
+  for (const [k, v] of Object.entries({ ...base, ...values })) {
+    data.set(k, v);
+  }
+  return data;
+}
+
+describe("게시물 입력", () => {
+  it("시각은 한국 시간으로 읽고, 이벤트에는 주소와 배경색을 보내지 않는다", () => {
+    expect(parsePostInput(form({}))).toEqual({
+      ok: true,
+      value: {
+        placement: "EVENT",
+        title: "겨울 이벤트",
+        description: "설명",
+        couponId: "c1",
+        linkPath: null,
+        tone: null,
+        sortOrder: 10,
+        startsAt: "2026-12-27T00:00:00.000Z",
+        endsAt: "2026-12-27T15:00:00.000Z",
+      },
+    });
+    expect(toKstInput("2026-12-27T15:00:00Z")).toBe("2026-12-28T00:00");
+  });
+
+  it("배너에는 쿠폰을 보내지 않고, 쿠폰 없는 이벤트는 null", () => {
+    expect(parsePostInput(form({ placement: "HOME_BANNER" }))).toMatchObject({
+      ok: true,
+      value: { couponId: null, linkPath: "/events", tone: "GREEN" },
+    });
+    expect(parsePostInput(form({ couponId: "" }))).toMatchObject({
+      ok: true,
+      value: { couponId: null },
+    });
+  });
+
+  it.each([
+    [{ title: " " }, /제목/],
+    [{ title: "가".repeat(61) }, /제목/],
+    [{ description: "가".repeat(301) }, /설명/],
+    [{ placement: "HOME_BANNER", linkPath: "https://example.com" }, /주소/],
+    [{ placement: "HOME_BANNER", linkPath: "//example.com" }, /주소/],
+    [{ placement: "HOME_BANNER", linkPath: "/\\example.com" }, /주소/],
+    [{ sortOrder: "1000" }, /순서/],
+    [{ sortOrder: "-1" }, /순서/],
+    [{ endsAt: "" }, /끝/],
+    [{ endsAt: "2026-12-27T09:00" }, /끝/],
+  ])("잘못된 값 %o 은 오류", (values, message) => {
+    const parsed = parsePostInput(form(values));
+    expect(parsed.ok ? "" : parsed.error).toMatch(message);
+  });
+});
+
+it("게시물 상태: 꺼짐 / 예정 / 보이는 중 / 끝남", () => {
+  const post = {
+    enabled: true,
+    startsAt: "2026-12-27T00:00:00Z",
+    endsAt: "2026-12-28T00:00:00Z",
+  };
+  expect(postPhase(post, new Date("2026-12-26T23:59:59Z"))).toBe("scheduled");
+  expect(postPhase(post, new Date(post.startsAt))).toBe("showing");
+  expect(postPhase({ ...post, enabled: false }, new Date(post.startsAt))).toBe("off");
+  expect(postPhase(post, new Date(post.endsAt))).toBe("ended");
+});

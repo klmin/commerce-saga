@@ -8,6 +8,7 @@ import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
 import { useSignedIn } from "@commerce/bff/session";
+import { HomeBanners } from "@/components/home-banners";
 import { ProductList } from "@/components/product-list";
 import { RecentProducts } from "@/components/recent-products";
 import { AppliedFilters, ProductFilters, SortSelect } from "@/components/product-filters";
@@ -152,6 +153,7 @@ export function HomePage() {
   const signedIn = useSignedIn();
   return (
     <Page wide>
+      {browsing && <HomeBanners />}
       {signedIn && (
         <Section title="내 포인트">
           <PointBalance />

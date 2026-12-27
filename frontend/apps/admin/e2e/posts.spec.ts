@@ -1,0 +1,37 @@
+import { expect, test } from "@playwright/test";
+
+import { login, WEB_URL } from "./helpers";
+
+// 이벤트와 홈 배너 관리 (ADR 0059): 올리면 로그인하지 않은 쇼핑몰 화면에 나오고, 끄면 사라진다
+
+test("관리자가 올린 배너가 홈에 보이고, 끄면 사라진다", async ({ page, browser }) => {
+  await login(page, "admin");
+  await page.getByRole("link", { name: "이벤트·배너" }).click();
+  await expect(page).toHaveURL(/\/posts$/);
+
+  const title = `e2e 배너 ${Date.now().toString(36)}`;
+  const form = page.getByRole("form", { name: "게시물 올리기" });
+  await form.getByLabel("보일 자리").selectOption({ label: "홈 배너" });
+  await form.getByLabel("제목").fill(title);
+  // 다른 사이트로는 보낼 수 없다
+  await form.getByLabel("누르면 갈 주소").fill("https://example.com");
+  await form.getByRole("button", { name: "올리기" }).click();
+  await expect(form.getByRole("alert")).toContainText("이 사이트의 경로");
+  await form.getByLabel("누르면 갈 주소").fill("/events");
+  await form.getByRole("button", { name: "올리기" }).click();
+  await expect(form.getByRole("status")).toContainText(`"${title}" 게시물을 올렸습니다`);
+
+  const context = await browser.newContext({ baseURL: WEB_URL });
+  const guest = await context.newPage();
+  await guest.goto("/");
+  await guest.getByRole("list", { name: "배너" }).getByRole("link", { name: title }).click();
+  await expect(guest).toHaveURL(/\/events$/);
+  await expect(guest.getByRole("heading", { name: "선착순 100명 쿠폰" })).toBeVisible();
+
+  await page.getByRole("button", { name: `${title} 끄기` }).click();
+  await expect(page.getByRole("button", { name: `${title} 켜기` })).toBeVisible();
+  await guest.goto("/");
+  await expect(guest.getByRole("list", { name: "배너" })).toBeVisible();
+  await expect(guest.getByRole("link", { name: title })).toHaveCount(0);
+  await context.close();
+});

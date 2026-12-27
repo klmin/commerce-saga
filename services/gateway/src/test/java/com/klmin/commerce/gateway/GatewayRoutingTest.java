@@ -193,6 +193,13 @@ class GatewayRoutingTest {
         assertThat(get("/api/wishes", null).statusCode()).isEqualTo(401);
     }
 
+    /** 이벤트와 홈 배너 (ADR 0059) */
+    @Test
+    void 보일_게시물은_토큰_없이_넘긴다() throws Exception {
+        assertThat(get("/api/posts", null).statusCode()).isEqualTo(200);
+        assertThat(LAST_REQUEST.get()).contains("path=/posts");
+    }
+
     /** 평점·리뷰 (ADR 0051) */
     @Test
     void 리뷰_읽기와_닉네임은_토큰_없이_내_리뷰는_로그인해야_넘긴다() throws Exception {
@@ -286,8 +293,8 @@ class GatewayRoutingTest {
         assertThat(LAST_REQUEST.get()).contains("path=/admin/coupons");
 
         // 매출 통계 → order-service, 회원 이름 → auth-service (ADR 0049)
-        for (String path :
-                List.of("/admin/sales", "/admin/sales/customers", "/admin/users/nicknames", "/admin/reviews")) {
+        for (String path : List.of(
+                "/admin/sales", "/admin/sales/customers", "/admin/users/nicknames", "/admin/reviews", "/admin/posts")) {
             assertThat(get("/api" + path, null).statusCode()).isEqualTo(401);
             assertThat(get("/api" + path, token(KEY, "01900000-0000-7000-8001-000000000009", List.of("USER"), 300))
                             .statusCode())
