@@ -41,13 +41,9 @@ class NicknameTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"푸른 고래", "푸른  고래", "푸른\t고래", "푸른\u00a0고래", "푸른\u3000고래"})
-    void 가운데_공백이_있는_이름은_직접_정할_수_없다(String value) {
+    void 가운데_공백이_있는_이름은_받지_않는다(String value) {
+        assertThatThrownBy(() -> new Nickname(value)).isInstanceOf(DomainValidationException.class);
         assertThatThrownBy(() -> Nickname.chosen(value)).isInstanceOf(DomainValidationException.class);
-    }
-
-    @Test
-    void 예전에_만든_공백_있는_이름은_그대로_읽는다() {
-        assertThat(new Nickname("느긋한 고래 4821").value()).isEqualTo("느긋한 고래 4821");
     }
 
     @ParameterizedTest

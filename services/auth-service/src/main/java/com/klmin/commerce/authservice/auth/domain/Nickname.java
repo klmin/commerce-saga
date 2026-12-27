@@ -15,13 +15,12 @@ public record Nickname(String value) {
 
     private static final String RULE = "닉네임은 한글·영문·숫자·밑줄 2~20자입니다.";
 
-    /** 공백은 예전 이름에만 있다. 저장된 이름은 그대로 읽고, 새로 정할 때는 {@link #chosen} 이 막는다 */
-    private static final Pattern FORMAT = Pattern.compile("[가-힣A-Za-z0-9_ ]{2,20}");
+    private static final Pattern FORMAT = Pattern.compile("[가-힣A-Za-z0-9_]{2,20}");
 
     /** 운영자로 보이는 이름. 밑줄·대소문자로 피해 가지 못하게 지우고 비교한다 */
     private static final List<String> RESERVED = List.of("관리자", "운영자", "orderly");
 
-    // V7__user_nickname.sql 의 기본값에도 같은 낱말이 있다(띄어 쓴다). 여기를 바꿔도 머지된 마이그레이션은 고치지 않는다
+    // V10__nickname_without_spaces.sql 의 기본값에도 같은 낱말이 있다. 여기를 바꿔도 머지된 마이그레이션은 고치지 않는다
     private static final List<String> ADJECTIVES = List.of(
             "느긋한", "다정한", "씩씩한", "반가운", "상냥한", "포근한", "따뜻한", "산뜻한", "싱그러운", "명랑한", "즐거운", "유쾌한", "행복한", "용감한", "든든한",
             "차분한", "부지런한", "슬기로운", "지혜로운", "영리한", "재빠른", "활기찬", "반짝이는", "빛나는", "푸른", "맑은", "고요한", "너그러운", "꼼꼼한", "신나는");
@@ -47,9 +46,6 @@ public record Nickname(String value) {
         String value = raw == null
                 ? ""
                 : Normalizer.normalize(raw, Normalizer.Form.NFC).strip();
-        if (value.contains(" ")) {
-            throw new DomainValidationException(RULE);
-        }
         String compact = value.replace("_", "").toLowerCase(Locale.ROOT);
         if (RESERVED.stream().anyMatch(compact::contains)) {
             throw new DomainValidationException("사용할 수 없는 닉네임입니다.");

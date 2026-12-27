@@ -45,7 +45,7 @@ class SocialLoginServiceTest {
             new SocialLoginService(users, identities, events, emailVerification, clock);
 
     private User member() {
-        return users.save(User.register(UserId.of(UUID.randomUUID()), "alice", "hash", new Nickname("느긋한 고래 4821"), NOW)
+        return users.save(User.register(UserId.of(UUID.randomUUID()), "alice", "hash", new Nickname("느긋한고래4821"), NOW)
                 .withEmail(EMAIL));
     }
 

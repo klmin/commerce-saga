@@ -118,7 +118,7 @@ class AuthIntegrationTest {
                         "select nickname from users where login_id in ('user1', 'user2', 'user3', 'user4', 'admin')")
                 .query(String.class)
                 .list();
-        assertThat(names).hasSize(5).allMatch(name -> name.matches("[가-힣]+ [가-힣]+ [0-9]{4}"));
+        assertThat(names).hasSize(5).allMatch(name -> name.matches("[가-힣]+[0-9]{4}"));
         assertThat(names).doesNotHaveDuplicates();
     }
 
@@ -127,7 +127,7 @@ class AuthIntegrationTest {
         String samples = " from users u where u.id::text like '01900000-0000-7000-8002-%'";
         assertThat(jdbc.sql("select nickname" + samples).query(String.class).list())
                 .hasSize(12)
-                .allMatch(name -> name.startsWith("예시 "));
+                .allMatch(name -> name.matches("예시[가-힣]+"));
         assertThat(jdbc.sql("select count(*)" + samples + """
                  and (login_id is not null or email is not null
                       or exists (select 1 from user_identities i where i.user_id = u.id)

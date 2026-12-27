@@ -43,7 +43,7 @@ export async function login(page: Page, path = "/", loginId = "user1", password 
 export async function expectSignedIn(page: Page) {
   const header = page.getByRole("banner");
   await expect(header.getByRole("button", { name: "로그아웃" })).toBeVisible();
-  await expect(header.getByText(/^[가-힣]+ ?[가-힣]+ ?\d{4}님$/)).toBeVisible();
+  await expect(header.getByText(/^[가-힣]+\d{4}님$/)).toBeVisible();
 }
 
 const MAILPIT_URL = process.env.E2E_MAILPIT_URL ?? "http://localhost:8025";

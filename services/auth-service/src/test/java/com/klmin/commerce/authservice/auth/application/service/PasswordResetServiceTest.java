@@ -1,5 +1,8 @@
 package com.klmin.commerce.authservice.auth.application.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.klmin.commerce.authservice.auth.application.EmailVerificationDisabledException;
 import com.klmin.commerce.authservice.auth.application.InvalidEmailCodeException;
 import com.klmin.commerce.authservice.auth.application.port.in.ResetPasswordCommand;
@@ -10,17 +13,13 @@ import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /** 비밀번호 찾기 (ADR 0044 6절) */
 class PasswordResetServiceTest {
@@ -36,29 +35,40 @@ class PasswordResetServiceTest {
     private final InMemoryAuthPorts.Mailbox mailbox = new InMemoryAuthPorts.Mailbox();
     /** 모든 기기를 끝낸 회원과, 그때 저장돼 있던 비밀번호 해시 */
     private final List<String> endedDevices = new ArrayList<>();
+
     private final EmailVerificationService emailVerification = emailVerification(true);
     private final PasswordResetService service = service(emailVerification);
 
     private EmailVerificationService emailVerification(boolean enabled) {
-        return new EmailVerificationService(new InMemoryAuthPorts.EmailCodes(clock), new InMemoryAuthPorts.RateLimits(clock),
-                mailbox, EmailVerificationServiceTest.policy(enabled), clock);
+        return new EmailVerificationService(
+                new InMemoryAuthPorts.EmailCodes(clock),
+                new InMemoryAuthPorts.RateLimits(clock),
+                mailbox,
+                EmailVerificationServiceTest.policy(enabled),
+                clock);
     }
 
     private PasswordResetService service(EmailVerificationService emailVerification) {
         DeviceService devices = new DeviceService(null, null, null, null, clock) {
             @Override
             int logoutAll(UUID userId) {
-                endedDevices.add(userId + " " + users.findById(UserId.of(userId)).orElseThrow().passwordHash());
+                endedDevices.add(userId + " "
+                        + users.findById(UserId.of(userId)).orElseThrow().passwordHash());
                 return 1;
             }
         };
-        return new PasswordResetService(users, new InMemoryAuthPorts.Hasher(), attempts, emailVerification, devices,
+        return new PasswordResetService(
+                users,
+                new InMemoryAuthPorts.Hasher(),
+                attempts,
+                emailVerification,
+                devices,
                 new AccountService(users, new InMemoryAuthPorts.SocialIdentities(), emailVerification, clock));
     }
 
     @BeforeEach
     void setUp() {
-        users.save(User.register(USER, "alice", "hashed:old-password", new Nickname("느긋한 고래 4821"), NOW)
+        users.save(User.register(USER, "alice", "hashed:old-password", new Nickname("느긋한고래4821"), NOW)
                 .withEmail(new VerifiedEmail(new EmailAddress(EMAIL), NOW)));
     }
 
@@ -93,7 +103,8 @@ class PasswordResetServiceTest {
     void 규칙에_안_맞는_비밀번호는_코드를_쓰지_않고_거절한다() {
         sendCode(EMAIL);
         String code = mailbox.lastCode();
-        assertThatThrownBy(() -> reset(EMAIL, code, "short")).isInstanceOf(DomainValidationException.class)
+        assertThatThrownBy(() -> reset(EMAIL, code, "short"))
+                .isInstanceOf(DomainValidationException.class)
                 .isNotInstanceOf(InvalidEmailCodeException.class);
         reset(EMAIL, code, "new-password");
     }
@@ -130,12 +141,18 @@ class PasswordResetServiceTest {
     @Test
     void 소셜로만_가입한_회원에게는_코드_없이_소셜_로그인을_안내한다() {
         String email = "social@example.com";
-        users.save(User.registerSocial(UserId.of(UUID.randomUUID()), new Nickname("푸른 고래"),
-                new VerifiedEmail(new EmailAddress(email), NOW), NOW));
+        users.save(User.registerSocial(
+                UserId.of(UUID.randomUUID()),
+                new Nickname("푸른고래"),
+                new VerifiedEmail(new EmailAddress(email), NOW),
+                NOW));
         sendCode(email);
 
-        assertThat(mailbox.sent).singleElement().satisfies(mail ->
-                assertThat(mail.subject() + mail.text()).contains("소셜 로그인으로 가입한 계정").doesNotContainPattern("[0-9]"));
+        assertThat(mailbox.sent)
+                .singleElement()
+                .satisfies(mail -> assertThat(mail.subject() + mail.text())
+                        .contains("소셜 로그인으로 가입한 계정")
+                        .doesNotContainPattern("[0-9]"));
         assertThatThrownBy(() -> reset(email, "123456", "new-password")).isInstanceOf(InvalidEmailCodeException.class);
     }
 
@@ -154,7 +171,8 @@ class PasswordResetServiceTest {
 
     @Test
     void 끈_환경에서는_보내지_않는다() {
-        assertThatThrownBy(() -> service(emailVerification(false)).sendResetCode(new SendEmailCodeCommand(EMAIL, CLIENT)))
+        assertThatThrownBy(
+                        () -> service(emailVerification(false)).sendResetCode(new SendEmailCodeCommand(EMAIL, CLIENT)))
                 .isInstanceOf(EmailVerificationDisabledException.class);
     }
 
