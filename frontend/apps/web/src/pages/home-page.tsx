@@ -1,13 +1,11 @@
 import { Button } from "@commerce/ui/button";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 
-import { myPointBalance } from "@/api/points";
 import { listProducts, searchProducts } from "@/api/products";
 import { LoadError, Page, Section } from "@commerce/ui/page";
-import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
+import { ListSkeleton } from "@commerce/ui/skeletons";
 import { ApiError } from "@commerce/bff/api";
-import { useSignedIn } from "@commerce/bff/session";
 import { HomeBanners } from "@/components/home-banners";
 import { HomeNotice } from "@/components/home-notice";
 import { HomePopup } from "@/components/home-popup";
@@ -56,25 +54,6 @@ function mergePages(pages: Listing[]): Product[] {
   return [...new Map(pages.flatMap((p) => p.products).map((p) => [p.id, p])).values()];
 }
 
-/** 가입 직후에는 포인트 계정이 아직 없을 수 있다: auth.events 로 몇 초 안에 생긴다 (시나리오 13) */
-export function PointBalance() {
-  const balance = useQuery({ queryKey: ["points", "balance"], queryFn: myPointBalance });
-  if (balance.isPending) {
-    return <ValueSkeleton />;
-  }
-  if (balance.isError) {
-    return <LoadError error={balance.error} retry={() => balance.refetch()} />;
-  }
-  if (balance.data === null) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        포인트 계정을 만드는 중입니다. 잠시 뒤 새로고침해 주세요.
-      </p>
-    );
-  }
-  return <p className="text-2xl font-semibold">{balance.data.toLocaleString("ko-KR")}P</p>;
-}
-
 function ProductSection() {
   const [params] = useSearchParams();
   const criteria = parseSearch(Object.fromEntries(params));
@@ -83,6 +62,8 @@ function ProductSection() {
     queryFn: ({ pageParam }) => loadListing(criteria, pageParam),
     initialPageParam: 0,
     getNextPageParam: (last) => last.nextPage,
+    // 조건을 바꾸는 동안 앞의 목록을 흐리게 둔다. 비우면 화면이 짧아져 보던 자리가 튄다
+    placeholderData: keepPreviousData,
   });
   const first = listing.data?.pages[0];
   const products = mergePages(listing.data?.pages ?? []);
@@ -112,7 +93,9 @@ function ProductSection() {
             {first.total === 0 && !first.notice && (
               <p className="text-sm">조건에 맞는 상품이 없습니다. 조건을 줄여 보세요.</p>
             )}
-            <ProductList products={products} />
+            <div className={listing.isPlaceholderData ? "opacity-50" : undefined}>
+              <ProductList products={products} />
+            </div>
             {listing.isFetchNextPageError && (
               <p role="alert" className="text-center text-sm text-destructive">
                 상품을 더 불러오지 못했습니다. 다시 눌러 주세요.
@@ -150,9 +133,10 @@ function useListingTitle(): string {
 
 export function HomePage() {
   const [params] = useSearchParams();
-  const browsing = parseSearch(Object.fromEntries(params)) === null;
+  const criteria = parseSearch(Object.fromEntries(params));
+  // 가격·품절 제외·정렬만 바꿀 때는 배너가 사라져 목록이 튀지 않게 그대로 둔다
+  const browsing = !criteria?.q && !criteria?.category;
   const title = useListingTitle();
-  const signedIn = useSignedIn();
   return (
     <Page wide>
       {browsing && (
@@ -162,13 +146,6 @@ export function HomePage() {
           <HomePopup />
         </>
       )}
-      {signedIn && (
-        <Section title="내 포인트">
-          <PointBalance />
-        </Section>
-      )}
-      {/* 찾는 중에는 결과가 먼저 보이게 뺀다 */}
-      {browsing && <RecentProducts />}
       {/* 고른 카테고리·검색어가 바뀌는 목록 제목 (화면 읽기 프로그램이 제목으로 찾게) */}
       <Section title={<h2>{title}</h2>}>
         <p className="text-sm text-muted-foreground">
@@ -177,6 +154,7 @@ export function HomePage() {
         </p>
         <ProductSection />
       </Section>
+      <RecentProducts />
     </Page>
   );
 }

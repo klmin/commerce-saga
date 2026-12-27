@@ -10,12 +10,12 @@ import {
   NOTIFICATIONS_PAGE_SIZE,
   PAYMENTS_PAGE_SIZE,
 } from "@/api/history";
-import { myPointHistory, POINT_HISTORY_PAGE_SIZE } from "@/api/points";
+import { myPointBalance, myPointHistory, POINT_HISTORY_PAGE_SIZE } from "@/api/points";
 import { productNames } from "@/api/products";
 import { CursorNav } from "@/components/cursor-nav";
 import { RestockSubscriptions } from "@/components/restock-subscriptions";
 import { LoadError, Page, Section } from "@commerce/ui/page";
-import { ListSkeleton } from "@commerce/ui/skeletons";
+import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
 import { ToneBadge } from "@/components/tone-badge";
 import { uuidCursor } from "@/lib/history/cursor";
 import {
@@ -27,8 +27,6 @@ import {
 } from "@/lib/history/labels";
 import { formatTime } from "@/lib/orders/format";
 import { productName, won } from "@/lib/products";
-
-import { PointBalance } from "./home-page";
 
 // 결제 사유 중 결제사가 준 것만 한국어다. 서버 내부 사유(refunded: …)는 상태 배지로 충분해 보이지 않는다
 const HANGUL = /[가-힣]/;
@@ -63,6 +61,25 @@ function CursorList<T>({
     );
   }
   return <div className="flex flex-col gap-4">{children(query.data)}</div>;
+}
+
+/** 가입 직후에는 포인트 계정이 아직 없을 수 있다: auth.events 로 몇 초 안에 생긴다 (시나리오 13) */
+function PointBalance() {
+  const balance = useQuery({ queryKey: ["points", "balance"], queryFn: myPointBalance });
+  if (balance.isPending) {
+    return <ValueSkeleton />;
+  }
+  if (balance.isError) {
+    return <LoadError error={balance.error} retry={() => balance.refetch()} />;
+  }
+  if (balance.data === null) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        포인트 계정을 만드는 중입니다. 잠시 뒤 새로고침해 주세요.
+      </p>
+    );
+  }
+  return <p className="text-2xl font-semibold">{balance.data.toLocaleString("ko-KR")}P</p>;
 }
 
 export function PointsPage() {
