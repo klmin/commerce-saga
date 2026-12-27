@@ -33,8 +33,11 @@ test("사기 전에는 평가할 수 없고, 사면 주문 화면에서 리뷰�
   await expect(mine.filter({ hasText: `${text} 다시` })).toContainText("(고침)");
 
   // 평점은 이벤트로 검색에 들어가 몇 초 뒤 정렬에 반영된다 (ADR 0054).
-  // 예시 리뷰(order V20)로는 5점 둘인 머그컵 세트가 앞이고, 5점을 하나 더 받은 허브(4·5점)가 두 정렬 모두에서 앞지른다
-  for (const sort of ["rating", "reviews"]) {
+  // 예시 리뷰(order V20)로는 머그컵 세트가 5점 둘, 허브가 4·5점이다. 허브가 5점을 하나 더 받으면 리뷰는 더 많고 별점은 더 낮다
+  for (const [sort, hubFirst] of [
+    ["rating", false],
+    ["reviews", true],
+  ] as const) {
     await expect(async () => {
       await page.goto(`/?sort=${sort}`);
       const cards = page.getByRole("list", { name: "상품 목록" }).getByRole("listitem");
@@ -43,7 +46,8 @@ test("사기 전에는 평가할 수 없고, 사면 주문 화면에서 리뷰�
       const hub = names.findIndex((name) => name.includes("허브"));
       const mug = names.findIndex((name) => name.includes("머그컵"));
       expect(hub).toBeGreaterThanOrEqual(0);
-      expect(hub).toBeLessThan(mug);
+      expect(mug).toBeGreaterThanOrEqual(0);
+      expect(hub < mug).toBe(hubFirst);
     }).toPass({ timeout: 30_000 });
   }
   await page.goto(`/products/${SEED_PRODUCT.hub}`);

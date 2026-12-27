@@ -88,7 +88,7 @@ class ElasticsearchProductAdapter
                   "in_stock": { "type": "boolean" },
                   "stock_version": { "type": "long", "index": false },
                   "rating_score": { "type": "double" },
-                  "review_count": { "type": "long" },
+                  "rating_count": { "type": "long" },
                   "rating_version": { "type": "long", "index": false }
                 }
               }
@@ -108,7 +108,7 @@ class ElasticsearchProductAdapter
                 "in_stock": { "type": "boolean" },
                 "stock_version": { "type": "long", "index": false },
                 "rating_score": { "type": "double" },
-                "review_count": { "type": "long" },
+                "rating_count": { "type": "long" },
                 "rating_version": { "type": "long", "index": false }
               }
             }
@@ -154,13 +154,13 @@ class ElasticsearchProductAdapter
             s.stock_version = params.version;
             """;
 
-    /** 평점 이벤트: rating_version 보다 클 때만 평점 필드를 바꾼다. 평가가 없어지면 점수를 지워 별점순에서 맨 뒤로 보낸다 */
+    /** 평점 이벤트: rating_version 보다 클 때만 평점 필드를 바꾼다. 리뷰가 없어지면 평균을 지워 별점순에서 맨 뒤로 보낸다 */
     private static final String RATING_SCRIPT = "def s = ctx._source;\n" + """
             if (s.rating_version != null && s.rating_version >= params.version) { ctx.op = 'noop'; return; }
             """ + MIGRATE_LEGACY + """
             s.id = params.id;
-            if (params.score == null) { s.remove('rating_score'); } else { s.rating_score = params.score; }
-            s.review_count = params.reviews;
+            if (params.average == null) { s.remove('rating_score'); } else { s.rating_score = params.average; }
+            s.rating_count = params.count;
             s.rating_version = params.version;
             """;
 
@@ -229,12 +229,12 @@ class ElasticsearchProductAdapter
     }
 
     @Override
-    public boolean saveRating(UUID productId, Double score, long reviews, long version) {
+    public boolean saveRating(UUID productId, Double average, long count, long version) {
         Map<String, Object> params = new HashMap<>();
         params.put("version", version);
         params.put("id", productId.toString());
-        params.put("score", score);
-        params.put("reviews", reviews);
+        params.put("average", average);
+        params.put("count", count);
         return update("평점 반영", productId, RATING_SCRIPT, params);
     }
 
@@ -342,9 +342,10 @@ class ElasticsearchProductAdapter
                     case PRICE_ASC -> List.of(Map.of("price", "asc"), Map.of("id", "asc"));
                     case PRICE_DESC -> List.of(Map.of("price", "desc"), Map.of("id", "asc"));
                     case NEWEST -> List.of(Map.of("updatedAt", "desc"), Map.of("id", "asc"));
-                    case RATING -> List.of(lastIfMissing("rating_score"), Map.of("id", "asc"));
+                    case RATING ->
+                        List.of(lastIfMissing("rating_score"), lastIfMissing("rating_count"), Map.of("id", "asc"));
                     case REVIEWS ->
-                        List.of(lastIfMissing("review_count"), lastIfMissing("rating_score"), Map.of("id", "asc"));
+                        List.of(lastIfMissing("rating_count"), lastIfMissing("rating_score"), Map.of("id", "asc"));
                 });
         body.put("from", c.from());
         body.put("size", c.size());
@@ -352,7 +353,7 @@ class ElasticsearchProductAdapter
         return body;
     }
 
-    /** 큰 값부터. 평가가 없는 상품은 맨 뒤 (ADR 0054) */
+    /** 큰 값부터. 리뷰가 없는 상품은 맨 뒤 (ADR 0054) */
     private static Map<String, Object> lastIfMissing(String field) {
         return Map.of(field, Map.of("order", "desc", "missing", "_last"));
     }
