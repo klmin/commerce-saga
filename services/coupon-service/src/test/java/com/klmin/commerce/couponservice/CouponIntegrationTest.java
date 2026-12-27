@@ -21,6 +21,7 @@ import com.klmin.commerce.couponservice.coupon.application.port.in.CouponQueryUs
 import com.klmin.commerce.couponservice.coupon.application.port.in.CreateCouponCommand;
 import com.klmin.commerce.couponservice.coupon.application.port.in.IssueSignupCouponsUseCase;
 import com.klmin.commerce.couponservice.coupon.application.port.in.ManageCouponsUseCase;
+import com.klmin.commerce.couponservice.coupon.application.port.in.MyCouponResult;
 import com.klmin.commerce.couponservice.coupon.application.port.in.UseCouponCommand;
 import com.klmin.commerce.couponservice.coupon.application.port.in.UseCouponUseCase;
 import java.nio.charset.StandardCharsets;
@@ -290,6 +291,22 @@ class CouponIntegrationTest {
         assertThat(query.claimable(user)).noneMatch(c -> c.id().equals(SIGNUP_COUPON));
         assertThatThrownBy(() -> claim.claim(user, SIGNUP_COUPON)).isInstanceOf(CouponNotFoundException.class);
         assertThat(query.mine(user)).isEmpty();
+    }
+
+    /** 화면(frontend/apps/web/src/lib/events.ts)에 적힌 조건과 같아야 한다 */
+    @Test
+    void 이벤트_쿠폰은_누구나_받을_수_있다() {
+        UUID user = UUID.randomUUID();
+
+        MyCouponResult everyone = claim.claim(user, UUID.fromString("01900000-0000-7000-8004-000000000002"))
+                .coupon();
+        MyCouponResult firstCome = claim.claim(user, UUID.fromString("01900000-0000-7000-8004-000000000003"))
+                .coupon();
+
+        assertThat(everyone.discountAmount()).isEqualTo(2_000);
+        assertThat(everyone.minOrderAmount()).isEqualTo(20_000);
+        assertThat(firstCome.discountAmount()).isEqualTo(5_000);
+        assertThat(firstCome.minOrderAmount()).isEqualTo(50_000);
     }
 
     private int signupIssued() {
