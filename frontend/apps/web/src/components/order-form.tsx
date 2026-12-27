@@ -102,8 +102,12 @@ export function OrderForm({
   const overBalance = pointBalance != null && pointAmount > pointBalance;
   const toPay = Math.max(0, total - discount - pointAmount);
 
-  // 내 쿠폰을 다시 읽으면 고른 것으로 보인다 (다시 읽기는 ClaimButton 이 한다)
+  // 다시 읽기(ClaimButton)가 늦거나 실패해도 쿠폰 없이 주문되지 않게, 받은 쿠폰을 내 쿠폰에 바로 더한다
   function applyClaimed(claimed: MyCoupon) {
+    queryClient.setQueryData<MyCoupon[]>(["coupons", "mine"], (mine = []) => [
+      ...mine.filter((c) => c.id !== claimed.id),
+      claimed,
+    ]);
     setCouponId(claimed.id);
     showToast(`${claimed.name}을 받아 이 주문에 적용했습니다.`);
   }
@@ -228,7 +232,7 @@ export function OrderForm({
           ))}
         </select>
         <p className="text-xs text-muted-foreground">
-          {coupons.isError
+          {coupons.isLoadingError
             ? "쿠폰을 불러오지 못했습니다. 쿠폰 없이 주문할 수 있습니다."
             : coupons.isPending
               ? "쿠폰을 불러오는 중..."

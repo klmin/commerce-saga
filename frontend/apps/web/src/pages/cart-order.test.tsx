@@ -22,6 +22,7 @@ let holdPuts: boolean;
 let failPut: boolean;
 let orders: unknown[];
 let claimed: boolean;
+let failMine: boolean;
 
 const COUPON = "01900000-0000-7000-8004-000000000002";
 const MINE = "01900000-0000-7000-8005-000000000001";
@@ -87,7 +88,9 @@ async function serve(input: RequestInfo | URL, init?: RequestInit) {
     claimed = true;
     return json(mine);
   }
-  if (url.endsWith("/api/coupons/mine")) return json(claimed ? [mine] : []);
+  if (url.endsWith("/api/coupons/mine")) {
+    return claimed && failMine ? json({ detail: "x" }, 503) : json(claimed ? [mine] : []);
+  }
   if (url.endsWith("/api/coupons")) {
     return json([
       { ...coupon, id: COUPON, remainingQuantity: 5, issueEndsAt: coupon.expiresAt, claimed },
@@ -134,6 +137,7 @@ beforeEach(() => {
   puts = [];
   orders = [];
   claimed = false;
+  failMine = false;
   holdPuts = false;
   failPut = false;
   vi.stubGlobal("fetch", vi.fn(serve));
@@ -283,6 +287,16 @@ describe("주문서", () => {
     // 쿠폰 받기는 주문을 보내지 않는다
     expect(orders).toHaveLength(0);
 
+    click("주문하기");
+    await waitFor(() => expect(orders).toHaveLength(1));
+    expect(orders[0]).toMatchObject({ userCouponId: MINE });
+  });
+
+  it("받은 뒤 내 쿠폰을 다시 읽지 못해도 받은 쿠폰으로 주문한다", async () => {
+    failMine = true;
+    await open(`/orders/new?productId=${MOUSE}&quantity=2`);
+    fireEvent.click(await screen.findByRole("button", { name: "감사 쿠폰 받아서 쓰기" }));
+    expect(await screen.findByTestId("coupon-discount")).toHaveTextContent("-3,000원");
     click("주문하기");
     await waitFor(() => expect(orders).toHaveLength(1));
     expect(orders[0]).toMatchObject({ userCouponId: MINE });
