@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -14,8 +14,8 @@ const PRODUCT = "01900000-0000-7000-8000-000000000001";
 const overview = {
   total: { orders: 12, paid: 120_000, refunded: 20_000 },
   days: [
-    { date: "2026-12-24", orders: 2, paid: 30_000, refunded: 0 },
-    { date: "2026-12-25", orders: 1, paid: 10_000, refunded: 15_000 },
+    { date: "2026-12-24", buyers: 1, orders: 2, paid: 30_000, refunded: 0 },
+    { date: "2026-12-25", buyers: 1, orders: 1, paid: 10_000, refunded: 15_000 },
   ],
 };
 const customers = {
@@ -93,6 +93,29 @@ it("매출은 결제에서 환불을 뺀 금액이고 환불이 더 많은 날�
   const product = await screen.findByRole("link", { name: /무선 키보드/ });
   expect(product).toHaveTextContent("3개 판매 · 1개 취소");
   expect(product).toHaveTextContent("20,000원");
+});
+
+it("구매 전환율은 구매자를 방문자로 나누고, 방문 기록이 없는 날은 빼고 센다", async () => {
+  open("/stats", {
+    "/api/admin/visitors": {
+      days: [
+        { date: "2026-12-24", visitors: 0 },
+        { date: "2026-12-25", visitors: 40 },
+      ],
+    },
+    "/api/admin/sales": overview,
+  });
+  expect(await screen.findByTestId("conversion-today")).toHaveTextContent("2.5%");
+  expect(screen.getByTestId("conversion-yesterday")).toHaveTextContent("-");
+  expect(screen.getByTestId("conversion-month")).toHaveTextContent("2.5%");
+  expect(screen.getAllByText("방문 40명 · 구매 1명")).toHaveLength(2);
+});
+
+it("방문자를 못 읽으면 전환율 자리에만 오류가 보인다", async () => {
+  open("/stats", { "/api/admin/sales": overview });
+  expect(await screen.findByTestId("sales-today")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getAllByRole("button", { name: /다시/ }).length).toBe(4));
+  expect(screen.queryByTestId("conversion-today")).not.toBeInTheDocument();
 });
 
 it("이름을 못 읽어도 매출은 보이고 이름 자리에 짧은 번호가 나온다", async () => {

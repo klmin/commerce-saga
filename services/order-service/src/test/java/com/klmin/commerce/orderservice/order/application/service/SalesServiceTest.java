@@ -34,14 +34,14 @@ class SalesServiceTest {
     void 최근_30일은_한국_시간의_오늘까지이고_판매가_없는_날은_0_이다() {
         SalesResult today = new SalesResult(1, 1_000, 0);
         given(port.total()).willReturn(new SalesResult(9, 9_000, 100));
-        given(port.days(SINCE, SEOUL)).willReturn(List.of(new SalesResult.Day(TODAY, today)));
+        given(port.days(SINCE, SEOUL)).willReturn(List.of(new SalesResult.Day(TODAY, 1, today)));
 
         SalesResult.Overview overview = service.overview();
 
         assertThat(overview.total().orders()).isEqualTo(9);
         assertThat(overview.days()).hasSize(30);
-        assertThat(overview.days().getFirst()).isEqualTo(new SalesResult.Day(TODAY.minusDays(29), SalesResult.NONE));
-        assertThat(overview.days().getLast()).isEqualTo(new SalesResult.Day(TODAY, today));
+        assertThat(overview.days().getFirst()).isEqualTo(SalesResult.Day.none(TODAY.minusDays(29)));
+        assertThat(overview.days().getLast()).isEqualTo(new SalesResult.Day(TODAY, 1, today));
     }
 
     @Test

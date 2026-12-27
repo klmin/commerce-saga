@@ -40,7 +40,7 @@ class SalesService implements GetSalesUseCase {
         return new SalesResult.Overview(
                 sales.total(),
                 dates(first)
-                        .map(date -> days.getOrDefault(date, new SalesResult.Day(date, SalesResult.NONE)))
+                        .map(date -> days.getOrDefault(date, SalesResult.Day.none(date)))
                         .toList());
     }
 
