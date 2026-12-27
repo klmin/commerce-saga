@@ -101,6 +101,8 @@ const auditPage = z.object({
 
 /** 한 화면에 보여 줄 수 (product-service size 최대 100) */
 export const ADMIN_PAGE_SIZE = 50;
+/** 상품은 줄마다 사진을 따로 읽는다. Gateway 의 사용자별 요청 제한(순간 40건)에 걸리지 않게 적게 보인다 */
+const PRODUCT_PAGE_SIZE = 20;
 
 /** 상품 id: UUID(v7) 문자열 (ADR 0018) */
 export type ProductId = string;
@@ -139,7 +141,7 @@ export async function listAllProducts(
   page: number,
 ): Promise<{ items: Product[]; hasNext: boolean }> {
   return productPage.parse(
-    await api<unknown>(`/api/admin/products?page=${page}&size=${ADMIN_PAGE_SIZE}`),
+    await api<unknown>(`/api/admin/products?page=${page}&size=${PRODUCT_PAGE_SIZE}`),
   );
 }
 

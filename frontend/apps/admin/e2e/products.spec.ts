@@ -6,6 +6,21 @@ import { login, SEED_PRODUCT, WEB_URL } from "./helpers";
 // 가격은 검색 시나리오의 가격 범위(15,000~30,000) 밖으로 둔다
 const history = (page: Page) => page.getByRole("list", { name: "관리 이력" }).locator("> li");
 
+/** 관리 목록에서 상품 줄을 찾는다. id 순이라 새 상품은 마지막 쪽에 있다 */
+async function findRow(page: Page, name: string) {
+  const row = page
+    .getByRole("list", { name: "관리 상품 목록" })
+    .getByRole("listitem")
+    .filter({ hasText: name });
+  await expect(async () => {
+    if ((await row.count()) === 0) {
+      await page.getByRole("link", { name: "다음" }).click({ timeout: 1_000 });
+    }
+    await expect(row).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  return row;
+}
+
 test("관리자가 상품을 등록하고 바꾸면 누가·무엇을 바꿨는지 관리 이력에 최근부터 남는다", async ({
   page,
 }) => {
@@ -63,10 +78,7 @@ test("관리자가 상품을 등록하고 바꾸면 누가·무엇을 바꿨는�
 
   // 관리 목록에는 판매 중지 상품도 보인다
   await page.getByRole("link", { name: "← 상품 관리" }).click();
-  const row = page
-    .getByRole("list", { name: "관리 상품 목록" })
-    .getByRole("listitem")
-    .filter({ hasText: name });
+  const row = await findRow(page, name);
   await expect(row).toContainText("60,000원 · 판매 중지");
 });
 
@@ -225,10 +237,7 @@ test("관리자가 대표 이미지를 미리 보고 올리면 썸네일로 보�
   await expect(history(page).first()).toContainText(/\(없음\) → [0-9a-z-]+\.png/);
 
   await page.getByRole("link", { name: "← 상품 관리" }).click();
-  const row = page
-    .getByRole("list", { name: "관리 상품 목록" })
-    .getByRole("listitem")
-    .filter({ hasText: name });
+  const row = await findRow(page, name);
   await expect(row).toContainText("생활 · 50,000원");
   await expect(row.getByAltText(`${name} 이미지`)).toBeVisible();
 });
