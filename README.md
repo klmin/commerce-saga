@@ -1,4 +1,6 @@
-# commerce-saga
+# Orderly (commerce-saga)
+
+**[app.klmin.dev](https://app.klmin.dev)** 에서 돌고 있는 쇼핑몰 데모. 쇼핑몰 이름은 Orderly, 프로젝트(저장소) 이름은 commerce-saga 다. 상품은 예시이고 결제는 테스트라 돈이 나가지 않는다.
 
 커머스 주문(주문·재고·포인트·결제)을 마이크로서비스로 나눈 뒤 생기는 **분산 정합성 문제**를 실제로 재현하고 해결하는 프로젝트.
 
