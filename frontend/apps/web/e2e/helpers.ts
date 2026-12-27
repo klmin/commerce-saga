@@ -70,9 +70,10 @@ export async function signUpFresh(page: Page): Promise<string> {
   await page.getByRole("button", { name: "가입하고 로그인" }).click();
   await expectSignedIn(page);
   await expect(async () => {
-    await page.reload();
+    await page.goto("/points");
     await expect(page.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 20_000 });
+  await page.goto("/");
   return loginId;
 }
 

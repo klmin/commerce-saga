@@ -95,6 +95,10 @@
 
 | PR | 내용 |
 |---|---|
+| #372 | 최근 본 상품을 넓은 화면에서 오른쪽 막대로, 좁으면 맨 아래로. 필터를 바꿔도 배너·앞의 목록을 두고, 홈에서 내 포인트를 뺀다 ([ADR 0055](adr/0055-recent-products.md) 결정 4) |
+| #371 | 상품 상세의 평가와 리뷰를 "리뷰"로 합치고, 머리의 "내 주문"을 "주문 내역"으로. 결제·환불 내역은 그 화면에서 연다 |
+| #370 | 저장된 닉네임의 띄어쓰기를 없앤다: 예전 회원·예시 회원, 기본값과 DB 제약 (auth V10, [ADR 0044](adr/0044-social-login-email-verification.md) 구현 메모) |
+| #369 | 새 화면은 맨 위부터, 뒤로 가면 보던 자리부터 보인다 (React Router `ScrollRestoration`) |
 | #368 | 관리자가 공지와 팝업도 올리고 끈다: `posts` 에 자리 `NOTICE`·`POPUP`(coupon V5), 공지사항 화면 `/notices`·홈 공지 한 줄·홈 팝업 (ADR 0059 결정 7) |
 | #367 | 이벤트·배너의 기간을 년월일 달력으로 고르고(`packages/ui` 의 `DatePicker`), 이벤트 카드·홈 배너·관리 목록을 다듬는다 |
 | #366 | [ADR 0059](adr/0059-managed-posts.md) 관리자가 이벤트와 홈 배너를 올리고 끈다: coupon-service `posts`(coupon V4), `GET /posts`(로그인 없이)·`/admin/posts` |

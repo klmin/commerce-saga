@@ -1,8 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 import { login, WEB_URL } from "./helpers";
 
 // 이벤트와 홈 배너 관리 (ADR 0059): 올리면 로그인하지 않은 쇼핑몰 화면에 나오고, 끄면 사라진다
+
+/** 위의 게시물 목록이 늦게 그려지면 폼이 밀린다. 가려진 라디오 대신 보이는 글자를 눌러야 멈춘 뒤에 눌린다 */
+async function choosePlacement(form: Locator, name: string) {
+  await form.getByText(name, { exact: true }).click();
+  await expect(form.getByRole("radio", { name })).toBeChecked();
+}
 
 test("관리자가 올린 배너가 홈에 보이고, 끄면 사라진다", async ({ page, browser }) => {
   await login(page, "admin");
@@ -11,7 +17,7 @@ test("관리자가 올린 배너가 홈에 보이고, 끄면 사라진다", asyn
 
   const title = `e2e 배너 ${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "게시물 올리기" });
-  await form.getByRole("radio", { name: "홈 배너" }).check({ force: true });
+  await choosePlacement(form, "홈 배너");
   await form.getByLabel("제목").fill(title);
   // 다른 사이트로는 보낼 수 없다
   await form.getByLabel("누르면 갈 주소").fill("https://example.com");
@@ -42,7 +48,7 @@ test("관리자가 올린 공지가 홈과 공지사항에 보이고, 끄면 사
 
   const title = `e2e 공지 ${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "게시물 올리기" });
-  await form.getByRole("radio", { name: "공지" }).check({ force: true });
+  await choosePlacement(form, "공지");
   await form.getByLabel("제목").fill(title);
   await form.getByLabel("설명").fill("내일 새벽 2시에 점검합니다.");
   await form.getByLabel("순서").fill("0");
