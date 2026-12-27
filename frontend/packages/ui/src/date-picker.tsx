@@ -19,7 +19,7 @@ function toDay(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** "2026년 12월 27일 (일)" */
+/** "2026년 12월 27일 일" */
 function dayLabel(day: string): string {
   return toDate(day).toLocaleDateString("ko-KR", {
     year: "numeric",
