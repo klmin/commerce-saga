@@ -25,6 +25,12 @@ test("관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰고, 주문
   await create.getByLabel("수량 (장)").fill("5");
   await create.getByRole("button", { name: "만들기" }).click();
   await expect(create.getByRole("status")).toContainText(`"${name}" 쿠폰을 만들었습니다`);
+  await expect(
+    page
+      .getByRole("list", { name: "쿠폰 목록" })
+      .getByRole("listitem")
+      .filter({ hasText: "신규가입 축하 쿠폰" }),
+  ).toContainText("가입하면 자동 지급");
   const adminRow = page
     .getByRole("list", { name: "쿠폰 목록" })
     .getByRole("listitem")
@@ -40,7 +46,19 @@ test("관리자가 만든 쿠폰을 사용자가 받아 주문에 쓰고, 주문
     await expect(user.getByText("1,000P", { exact: true })).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 20_000 });
 
+  // 가입하면 신규가입 쿠폰이 저절로 들어오고, 받을 수 있는 쿠폰에는 나오지 않는다 (ADR 0057)
   await user.goto("/coupons");
+  await expect(async () => {
+    await user.reload();
+    await expect(
+      user
+        .getByRole("list", { name: "내 쿠폰" })
+        .getByRole("listitem")
+        .filter({ hasText: "신규가입 축하 쿠폰" }),
+    ).toContainText("사용 가능", { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(user.getByRole("button", { name: "신규가입 축하 쿠폰 받기" })).toHaveCount(0);
+
   await user.getByRole("button", { name: `${name} 받기` }).click();
   await expect(user.getByRole("button", { name: `${name} 받기` })).toHaveText("받음");
   const myRow = user

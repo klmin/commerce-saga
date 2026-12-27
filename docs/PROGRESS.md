@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #364 | [ADR 0057](adr/0057-signup-coupon.md) 가입하면 신규가입 쿠폰(3만 원 이상 3,000원 할인) 한 장 자동 지급: coupon-service 가 `auth.events` 소비, 쿠폰에 발급 방법(coupon V2) |
 | #363 | [ADR 0056](adr/0056-conversion-rate.md) 관리자 통계에 구매 전환율: 그날 산 회원 ÷ 방문자, `GET /admin/sales` 의 날마다 `buyers` |
 | #362 | 예시 회원 12명과 예시 리뷰 39개(auth V9, order V20). 닉네임이 모두 "예시"로 시작하고 로그인 수단·주문이 없다 ([ADR 0051](adr/0051-reviews.md) 7) |
 | #360 | 시드 상품 25개 → 55개: 사진(Amazon Berkeley Objects, CC BY 4.0)·상세 정보·재고 (product V10, inventory V12) |

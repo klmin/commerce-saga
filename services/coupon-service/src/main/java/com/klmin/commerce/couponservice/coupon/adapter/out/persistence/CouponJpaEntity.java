@@ -1,10 +1,12 @@
 package com.klmin.commerce.couponservice.coupon.adapter.out.persistence;
 
+import com.klmin.commerce.couponservice.coupon.domain.IssueMethod;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-
 import java.time.Instant;
 import java.util.UUID;
 
@@ -43,11 +45,23 @@ class CouponJpaEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    protected CouponJpaEntity() {
-    }
+    @Enumerated(EnumType.STRING)
+    @Column(name = "issue_method", nullable = false, length = 20)
+    private IssueMethod issueMethod;
 
-    CouponJpaEntity(UUID id, String name, long discountAmount, long minOrderAmount, int totalQuantity,
-                    Instant issueStartsAt, Instant issueEndsAt, Instant expiresAt, Instant createdAt) {
+    protected CouponJpaEntity() {}
+
+    CouponJpaEntity(
+            UUID id,
+            String name,
+            long discountAmount,
+            long minOrderAmount,
+            int totalQuantity,
+            Instant issueStartsAt,
+            Instant issueEndsAt,
+            Instant expiresAt,
+            Instant createdAt,
+            IssueMethod issueMethod) {
         this.id = id;
         this.name = name;
         this.discountAmount = discountAmount;
@@ -57,6 +71,7 @@ class CouponJpaEntity {
         this.issueEndsAt = issueEndsAt;
         this.expiresAt = expiresAt;
         this.createdAt = createdAt;
+        this.issueMethod = issueMethod;
     }
 
     UUID getId() {
@@ -93,5 +108,9 @@ class CouponJpaEntity {
 
     Instant getCreatedAt() {
         return createdAt;
+    }
+
+    IssueMethod getIssueMethod() {
+        return issueMethod;
     }
 }

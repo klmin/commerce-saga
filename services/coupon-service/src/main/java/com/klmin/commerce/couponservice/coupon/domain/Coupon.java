@@ -1,7 +1,6 @@
 package com.klmin.commerce.couponservice.coupon.domain;
 
 import com.klmin.commerce.couponservice.common.error.DomainValidationException;
-
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -27,9 +26,19 @@ public final class Coupon {
     private final Instant issueEndsAt;
     private final Instant expiresAt;
     private final Instant createdAt;
+    private final IssueMethod issueMethod;
 
-    private Coupon(UUID id, String name, Money discountAmount, Money minOrderAmount, int totalQuantity,
-                   Instant issueStartsAt, Instant issueEndsAt, Instant expiresAt, Instant createdAt) {
+    private Coupon(
+            UUID id,
+            String name,
+            Money discountAmount,
+            Money minOrderAmount,
+            int totalQuantity,
+            Instant issueStartsAt,
+            Instant issueEndsAt,
+            Instant expiresAt,
+            Instant createdAt,
+            IssueMethod issueMethod) {
         this.id = Objects.requireNonNull(id, "id");
         this.name = Objects.requireNonNull(name, "name");
         this.discountAmount = Objects.requireNonNull(discountAmount, "discountAmount");
@@ -39,17 +48,26 @@ public final class Coupon {
         this.issueEndsAt = Objects.requireNonNull(issueEndsAt, "issueEndsAt");
         this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
+        this.issueMethod = Objects.requireNonNull(issueMethod, "issueMethod");
     }
 
     /**
-     * 새 쿠폰. 이름 1~100자, 할인액 > 0, 최소 주문금액 >= 0, 수량 1~1,000,000, 발급 시작 < 발급 끝 <= 사용 만료,
+     * 관리자가 만드는 새 쿠폰(쿠폰함에서 받는다). 이름 1~100자, 할인액 > 0, 최소 주문금액 >= 0, 수량 1~1,000,000, 발급 시작 < 발급 끝 <= 사용 만료,
      * 발급 끝은 지금 뒤
      *
      * @param issueStartsAt null 이면 지금부터
      * @throws DomainValidationException 규칙 위반 (400)
      */
-    public static Coupon create(UUID id, String name, long discountAmount, long minOrderAmount, int totalQuantity,
-                                Instant issueStartsAt, Instant issueEndsAt, Instant expiresAt, Instant now) {
+    public static Coupon create(
+            UUID id,
+            String name,
+            long discountAmount,
+            long minOrderAmount,
+            int totalQuantity,
+            Instant issueStartsAt,
+            Instant issueEndsAt,
+            Instant expiresAt,
+            Instant now) {
         String trimmed = name == null ? "" : name.strip();
         if (trimmed.isEmpty() || trimmed.length() > NAME_MAX_LENGTH) {
             throw new DomainValidationException("쿠폰 이름은 1~" + NAME_MAX_LENGTH + "자여야 합니다.");
@@ -73,14 +91,46 @@ public final class Coupon {
         if (!issueEndsAt.isAfter(now)) {
             throw new DomainValidationException("발급 끝은 지금보다 뒤여야 합니다.");
         }
-        return new Coupon(id, trimmed, Money.of(discountAmount), Money.of(minOrderAmount), totalQuantity, starts,
-                issueEndsAt, expiresAt, now);
+        return new Coupon(
+                id,
+                trimmed,
+                Money.of(discountAmount),
+                Money.of(minOrderAmount),
+                totalQuantity,
+                starts,
+                issueEndsAt,
+                expiresAt,
+                now,
+                IssueMethod.CLAIM);
     }
 
-    public static Coupon restore(UUID id, String name, Money discountAmount, Money minOrderAmount, int totalQuantity,
-                                 Instant issueStartsAt, Instant issueEndsAt, Instant expiresAt, Instant createdAt) {
-        return new Coupon(id, name, discountAmount, minOrderAmount, totalQuantity, issueStartsAt, issueEndsAt,
-                expiresAt, createdAt);
+    public static Coupon restore(
+            UUID id,
+            String name,
+            Money discountAmount,
+            Money minOrderAmount,
+            int totalQuantity,
+            Instant issueStartsAt,
+            Instant issueEndsAt,
+            Instant expiresAt,
+            Instant createdAt,
+            IssueMethod issueMethod) {
+        return new Coupon(
+                id,
+                name,
+                discountAmount,
+                minOrderAmount,
+                totalQuantity,
+                issueStartsAt,
+                issueEndsAt,
+                expiresAt,
+                createdAt,
+                issueMethod);
+    }
+
+    /** 회원이 쿠폰함에서 직접 받는 쿠폰인지 */
+    public boolean isClaimable() {
+        return issueMethod == IssueMethod.CLAIM;
     }
 
     /** 발급 기간 안인지 [issueStartsAt, issueEndsAt) */
@@ -127,5 +177,9 @@ public final class Coupon {
 
     public Instant createdAt() {
         return createdAt;
+    }
+
+    public IssueMethod issueMethod() {
+        return issueMethod;
     }
 }

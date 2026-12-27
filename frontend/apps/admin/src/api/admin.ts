@@ -308,6 +308,8 @@ const adminCoupon = z.object({
   issueEndsAt: z.string(),
   expiresAt: z.string(),
   createdAt: z.string(),
+  // 배포 중에 옛 서버가 답하면 없다. 그때 있던 쿠폰은 모두 쿠폰함에서 받는 쿠폰이다
+  issueMethod: z.enum(["CLAIM", "SIGNUP"]).default("CLAIM"),
 });
 
 export type AdminCoupon = z.infer<typeof adminCoupon>;

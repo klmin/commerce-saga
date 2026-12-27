@@ -96,6 +96,7 @@ flowchart LR
     kafka -. "판매 확정" .-> inventory
     kafka -. "환불 상태" .-> order
     kafka -. "가입 → 포인트 계정" .-> point
+    kafka -. "가입 → 신규가입 쿠폰" .-> coupon
     kafka -. "처리 불가 → *.DLT" .-> dlt[(DLT 토픽)]
     dlt -. "scripts/dlt.sh replay" .-> kafka
 ```
@@ -178,7 +179,7 @@ scripts/dlt.sh list inventory.command.DLT                  # 처리 못 한 메�
 - JDK 25 는 Gradle 툴체인이 자동으로 받는다
 - 시드 데이터(로컬 개발용)
   - 로그인: `user1`~`user4`, `admin`(관리자), 비밀번호 `local-dev-pass`. 운영은 `AUTH_FLYWAY_LOCATIONS=classpath:db/migration` 으로 시드를 뺀다
-  - 포인트: user1~3 10,000P, user4 0P, 새로 가입하면 1,000P (auth.events → point-service)
+  - 포인트: user1~3 10,000P, user4 0P, 새로 가입하면 1,000P (auth.events → point-service)와 신규가입 쿠폰 한 장(3만 원 이상 3,000원 할인, auth.events → coupon-service)
   - 상품 55개(카테고리별, 상품 사진 포함): 1~3 재고 100, 4 재고 1, 5 품절, 6~55 재고 50
 - 기존 환경에 후속 9 를 올렸다면 `scripts/resend-product-cdc.sh` 로 상품 행을 다시 보내야 검색에 카테고리·이미지가 나온다
 
@@ -201,7 +202,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 10 | [주문 Idempotency-Key: 같은 키 재요청·동시 5번 → 주문 1건, 다른 본문 422 / 내 주문·결제 목록](docs/scenarios/10-order-idempotency.md) | 통과 (CI `e2e`) |
 | 11 | [분산 트레이싱: Saga 한 건이 서비스 다섯 개를 지나도 trace 하나, 주문 id 로 검색, 결제 보정 뒤 응답도 같은 trace](docs/scenarios/11-distributed-tracing.md) | 통과 (로컬, CI `e2e`) |
 | 12 | [메트릭·경보: 깨진 메시지·PG 지연을 넣으면 DLT·결제 UNKNOWN·재전송 포기 경보가 firing](docs/scenarios/12-metrics-alerts.md) | 통과 (로컬, CI `e2e`) |
-| 13 | [가입 → auth.events(UserRegistered, outbox) → 포인트 계정 하나·가입 축하 1,000P → 그 포인트로 주문](docs/scenarios/13-signup-point-account.md) | 통과 (CI `e2e`) |
+| 13 | [가입 → auth.events(UserRegistered, outbox) → 포인트 계정 하나·가입 축하 1,000P → 그 포인트로 주문, 신규가입 쿠폰 한 장](docs/scenarios/13-signup-point-account.md) | 통과 (CI `e2e`) |
 | 14 | [목록에서 본 가격과 주문 때 가격이 다름 → 409 + 지금 가격 → 같은 키로 새 가격 주문(스냅샷), 판매 중지 422, 장바구니 가격 변경 표시·장바구니 주문](docs/scenarios/14-price-change.md) | CI `e2e` |
 | 15 | [PG 장애가 이어지면 서킷 브레이커가 열려 결제 즉시 실패·보상, 복구 후 시험 호출로 닫힘](docs/scenarios/15-pg-circuit-breaker.md) | CI `e2e` |
 | 16 | [상품 테이블 CDC: products 변경이 product.cdc.products 로 (키 = 상품 id, 변경 후 행, 헤더 __lsn)](docs/scenarios/16-product-cdc.md) | CI `e2e`·`k8s` |

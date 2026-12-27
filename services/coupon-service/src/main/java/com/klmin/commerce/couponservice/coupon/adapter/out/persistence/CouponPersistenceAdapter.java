@@ -3,13 +3,12 @@ package com.klmin.commerce.couponservice.coupon.adapter.out.persistence;
 import com.klmin.commerce.couponservice.coupon.application.port.out.CouponPort;
 import com.klmin.commerce.couponservice.coupon.domain.Coupon;
 import com.klmin.commerce.couponservice.coupon.domain.Money;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Component;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
 
 @Component
 class CouponPersistenceAdapter implements CouponPort {
@@ -30,15 +29,34 @@ class CouponPersistenceAdapter implements CouponPort {
 
     @Override
     public Optional<Coupon> findById(UUID couponId) {
-        return repository.findById(couponId).map(e -> Coupon.restore(e.getId(), e.getName(),
-                Money.of(e.getDiscountAmount()), Money.of(e.getMinOrderAmount()), e.getTotalQuantity(),
-                e.getIssueStartsAt(), e.getIssueEndsAt(), e.getExpiresAt(), e.getCreatedAt()));
+        return repository
+                .findById(couponId)
+                .map(e -> Coupon.restore(
+                        e.getId(),
+                        e.getName(),
+                        Money.of(e.getDiscountAmount()),
+                        Money.of(e.getMinOrderAmount()),
+                        e.getTotalQuantity(),
+                        e.getIssueStartsAt(),
+                        e.getIssueEndsAt(),
+                        e.getExpiresAt(),
+                        e.getCreatedAt(),
+                        e.getIssueMethod()));
     }
 
     @Override
     public void insert(Coupon c) {
-        repository.save(new CouponJpaEntity(c.id(), c.name(), c.discountAmount().value(), c.minOrderAmount().value(),
-                c.totalQuantity(), c.issueStartsAt(), c.issueEndsAt(), c.expiresAt(), c.createdAt()));
+        repository.save(new CouponJpaEntity(
+                c.id(),
+                c.name(),
+                c.discountAmount().value(),
+                c.minOrderAmount().value(),
+                c.totalQuantity(),
+                c.issueStartsAt(),
+                c.issueEndsAt(),
+                c.expiresAt(),
+                c.createdAt(),
+                c.issueMethod()));
     }
 
     @Override
