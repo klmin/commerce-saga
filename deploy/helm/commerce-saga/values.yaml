@@ -93,6 +93,8 @@ kafka:
     - inventory.events
     # 상품 평점 합계 (검색 별점순, ADR 0054). 키가 상품 id
     - review.events
+    # 상품의 최근 판매 수량 (검색 판매순, ADR 0064). 키가 상품 id
+    - sales.events
     - point.command
     - point.reply
     - payment.command

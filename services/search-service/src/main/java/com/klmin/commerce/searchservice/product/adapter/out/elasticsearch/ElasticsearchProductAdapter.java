@@ -4,6 +4,7 @@ import com.klmin.commerce.searchservice.product.application.ProductDocumentRejec
 import com.klmin.commerce.searchservice.product.application.SearchStoreUnavailableException;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductIndexPort;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductRatingIndexPort;
+import com.klmin.commerce.searchservice.product.application.port.out.ProductSalesIndexPort;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductSearchPort;
 import com.klmin.commerce.searchservice.product.application.port.out.StockAvailabilityIndexPort;
 import com.klmin.commerce.searchservice.product.domain.SearchCategory;
@@ -40,9 +41,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Elasticsearch 색인·검색 (ADR 0010). 공식 Java 클라이언트 대신 REST 를 직접 부른다: 쓰는 API 가 문서 쓰기·삭제·검색·
  * 색인 만들기뿐이고, OpenSearch 로 바꿀 때 클라이언트를 바꾸지 않아도 된다.
  * <ul>
- *   <li>문서 id = 상품 id(UUID 문자열). 원본이 셋이라(상품 CDC 의 LSN, 재고·평점 이벤트의 version) 문서 하나의 외부 버전으로는
+ *   <li>문서 id = 상품 id(UUID 문자열). 원본이 넷이라(상품 CDC 의 LSN, 재고·평점·판매 이벤트의 version) 문서 하나의 외부 버전으로는
  *       순서를 지킬 수 없다. 그래서 쓰기는 모두 스크립트 업데이트({@code _update} + painless + upsert)이고, 각자 자기 버전
- *       필드({@code product_version}·{@code stock_version}·{@code rating_version})만 비교한다. 저장된 버전 이하면 {@code noop} → 건너뜀
+ *       필드({@code product_version}·{@code stock_version}·{@code rating_version}·{@code sales_version})만 비교한다. 저장된 버전 이하면 {@code noop} → 건너뜀
  *       (재전달·순서 뒤바뀜이 색인을 되돌리지 못한다, ADR 0025)</li>
  *   <li>이전에 외부 버전으로 쓴 문서는 ES {@code _version} 이 곧 LSN 이다. {@code product_version} 이 없고 상품 필드나
  *       삭제 표시가 있는 문서(옛 문서)만 처음 쓸 때 {@code _version} 을 {@code product_version} 으로 옮겨 적는다</li>
@@ -57,7 +58,11 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 @EnableConfigurationProperties(ElasticsearchProperties.class)
 class ElasticsearchProductAdapter
-        implements ProductIndexPort, StockAvailabilityIndexPort, ProductRatingIndexPort, ProductSearchPort {
+        implements ProductIndexPort,
+                StockAvailabilityIndexPort,
+                ProductRatingIndexPort,
+                ProductSalesIndexPort,
+                ProductSearchPort {
 
     private static final Logger log = LoggerFactory.getLogger(ElasticsearchProductAdapter.class);
 
@@ -93,14 +98,16 @@ class ElasticsearchProductAdapter
                   "stock_version": { "type": "long", "index": false },
                   "rating_score": { "type": "double" },
                   "rating_count": { "type": "long" },
-                  "rating_version": { "type": "long", "index": false }
+                  "rating_version": { "type": "long", "index": false },
+                  "sold_count": { "type": "long" },
+                  "sales_version": { "type": "long", "index": false }
                 }
               }
             }
             """;
 
     /**
-     * 나중에 더한 필드: 후속 9-3 (ADR 0021), 후속 13-2 (ADR 0025), 평점 (ADR 0054), 붙여 쓴 이름 (ADR 0062). 필드 추가는 기존 색인에 바로 된다
+     * 나중에 더한 필드: 후속 9-3 (ADR 0021), 후속 13-2 (ADR 0025), 평점 (ADR 0054), 붙여 쓴 이름 (ADR 0062), 판매 수량 (ADR 0064). 필드 추가는 기존 색인에 바로 된다
      * ({@code PUT _mapping}, 같은 정의면 그대로 성공). 이 필드 전에 만든 색인도 시작할 때 한 번 더한다
      */
     private static final String ADDED_FIELDS = """
@@ -114,7 +121,9 @@ class ElasticsearchProductAdapter
                 "stock_version": { "type": "long", "index": false },
                 "rating_score": { "type": "double" },
                 "rating_count": { "type": "long" },
-                "rating_version": { "type": "long", "index": false }
+                "rating_version": { "type": "long", "index": false },
+                "sold_count": { "type": "long" },
+                "sales_version": { "type": "long", "index": false }
               }
             }
             """;
@@ -189,7 +198,16 @@ class ElasticsearchProductAdapter
             s.rating_version = params.version;
             """;
 
-    /** 상품·재고·평점 쓰기가 같은 문서에 겹칠 때 ES 가 다시 시도하는 횟수 (스크립트를 새 문서로 다시 돌린다) */
+    /** 판매 이벤트: sales_version 보다 클 때만 판매 수량을 바꾼다 */
+    private static final String SALES_SCRIPT = "def s = ctx._source;\n" + """
+            if (s.sales_version != null && s.sales_version >= params.version) { ctx.op = 'noop'; return; }
+            """ + MIGRATE_LEGACY + """
+            s.id = params.id;
+            s.sold_count = params.quantity;
+            s.sales_version = params.version;
+            """;
+
+    /** 상품·재고·평점·판매 쓰기가 같은 문서에 겹칠 때 ES 가 다시 시도하는 횟수 (스크립트를 새 문서로 다시 돌린다) */
     private static final int RETRY_ON_CONFLICT = 5;
 
     /** 버전 없는 tombstone 의 삭제 표시 버전. LSN 이 닿지 않는 큰 값(ES 외부 버전 상한 아래) */
@@ -262,6 +280,15 @@ class ElasticsearchProductAdapter
         params.put("average", average);
         params.put("count", count);
         return update("평점 반영", productId, RATING_SCRIPT, params);
+    }
+
+    @Override
+    public boolean saveSales(UUID productId, long quantity, long version) {
+        return update(
+                "판매 수량 반영",
+                productId,
+                SALES_SCRIPT,
+                Map.of("version", version, "id", productId.toString(), "quantity", quantity));
     }
 
     /**
@@ -381,9 +408,10 @@ class ElasticsearchProductAdapter
                     // 상품 id 는 UUIDv7 이라 id 순이 등록한 순서다 (ADR 0062)
                     case NEWEST -> List.of(Map.of("id", "desc"));
                     case RATING ->
-                        List.of(unratedLast("rating_score"), unratedLast("rating_count"), Map.of("id", "asc"));
+                        List.of(missingLast("rating_score"), missingLast("rating_count"), Map.of("id", "asc"));
                     case REVIEWS ->
-                        List.of(unratedLast("rating_count"), unratedLast("rating_score"), Map.of("id", "asc"));
+                        List.of(missingLast("rating_count"), missingLast("rating_score"), Map.of("id", "asc"));
+                    case SALES -> List.of(missingLast("sold_count"), missingLast("rating_count"), Map.of("id", "asc"));
                 });
         // 다음 쪽이 있는지 알려고 하나 더 읽는다. page 로 읽을 때는 ES 의 창(from + size) 안에서만
         if (c.cursor() != null) {
@@ -434,10 +462,10 @@ class ElasticsearchProductAdapter
     }
 
     /**
-     * 큰 값부터. 리뷰가 없는 상품은 0 으로 보아 맨 뒤 (ADR 0054). {@code _last} 를 쓰지 않는 것은 그 정렬 값이 JSON 숫자가 아닌
+     * 큰 값부터. 리뷰나 판매가 없는 상품은 0 으로 보아 맨 뒤 (ADR 0054). {@code _last} 를 쓰지 않는 것은 그 정렬 값이 JSON 숫자가 아닌
      * 무한대라 cursor 로 되돌려 보내기 어려워서다. 별점은 1점부터라 0 과 겹치지 않는다
      */
-    private static Map<String, Object> unratedLast(String field) {
+    private static Map<String, Object> missingLast(String field) {
         return Map.of(field, Map.of("order", "desc", "missing", 0));
     }
 
