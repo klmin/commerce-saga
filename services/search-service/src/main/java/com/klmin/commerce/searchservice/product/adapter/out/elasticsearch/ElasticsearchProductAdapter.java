@@ -279,15 +279,12 @@ class ElasticsearchProductAdapter
             JsonNode hits = json.readTree(response.body).path("hits");
             List<SearchableProduct> items = new ArrayList<>();
             Set<UUID> inStock = new HashSet<>();
-            JsonNode last = null;
-            boolean hasNext = false;
-            for (JsonNode hit : hits.path("hits")) {
-                // 하나 더 읽어 온 상품: 다음 쪽이 있다는 표시로만 쓴다
-                if (items.size() == criteria.size()) {
-                    hasNext = true;
-                    break;
-                }
-                last = hit;
+            JsonNode found = hits.path("hits");
+            // 하나 더 읽어 온 상품은 다음 쪽이 있다는 표시로만 쓴다
+            boolean hasNext = found.size() > criteria.size();
+            int count = hasNext ? criteria.size() : found.size();
+            for (int i = 0; i < count; i++) {
+                JsonNode hit = found.path(i);
                 JsonNode s = hit.path("_source");
                 UUID id = UUID.fromString(s.path("id").asString());
                 items.add(new SearchableProduct(
@@ -304,7 +301,10 @@ class ElasticsearchProductAdapter
                     inStock.add(id);
                 }
             }
-            String nextCursor = hasNext ? SearchAfterCursor.encode(json, criteria.sort(), last.path("sort")) : null;
+            String nextCursor = hasNext
+                    ? SearchAfterCursor.encode(
+                            json, criteria.sort(), found.path(count - 1).path("sort"))
+                    : null;
             return new SearchPage(items, hits.path("total").path("value").longValue(), inStock, nextCursor);
         } catch (RestClientException | IllegalStateException | JacksonException e) {
             throw new SearchStoreUnavailableException("검색 저장소 응답 없음", e);
