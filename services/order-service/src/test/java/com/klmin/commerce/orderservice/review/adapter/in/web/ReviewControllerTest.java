@@ -27,6 +27,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewCursor;
 import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
@@ -100,7 +101,31 @@ class ReviewControllerTest {
                 .andExpect(jsonPath("$.items[0].helpful").value(7))
                 .andExpect(jsonPath("$.items[0].reply.body").value("고맙습니다"))
                 .andExpect(jsonPath("$.items[0].reply.length()").value(2))
-                .andExpect(jsonPath("$.hasNext").value(true));
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andExpect(jsonPath("$.nextCursor").value(AT + "_" + REVIEW));
+    }
+
+    @Test
+    void 최신순은_cursor_로_이어_읽고_잘못된_cursor_는_400() throws Exception {
+        String cursor = AT + "_" + REVIEW;
+        given(reviews.rating(pid(1))).willReturn(RatingResult.none(pid(1)));
+        given(reviews.reviews(pid(1), ReviewSort.LATEST, new ReviewPageQuery(0, 10, new ReviewCursor(AT, REVIEW))))
+                .willReturn(new ReviewResult.Page(List.of(review(false)), false));
+
+        mvc.perform(get("/reviews").param("productId", pid(1).toString()).param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").isEmpty());
+        for (String broken :
+                List.of("x", "x_" + REVIEW, AT + "_x", AT + "_" + REVIEW + "_1", Instant.MAX + "_" + REVIEW)) {
+            mvc.perform(get("/reviews").param("productId", pid(1).toString()).param("cursor", broken))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/reviews")
+                        .param("productId", pid(1).toString())
+                        .param("cursor", cursor)
+                        .param("page", "1"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -59,7 +59,13 @@ class ReviewService implements ReadReviewsUseCase, MyReviewUseCase, ModerateRevi
     @Override
     @Transactional(readOnly = true)
     public ReviewResult.Page reviews(UUID productId, ReviewSort sort, ReviewPageQuery query) {
-        return page(query, (offset, limit) -> reviews.findVisible(productId, sort, offset, limit));
+        if (query.after() == null) {
+            return page(query, (offset, limit) -> reviews.findVisible(productId, sort, offset, limit));
+        }
+        if (sort != ReviewSort.LATEST) {
+            throw new DomainValidationException("cursor is only for sort=latest");
+        }
+        return page(query, (offset, limit) -> reviews.findLatestAfter(productId, query.after(), limit));
     }
 
     @Override

@@ -8,6 +8,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewCursor;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
 import java.util.List;
@@ -42,18 +43,27 @@ class ReviewController {
         this.helpfuls = helpfuls;
     }
 
-    /** 상품 하나의 평점과 리뷰 한 쪽 */
+    /** 상품 하나의 평점과 리뷰 한 쪽. 최신순은 cursor(앞 응답의 nextCursor)로, 도움순은 page 로 이어 읽는다 (ADR 0061) */
     @GetMapping
     ProductReviewsResponse productReviews(
             @RequestParam UUID productId,
             @RequestParam(defaultValue = "latest") String sort,
+            @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        ReviewResult.Page found = reviews.reviews(productId, ReviewSort.parse(sort), new ReviewPageQuery(page, size));
+        ReviewSort order = ReviewSort.parse(sort);
+        ReviewCursor after = cursor == null || cursor.isBlank() ? null : ReviewCursor.parse(cursor);
+        ReviewResult.Page found = reviews.reviews(productId, order, new ReviewPageQuery(page, size, after));
+        String nextCursor = null;
+        if (order == ReviewSort.LATEST && found.hasNext()) {
+            ReviewResult last = found.items().getLast();
+            nextCursor = new ReviewCursor(last.createdAt(), last.id()).value();
+        }
         return new ProductReviewsResponse(
                 RatingResponse.from(reviews.rating(productId)),
                 found.items().stream().map(ReviewResponse::from).toList(),
-                found.hasNext());
+                found.hasNext(),
+                nextCursor);
     }
 
     /** 상품 목록에 붙일 평점. 평가가 없는 상품은 빠진다 */
@@ -110,7 +120,9 @@ class ReviewController {
         }
     }
 
-    record ProductReviewsResponse(RatingResponse rating, List<ReviewResponse> items, boolean hasNext) {}
+    /** @param nextCursor 최신순에서 다음 쪽이 있을 때만 */
+    record ProductReviewsResponse(
+            RatingResponse rating, List<ReviewResponse> items, boolean hasNext, String nextCursor) {}
 
     /** @param counts 1점부터 5점까지의 평가 수 */
     record RatingResponse(UUID productId, double average, long ratings, long reviews, List<Long> counts) {

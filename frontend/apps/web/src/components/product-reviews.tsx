@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
 import {
+  FIRST_REVIEWS,
   myReview,
   nicknames,
   type ProductReview,
@@ -47,8 +48,13 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
     queryFn: ({ pageParam }) => reviewsOf(productId, sort, pageParam),
     // 순서를 바꾸는 동안 평점과 앞의 목록을 그대로 둔다
     placeholderData: keepPreviousData,
-    initialPageParam: 0,
-    getNextPageParam: (last, pages) => (last.hasNext ? pages.length : undefined),
+    initialPageParam: FIRST_REVIEWS,
+    getNextPageParam: (last, pages) => {
+      if (!last.hasNext) {
+        return undefined;
+      }
+      return last.nextCursor ? { cursor: last.nextCursor } : { page: pages.length };
+    },
   });
   const loaded = reviews.isSuccess;
   useEffect(() => {
@@ -58,7 +64,7 @@ export function ProductReviews({ productId }: { productId: ProductId }) {
   }, [linked, loaded]);
 
   const rating = reviews.data?.pages[0]?.rating;
-  // 이어 읽는 사이 새 리뷰가 들어오면 앞쪽 리뷰가 다음 쪽에 또 나올 수 있다
+  // 도움순으로 이어 읽는 사이 순서가 바뀌면 앞쪽 리뷰가 다음 쪽에 또 나올 수 있다
   const items = [
     ...new Map((reviews.data?.pages ?? []).flatMap((p) => p.items).map((r) => [r.id, r])).values(),
   ];

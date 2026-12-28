@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.klmin.commerce.orderservice.common.error.DomainValidationException;
 import com.klmin.commerce.orderservice.review.application.NotPurchasedException;
 import com.klmin.commerce.orderservice.review.application.OwnReviewException;
 import com.klmin.commerce.orderservice.review.application.ReplyNotAllowedException;
@@ -17,8 +18,11 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewCursor;
 import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -113,6 +117,47 @@ class ReviewIntegrationTest {
         assertThat(page.items()).hasSize(1);
         assertThat(page.hasNext()).isTrue();
         assertThat(reviews.ratings(Set.of(product, UUID.randomUUID()))).containsExactly(rating);
+    }
+
+    @Test
+    void 이어_읽는_사이_앞의_리뷰와_마지막으로_본_리뷰가_지워져도_건너뛰지_않고_같은_시각도_한_번씩_나온다() {
+        List<UUID> authors =
+                IntStream.range(0, 7).mapToObj(i -> write(5, "글 " + i)).toList();
+        // 가운데 셋은 쓴 시각이 같다
+        jdbc.sql("""
+                        update reviews set created_at = (select created_at from reviews where product_id = :p and user_id = :u)
+                        where product_id = :p and user_id = any(:same)
+                        """)
+                .param("p", product)
+                .param("u", authors.get(3))
+                .param("same", new UUID[] {authors.get(2), authors.get(4)})
+                .update();
+        List<UUID> all = reviews.reviews(product, ReviewSort.LATEST, FIRST).items().stream()
+                .map(ReviewResult::userId)
+                .toList();
+        assertThat(all).hasSize(7);
+
+        ReviewResult.Page page = reviews.reviews(product, ReviewSort.LATEST, new ReviewPageQuery(0, 2));
+        mine.delete(all.get(0), product);
+        mine.delete(all.get(1), product);
+        // page 로 읽으면 당겨진 만큼 건너뛴다
+        assertThat(reviews.reviews(product, ReviewSort.LATEST, new ReviewPageQuery(1, 2))
+                        .items())
+                .extracting(ReviewResult::userId)
+                .doesNotContain(all.get(2));
+
+        List<UUID> rest = new ArrayList<>();
+        while (page.hasNext()) {
+            ReviewResult last = page.items().getLast();
+            ReviewCursor after = ReviewCursor.parse(new ReviewCursor(last.createdAt(), last.id()).value());
+            page = reviews.reviews(product, ReviewSort.LATEST, new ReviewPageQuery(0, 2, after));
+            page.items().forEach(r -> rest.add(r.userId()));
+        }
+        assertThat(rest).containsExactlyElementsOf(all.subList(2, 7));
+
+        ReviewPageQuery cursor = new ReviewPageQuery(0, 2, new ReviewCursor(Instant.EPOCH, me));
+        assertThatThrownBy(() -> reviews.reviews(product, ReviewSort.HELPFUL, cursor))
+                .isInstanceOf(DomainValidationException.class);
     }
 
     @Test
