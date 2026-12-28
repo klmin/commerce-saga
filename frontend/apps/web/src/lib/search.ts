@@ -6,6 +6,7 @@ import { won } from "@/lib/products";
  */
 export const SORTS = {
   relevance: "관련도순",
+  sales: "판매순",
   "price-asc": "낮은 가격순",
   "price-desc": "높은 가격순",
   newest: "최신순",

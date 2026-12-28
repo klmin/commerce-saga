@@ -7,7 +7,7 @@ package com.klmin.commerce.contract;
  *   <li>{@code <서비스>.reply}: 커맨드에 대한 응답. 오케스트레이터(order-service)만 구독</li>
  *   <li>{@code <서비스>.events}: 발행 서비스가 알리는 사실. 누구나 구독</li>
  * </ul>
- * 메시지 키는 주문 관련 메시지는 orderId (주문 단위 순서 보장), auth.events 는 userId, inventory.events·review.events 는 상품 id.
+ * 메시지 키는 주문 관련 메시지는 orderId (주문 단위 순서 보장), auth.events 는 userId, inventory.events·review.events·sales.events 는 상품 id.
  * 처리할 수 없는 메시지는 소비자가 {@code <토픽>.DLT} 로 옮긴다.
  */
 public final class Topics {
@@ -31,6 +31,9 @@ public final class Topics {
 
     /** 리뷰 이벤트(상품 평점 합계 변경, ADR 0054). order-service 의 review 기능이 낸다. 키는 상품 id */
     public static final String REVIEW_EVENTS = "review.events";
+
+    /** 판매 이벤트(상품의 최근 판매 수량 변경, ADR 0064). order-service 가 낸다. 키는 상품 id */
+    public static final String SALES_EVENTS = "sales.events";
 
     private Topics() {}
 }

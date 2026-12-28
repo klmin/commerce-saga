@@ -203,6 +203,9 @@ class ElasticsearchProductAdapterTest {
         target.saveRating(id(62), 5.0, 1, 1);
         target.saveRating(id(63), 5.0, 1, 1);
         target.saveRating(id(64), null, 0, 1);
+        target.saveSales(id(65), 7, 1);
+        target.saveSales(id(66), 7, 1);
+        target.saveSales(id(60), 0, 1);
         refresh(index);
 
         List<UUID> atOnce = target.search(new SearchCriteria("머그컵", null, null, true, sort, 0, 20)).items().stream()
@@ -564,6 +567,27 @@ class ElasticsearchProductAdapterTest {
     // ---- 평점 필드 (ADR 0054) ----
 
     // 평점이 상품보다 먼저 와도 되고, 리뷰가 없는 상품은 두 정렬 모두 맨 뒤다. 별점이 같으면 리뷰가 많은 것부터, 상품이 바뀌어도 평점은 남는다
+    /** 많이 팔린 순. 판매 이벤트가 상품보다 먼저 와도 되고, 옛 version 은 건너뛴다 (ADR 0064) */
+    @Test
+    void salesSort_putsUnsoldLast_andKeepsSalesWhenProductChanges() {
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "sales-sort");
+        assertThat(target.saveSales(id(171), 5, 2)).isTrue();
+        for (int n = 171; n <= 174; n++) {
+            target.save(product(n, "컵", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        }
+        target.saveSales(id(172), 9, 1);
+        target.saveRating(id(174), 5.0, 1, 1);
+        refresh("sales-sort");
+        assertThat(readAll(target, null, SearchSort.SALES, null)).containsExactly(id(172), id(171), id(174), id(173));
+
+        assertThat(target.saveSales(id(171), 99, 2)).isFalse();
+        assertThat(target.saveSales(id(171), 99, 1)).isFalse();
+        assertThat(target.saveSales(id(172), 0, 2)).isTrue();
+        target.save(product(171, "컵", "", 900, true, "2026-12-02T00:00:00Z"), 2);
+        refresh("sales-sort");
+        assertThat(readAll(target, null, SearchSort.SALES, null)).containsExactly(id(171), id(174), id(172), id(173));
+    }
+
     @Test
     void ratingSorts_putUnratedLast_andKeepRatingWhenProductChanges() {
         ElasticsearchProductAdapter rated = adapter("http://" + ES.getHttpHostAddress(), "rating-sorts");
