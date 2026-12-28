@@ -36,6 +36,8 @@ const productReviews = z.object({
     }),
   ),
   hasNext: z.boolean(),
+  /** 최신순에서 다음 쪽이 있을 때만 (ADR 0061) */
+  nextCursor: z.string().nullish(),
 });
 
 const review = z.object({ rating: z.number().int(), body: z.string(), hidden: z.boolean() });
@@ -56,10 +58,16 @@ export async function ratingsOf(productIds: readonly ProductId[]): Promise<Ratin
     .parse(await publicApi<unknown>(`/api/reviews/ratings?productIds=${productIds.join(",")}`));
 }
 
-export async function reviewsOf(productId: ProductId, sort: ReviewSort, page: number) {
+/** 이어 읽을 자리. 최신순은 앞 응답의 nextCursor, 도움순은 몇 번째 쪽인지 */
+export type ReviewsFrom = { cursor: string } | { page: number };
+export const FIRST_REVIEWS: ReviewsFrom = { page: 0 };
+
+export async function reviewsOf(productId: ProductId, sort: ReviewSort, from: ReviewsFrom) {
+  const start =
+    "cursor" in from ? `cursor=${encodeURIComponent(from.cursor)}` : `page=${from.page}`;
   return productReviews.parse(
     await publicApi<unknown>(
-      `/api/reviews?productId=${encodeURIComponent(productId)}&sort=${sort}&page=${page}&size=${REVIEWS_SIZE}`,
+      `/api/reviews?productId=${encodeURIComponent(productId)}&sort=${sort}&${start}&size=${REVIEWS_SIZE}`,
     ),
   );
 }

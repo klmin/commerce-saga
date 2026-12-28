@@ -85,7 +85,7 @@ class ReviewControllerTest {
         given(reviews.ratings(Set.of(pid(1), pid(2)))).willReturn(List.of(rating));
         given(reviews.rating(pid(1))).willReturn(rating);
         given(reviews.reviews(pid(1), ReviewSort.LATEST, new ReviewPageQuery(0, 10)))
-                .willReturn(new ReviewResult.Page(List.of(review(false)), true));
+                .willReturn(new ReviewResult.Page(List.of(review(false)), true, "next"));
 
         mvc.perform(get("/reviews/ratings").param("productIds", pid(1) + "," + pid(2)))
                 .andExpect(status().isOk())
@@ -100,7 +100,26 @@ class ReviewControllerTest {
                 .andExpect(jsonPath("$.items[0].helpful").value(7))
                 .andExpect(jsonPath("$.items[0].reply.body").value("고맙습니다"))
                 .andExpect(jsonPath("$.items[0].reply.length()").value(2))
-                .andExpect(jsonPath("$.hasNext").value(true));
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andExpect(jsonPath("$.nextCursor").value("next"));
+    }
+
+    @Test
+    void 최신순은_cursor_로_이어_읽고_page_와_함께_쓰면_400() throws Exception {
+        String cursor = AT + "_" + REVIEW;
+        given(reviews.rating(pid(1))).willReturn(RatingResult.none(pid(1)));
+        given(reviews.reviews(pid(1), ReviewSort.LATEST, new ReviewPageQuery(0, 10, cursor)))
+                .willReturn(new ReviewResult.Page(List.of(review(false)), false));
+
+        mvc.perform(get("/reviews").param("productId", pid(1).toString()).param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").isEmpty());
+        mvc.perform(get("/reviews")
+                        .param("productId", pid(1).toString())
+                        .param("cursor", cursor)
+                        .param("page", "1"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

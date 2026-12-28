@@ -237,6 +237,37 @@ it("도움순으로 바꾸면 그 순서로 다시 읽고 평점은 그대로 �
   expect(screen.getByRole("button", { name: "도움순" })).toHaveAttribute("aria-pressed", "true");
 });
 
+it("최신순은 앞 응답의 cursor 로 이어 읽는다", async () => {
+  const review = (n: number) => ({
+    ...others(0),
+    id: `01900000-0000-7000-8003-00000000002${n}`,
+    body: `리뷰 ${n}`,
+  });
+  const cursors: (string | null)[] = [];
+  vi.mocked(fetch).mockImplementation((input, init) => {
+    const { pathname, searchParams } = new URL(input as string, "http://localhost");
+    if (pathname !== "/api/reviews") {
+      return Promise.resolve(serve(input as string, init));
+    }
+    const cursor = searchParams.get("cursor");
+    cursors.push(cursor);
+    return Promise.resolve(
+      Response.json({
+        rating: { productId: PRODUCT, ...summary },
+        items: cursor ? [review(3)] : [review(1), review(2)],
+        hasNext: !cursor,
+        nextCursor: cursor ? null : "2026-12-01T00:00:00Z_2",
+      }),
+    );
+  });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "리뷰 더 보기" }));
+  expect(await screen.findByText("리뷰 3")).toBeInTheDocument();
+  expect(screen.getAllByText(/^리뷰 \d$/)).toHaveLength(3);
+  expect(cursors).toEqual([null, "2026-12-01T00:00:00Z_2"]);
+  expect(screen.queryByRole("button", { name: "리뷰 더 보기" })).not.toBeInTheDocument();
+});
+
 it("도움순에서 취소해 순서가 바뀌어도 더 보면 빠지는 리뷰가 없다", async () => {
   const review = (n: number, helpful: number) => ({
     ...others(helpful),
