@@ -2,45 +2,31 @@
 
 **[app.klmin.dev](https://app.klmin.dev)** 에서 돌고 있는 쇼핑몰 데모. 쇼핑몰 이름은 Orderly, 프로젝트(저장소) 이름은 commerce-saga 다. 상품은 예시이고 결제는 테스트라 돈이 나가지 않는다.
 
-커머스 주문(주문·재고·포인트·결제)을 마이크로서비스로 나눈 뒤 생기는 **분산 정합성 문제**를 실제로 재현하고 해결하는 프로젝트.
+주문 한 건이 재고·쿠폰·포인트·결제 서비스를 지나간다. 서비스마다 DB 가 따로라 한 트랜잭션으로 묶을 수 없다. 이때 생기는 **분산 정합성 문제를 실제로 재현하고, 해결하고, 숫자로 확인한** 프로젝트다.
 
-- 서비스마다 DB가 따로라 분산 트랜잭션을 쓸 수 없다 → **Saga(오케스트레이션)** 와 역순 보상 트랜잭션
-- DB 저장과 메시지 발행의 이중 쓰기 → **Transactional Outbox** + relay (스케줄러 → **Debezium CDC**)
-- at-least-once 전달로 같은 메시지가 여러 번 온다 → **멱등 처리**, 늦은 응답에 단계가 되돌아가지 않는 상태 머신
+| 상품 목록 | 상품 상세 |
+|---|---|
+| ![상품 목록 화면](docs/images/home.jpg) | ![상품 상세 화면](docs/images/product.jpg) |
 
-구조 전체는 [아키텍처](docs/architecture.md), 왜 이 규모에 서비스를 나눴는지는 [ADR 0000](docs/adr/0000-why-msa.md), 전체 계획과 설계 근거는 [브리프](docs/commerce-msa-portfolio-brief.md), 진행 현황은 [PROGRESS](docs/PROGRESS.md).
+## 해결한 문제
 
-## 지금 상태
-
-3단계(신뢰성)가 완성 기준(`v0.3-reliability`)이고, 그 뒤 후속 1~9 까지 끝났다. 마지막 태그는 `v0.10-catalog`.
-
-| 단계 | 내용 | 태그 |
+| 문제 | 해결 | 확인한 결과 |
 |---|---|---|
-| 1~3 | 기본 흐름, Saga·보상·알림 코레오그래피, 멱등 컨슈머·DLT 재처리·Debezium relay·타임아웃과 결제 결과 모름 보정 | `v0.1-basic-flow` ~ `v0.3-reliability` |
-| 후속 1 | 관측성: 주문 한 건 = trace 하나(outbox 를 거쳐도), 메트릭·경보, 로그(Alloy·Tempo·Loki·Prometheus·Grafana) | |
-| 후속 2 | 인증 + 프론트엔드 첫 버전, 주문 Idempotency-Key, 가입 → 포인트 계정 | `v0.4-auth-frontend` |
-| 후속 3 | k8s: Helm 차트 하나, Strimzi Kafka·KafkaConnect(Debezium), ArgoCD, Gateway API edge, PR 마다 kind 배포·스모크 | `v0.5-k8s` |
-| 후속 4 | product-service(서버 가격·장바구니), 결제 서킷 브레이커, 상품 테이블 CDC → search-service(Elasticsearch), 상품 관리 이력 | `v0.6-search-audit` |
-| 후속 5 | 인증 재구성: auth-service = Spring Authorization Server(OIDC), Gateway = BFF, 화면 = Vite SPA 3개 | `v0.7-sso-bff` |
-| 후속 6 | 밖으로 나가는 id 를 UUIDv7 로 | `v0.8-uuidv7` |
-| 후속 7 | 관리자 재고 조정(입고·차감·이력) | |
-| 후속 8 | 주문 취소(진행 중이면 다음 응답에서 보상, 완료 후면 결제 환불 → 포인트 환불 → 재고 반환) | `v0.9-order-cancel` |
-| 후속 9 | 상품 카탈로그(카테고리·대표 이미지 RustFS·상품 상세)와 화면 개편 | `v0.10-catalog` |
-| 후속 10 | 단계 타임아웃 재전송·결제 보정도 주문의 trace 에 잇기 | `v0.11-trace` |
-| 후속 11 | 재고 예약 락 보유 시간 줄이기(잠그지 않고 확인, 조건부 UPDATE 를 트랜잭션 끝에): 인기 상품 + 인스턴스 3개 약 153 → 217건/s | `v0.12-stock-lock` |
-| 후속 12 | 부분 취소·반품(완료 후 7일 안에 상품 줄 단위, 현금 먼저 환불) | `v0.13-partial-cancel` |
-| 후속 13 | 품절 검색 읽기 모델(재고 전환 이벤트 → 검색 `inStock`·품절 제외) + 주문 전 재고 확인(모자라면 409, 확인 실패면 Saga 로) | `v0.14-stock-availability` |
-| 후속 14 | 재입고 알림(품절 상품에 신청 → 입고되면 신청자에게 한 번 알림, `inventory.events` 의 두 번째 소비자) | `v0.15-restock-notification` |
-| 후속 15 | 인기 상품 재고 처리량: 재고 커맨드를 묶어 한 트랜잭션에서 한 번 커밋(재고 행은 상품 id 순으로 먼저 잠금). 인스턴스 하나 인기 상품 약 145 → 433 ~ 637건/s | `v0.16-batch-commit` |
-| 후속 16 | 쿠폰: 새 참여 서비스 coupon-service(정액 쿠폰, 선착순 받기), 주문 Saga 에 쿠폰 사용 단계(재고 다음·포인트 앞)와 복원 보상, 할인을 줄 금액 비율로 나눠 부분 취소에 반영 | `v0.17-coupon` |
-| 후속 17 | 관측성 도구 교체·대시보드: trace·로그를 OpenTelemetry Java agent 로(SQL·Redis·HTTP 클라이언트 span, 메트릭은 Micrometer 그대로), 서비스 상세·Kafka·Saga 흐름·주문 따라가기 Grafana 대시보드 | `v0.18-otel-agent` |
-| 후속 18 | 주문 전 쿠폰 확인(쓸 수 없는 쿠폰이면 바로 409, 확인 실패면 Saga 쿠폰 단계로) | |
-| 후속 19 | refresh token 회전·재사용 감지, Gateway 가 같은 세션의 갱신을 Redis 잠금으로 하나로 | `v0.19-refresh-rotation` |
-| 후속 20 | 로그인 잠금을 아이디 + 클라이언트 IP 로(남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱) | `v0.20-login-lock` |
-| 후속 21 | 인증 보강: Gateway 클라이언트 인증을 공유 시크릿에서 `private_key_jwt` 로, 기기 로그아웃 때 OIDC Back-Channel Logout 으로 그 기기의 Gateway 세션을 바로 끝냄 | `v0.21-auth-hardening` |
-| 후속 22 | Back-Channel Logout 다시 보내기: 전달에 실패한 기기 로그아웃 알림을 access token 수명(15분) 안에서 간격을 늘려 가며 다시 보냄 | |
-| 후속 23 | Redis 장애 때 재로그인 줄이기: AOF 영속화로 재시작에도 로그인·잠금 유지, 멈춘 동안은 로그아웃 대신 503 + `Retry-After`(화면은 "잠시 후 다시", 로그인 잠금은 fail-closed) | `v0.23-redis-durability` |
-| 후속 24 | Bearer 토큰 바로 끊기: 기기를 로그아웃하면 그 기기의 Bearer access token 도 Gateway 가 바로 401(access token `sid` + Back-Channel Logout 을 Redis 폐기 목록에) | `v0.24-bearer-revocation` |
+| 결제가 실패했는데 재고·포인트는 이미 빠졌다 | **Saga 오케스트레이션**, 실패하면 역순으로 되돌림 | 포인트 환불 → 재고 해제 순서로 복구 ([시나리오 1](docs/scenarios/01-payment-failure-compensation.md)) |
+| DB 저장은 됐는데 메시지가 나가지 않는다 | **Transactional Outbox + Debezium CDC** | 첫 연결 직후 강제 종료하면 7,326건 중 2,167건을 잃던 것을 재현하고, 설정을 바꿔 0건 ([시나리오 5](docs/scenarios/05-connector-outage.md)) |
+| 같은 메시지가 여러 번 온다 | **멱등 컨슈머** (메시지 id + 주문별 처리 기록) | 전부 다시 보내도 재고·포인트·응답 변화 0건 ([시나리오 3](docs/scenarios/03-duplicate-delivery.md)) |
+| 결제 응답이 없는데 돈은 나갔을 수 있다 | 실패가 아니라 **"결과 모름"** 으로 두고 PG 조회로 확정 | 포기한 뒤 늦게 승인되면 자동 환불 ([시나리오 2](docs/scenarios/02-payment-timeout.md)) |
+| 인기 상품 한 행에 주문이 몰려 줄을 선다 | 재고 커맨드를 **묶어서 한 번에 커밋** | 인스턴스 하나에서 약 145 → 433~637건/s ([시나리오 18](docs/scenarios/18-hot-stock-lock.md)) |
+| 배포할 때마다 API·로그인이 35~40초 끊긴다 | ALB 에 포트 두 개를 등록해 **번갈아 롤링** | 배포 네 번 동안 1초마다 재서 끊김 0건 ([시나리오 35](docs/scenarios/35-ec2-edge-rolling.md)) |
+
+처리량은 로컬에서, 배포 끊김은 운영 환경에서 쟀다. 재현 방법과 조건은 각 시나리오에 있다.
+
+## 더 보기
+
+- [아키텍처](docs/architecture.md): 서비스·토픽·Saga·인증 흐름을 한 문서로
+- [왜 이 규모에 MSA 인가](docs/adr/0000-why-msa.md): 모놀리스로 충분하지만 나눈 이유
+- [시나리오](#시나리오) · [설계 결정(ADR)](#설계-결정-adr) · [운영 환경](#운영-환경-aws) · [실행](#실행) · [기술 스택](#기술-스택)
+- [브리프](docs/commerce-msa-portfolio-brief.md)(전체 계획) · [PROGRESS](docs/PROGRESS.md)(진행 현황) · [단계별 기록](#단계별-기록)
 
 ## 화면
 
@@ -120,6 +106,12 @@ flowchart LR
 - 인증: auth-service(SAS)가 로그인·SSO 세션·JWT(RS256) 발급, Gateway(BFF)가 세션에 토큰을 두고 서비스로 릴레이, 서비스마다 다시 검증하고 토큰 `sub` 로 소유권을 본다 ([ADR 0017](docs/adr/0017-auth-sas-gateway-bff-spa.md), [ADR 0008](docs/adr/0008-auth-self-issued-jwt.md))
 - 관측성: outbox 행의 `traceparent` 를 Kafka 헤더로 옮겨 주문 한 건이 trace 하나. Saga·결제·outbox 메트릭, lag·DLT·slot 적체 경보, Grafana 대시보드 ([ADR 0013](docs/adr/0013-observability.md))
 - 서비스 내부는 헥사고날 + DDD 애그리거트, ArchUnit 으로 의존 방향 검사 ([ADR 0002](docs/adr/0002-persistence-domain-jpa-separation.md), [ADR 0015](docs/adr/0015-context-map-and-glossary.md)). 서비스별 DB·계정 분리 ([ADR 0001](docs/adr/0001-monorepo-independent-deploy.md)). 밖으로 나가는 id 는 UUIDv7 ([ADR 0018](docs/adr/0018-uuidv7-ids.md))
+
+### 운영 환경 (AWS)
+
+[app.klmin.dev](https://app.klmin.dev) 가 도는 모양이다. 화면은 CloudFront → S3, 서버 경로는 CloudFront → ALB → EC2 한 대(Docker Compose)로 간다. main 에 머지하면 GitHub Actions 가 이미지를 GHCR 에 올리고 SSM 으로 서버에 배포 명령을 보낸다. 자세한 것은 [deploy/ec2](deploy/ec2/README.md).
+
+![운영 환경 인프라 구성도: CloudFront, S3, ALB, EC2 안의 서비스와 데이터 저장소, 외부 서비스, 배포 흐름](docs/images/infra-ec2.png)
 
 ## 실행
 
@@ -224,7 +216,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 32 | [비밀번호 재설정: 메일로 받은 코드로만 변경, 가입 여부를 알리지 않음, 바꾸면 모든 기기 로그아웃](docs/scenarios/32-password-reset.md) | 통과 (CI `e2e`) |
 | 33 | [소셜 로그인: 이메일 코드·닉네임으로 가입, 다음부터 바로 로그인, 가입된 이메일은 코드 확인 뒤 연결](docs/scenarios/33-social-login.md) | 통과 (로컬), CI `e2e` |
 | 34 | [내 계정: 닉네임 변경, 연결을 눌러야만 소셜 계정이 붙음, 다른 회원 것은 거절, 하나뿐인 로그인 수단은 해제 거절](docs/scenarios/34-my-account.md) | 통과 (로컬), CI `e2e` |
-| 35 | [EC2 배포 때 Gateway·auth-service 끊김: 호스트 포트 두 개를 번갈아 롤링, 바깥에서 1초마다 측정](docs/scenarios/35-ec2-edge-rolling.md) | 첫 배포 서비스마다 502 5건(예상), 끊김 0건은 다음 배포에서 확인 |
+| 35 | [EC2 배포 때 Gateway·auth-service 끊김: 호스트 포트 두 개를 번갈아 롤링, 바깥에서 1초마다 측정](docs/scenarios/35-ec2-edge-rolling.md) | 첫 배포는 서비스마다 502 5건(예상), 그 뒤 배포 네 번은 끊김 0건 (운영에서 측정) |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 
@@ -295,3 +287,35 @@ docs/          ADR, 시나리오, PROGRESS, 설계 문서
 - 관측성: OpenTelemetry(OTLP), Grafana Alloy·Tempo·Loki, Prometheus·Alertmanager, Grafana
 - 배포: Docker Compose(Caddy), Helm, Strimzi, ArgoCD, kind(CI), EC2(Terraform·GitHub Actions OIDC·SSM 자동 배포), EKS(ArgoCD sync 확인)
 - 테스트: JUnit 5, Testcontainers, ArchUnit
+
+## 단계별 기록
+
+3단계(신뢰성)가 완성 기준(`v0.3-reliability`)이고, 그 뒤 후속 1~9 까지 끝났다. 마지막 태그는 `v0.10-catalog`.
+
+| 단계 | 내용 | 태그 |
+|---|---|---|
+| 1~3 | 기본 흐름, Saga·보상·알림 코레오그래피, 멱등 컨슈머·DLT 재처리·Debezium relay·타임아웃과 결제 결과 모름 보정 | `v0.1-basic-flow` ~ `v0.3-reliability` |
+| 후속 1 | 관측성: 주문 한 건 = trace 하나(outbox 를 거쳐도), 메트릭·경보, 로그(Alloy·Tempo·Loki·Prometheus·Grafana) | |
+| 후속 2 | 인증 + 프론트엔드 첫 버전, 주문 Idempotency-Key, 가입 → 포인트 계정 | `v0.4-auth-frontend` |
+| 후속 3 | k8s: Helm 차트 하나, Strimzi Kafka·KafkaConnect(Debezium), ArgoCD, Gateway API edge, PR 마다 kind 배포·스모크 | `v0.5-k8s` |
+| 후속 4 | product-service(서버 가격·장바구니), 결제 서킷 브레이커, 상품 테이블 CDC → search-service(Elasticsearch), 상품 관리 이력 | `v0.6-search-audit` |
+| 후속 5 | 인증 재구성: auth-service = Spring Authorization Server(OIDC), Gateway = BFF, 화면 = Vite SPA 3개 | `v0.7-sso-bff` |
+| 후속 6 | 밖으로 나가는 id 를 UUIDv7 로 | `v0.8-uuidv7` |
+| 후속 7 | 관리자 재고 조정(입고·차감·이력) | |
+| 후속 8 | 주문 취소(진행 중이면 다음 응답에서 보상, 완료 후면 결제 환불 → 포인트 환불 → 재고 반환) | `v0.9-order-cancel` |
+| 후속 9 | 상품 카탈로그(카테고리·대표 이미지 RustFS·상품 상세)와 화면 개편 | `v0.10-catalog` |
+| 후속 10 | 단계 타임아웃 재전송·결제 보정도 주문의 trace 에 잇기 | `v0.11-trace` |
+| 후속 11 | 재고 예약 락 보유 시간 줄이기(잠그지 않고 확인, 조건부 UPDATE 를 트랜잭션 끝에): 인기 상품 + 인스턴스 3개 약 153 → 217건/s | `v0.12-stock-lock` |
+| 후속 12 | 부분 취소·반품(완료 후 7일 안에 상품 줄 단위, 현금 먼저 환불) | `v0.13-partial-cancel` |
+| 후속 13 | 품절 검색 읽기 모델(재고 전환 이벤트 → 검색 `inStock`·품절 제외) + 주문 전 재고 확인(모자라면 409, 확인 실패면 Saga 로) | `v0.14-stock-availability` |
+| 후속 14 | 재입고 알림(품절 상품에 신청 → 입고되면 신청자에게 한 번 알림, `inventory.events` 의 두 번째 소비자) | `v0.15-restock-notification` |
+| 후속 15 | 인기 상품 재고 처리량: 재고 커맨드를 묶어 한 트랜잭션에서 한 번 커밋(재고 행은 상품 id 순으로 먼저 잠금). 인스턴스 하나 인기 상품 약 145 → 433 ~ 637건/s | `v0.16-batch-commit` |
+| 후속 16 | 쿠폰: 새 참여 서비스 coupon-service(정액 쿠폰, 선착순 받기), 주문 Saga 에 쿠폰 사용 단계(재고 다음·포인트 앞)와 복원 보상, 할인을 줄 금액 비율로 나눠 부분 취소에 반영 | `v0.17-coupon` |
+| 후속 17 | 관측성 도구 교체·대시보드: trace·로그를 OpenTelemetry Java agent 로(SQL·Redis·HTTP 클라이언트 span, 메트릭은 Micrometer 그대로), 서비스 상세·Kafka·Saga 흐름·주문 따라가기 Grafana 대시보드 | `v0.18-otel-agent` |
+| 후속 18 | 주문 전 쿠폰 확인(쓸 수 없는 쿠폰이면 바로 409, 확인 실패면 Saga 쿠폰 단계로) | |
+| 후속 19 | refresh token 회전·재사용 감지, Gateway 가 같은 세션의 갱신을 Redis 잠금으로 하나로 | `v0.19-refresh-rotation` |
+| 후속 20 | 로그인 잠금을 아이디 + 클라이언트 IP 로(남이 다른 IP 에서 틀려도 내 로그인은 그대로, 여러 IP 로 나눈 대입은 아이디 전체 문턱) | `v0.20-login-lock` |
+| 후속 21 | 인증 보강: Gateway 클라이언트 인증을 공유 시크릿에서 `private_key_jwt` 로, 기기 로그아웃 때 OIDC Back-Channel Logout 으로 그 기기의 Gateway 세션을 바로 끝냄 | `v0.21-auth-hardening` |
+| 후속 22 | Back-Channel Logout 다시 보내기: 전달에 실패한 기기 로그아웃 알림을 access token 수명(15분) 안에서 간격을 늘려 가며 다시 보냄 | |
+| 후속 23 | Redis 장애 때 재로그인 줄이기: AOF 영속화로 재시작에도 로그인·잠금 유지, 멈춘 동안은 로그아웃 대신 503 + `Retry-After`(화면은 "잠시 후 다시", 로그인 잠금은 fail-closed) | `v0.23-redis-durability` |
+| 후속 24 | Bearer 토큰 바로 끊기: 기기를 로그아웃하면 그 기기의 Bearer access token 도 Gateway 가 바로 401(access token `sid` + Back-Channel Logout 을 Redis 폐기 목록에) | `v0.24-bearer-revocation` |

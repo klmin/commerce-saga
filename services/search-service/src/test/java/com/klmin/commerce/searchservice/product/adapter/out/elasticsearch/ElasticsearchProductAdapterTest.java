@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.klmin.commerce.searchservice.TestcontainersConfiguration;
+import com.klmin.commerce.searchservice.common.error.DomainValidationException;
 import com.klmin.commerce.searchservice.product.application.ProductDocumentRejectedException;
 import com.klmin.commerce.searchservice.product.application.SearchStoreUnavailableException;
 import com.klmin.commerce.searchservice.product.domain.SearchCriteria;
@@ -12,11 +13,14 @@ import com.klmin.commerce.searchservice.product.domain.SearchSort;
 import com.klmin.commerce.searchservice.product.domain.SearchableProduct;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -169,6 +173,125 @@ class ElasticsearchProductAdapterTest {
         assertThat(search(null, null, null, true, SearchSort.NEWEST).items())
                 .extracting(SearchableProduct::id)
                 .startsWith(id(4), id(3));
+    }
+
+    // ---- 이어 읽기 (ADR 0060) ----
+
+    private SearchPage after(ElasticsearchProductAdapter target, String keyword, SearchSort sort, String cursor) {
+        return target.search(new SearchCriteria(keyword, null, null, true, sort, 0, 2, null, false, cursor));
+    }
+
+    private List<UUID> readAll(ElasticsearchProductAdapter target, String keyword, SearchSort sort, String cursor) {
+        List<UUID> ids = new ArrayList<>();
+        do {
+            SearchPage page = after(target, keyword, sort, cursor);
+            page.items().forEach(p -> ids.add(p.id()));
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        return ids;
+    }
+
+    /** 값이 같은 상품과 평점이 없는 상품이 섞여도 끝까지 한 번씩, 한 번에 읽은 것과 같은 순서로 나온다 */
+    @ParameterizedTest
+    @EnumSource(SearchSort.class)
+    void cursor_readsEveryProductOnce_inTheSameOrder(SearchSort sort) {
+        String index =
+                "cursor-" + sort.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), index);
+        for (int n = 60; n < 67; n++) {
+            target.save(product(n, "머그컵", "", n % 2 == 0 ? 1_000 : 2_000, true, "2026-12-01T00:00:00Z"), 1);
+        }
+        target.saveRating(id(61), 4.7, 3, 1);
+        target.saveRating(id(62), 5.0, 1, 1);
+        target.saveRating(id(63), 5.0, 1, 1);
+        target.saveRating(id(64), null, 0, 1);
+        refresh(index);
+
+        List<UUID> atOnce = target.search(new SearchCriteria("머그컵", null, null, true, sort, 0, 20)).items().stream()
+                .map(SearchableProduct::id)
+                .toList();
+        assertThat(atOnce).hasSize(7);
+        assertThat(readAll(target, "머그컵", sort, null)).containsExactlyElementsOf(atOnce);
+    }
+
+    /** page 로 읽으면 앞쪽 상품이 빠진 만큼 당겨져 하나를 건너뛴다. cursor 는 마지막으로 본 상품 다음부터라 건너뛰지 않는다 */
+    @Test
+    void cursor_doesNotSkip_whenEarlierProductDisappears() {
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "cursor-shift");
+        for (int n = 71; n <= 75; n++) {
+            target.save(product(n, "접시", "", n, true, "2026-12-01T00:00:00Z"), 1);
+        }
+        refresh("cursor-shift");
+        SearchPage first = after(target, null, SearchSort.PRICE_ASC, null);
+        assertThat(first.items()).extracting(SearchableProduct::id).containsExactly(id(71), id(72));
+
+        target.delete(id(71), 2L);
+        refresh("cursor-shift");
+
+        assertThat(target.search(new SearchCriteria(null, null, null, true, SearchSort.PRICE_ASC, 1, 2))
+                        .items())
+                .extracting(SearchableProduct::id)
+                .doesNotContain(id(73));
+        assertThat(readAll(target, null, SearchSort.PRICE_ASC, first.nextCursor()))
+                .containsExactly(id(73), id(74), id(75));
+    }
+
+    /** 이어 읽는 사이 다른 상품이 늘어도 관련도 점수가 그대로라, 같은 점수의 나머지를 건너뛰지 않는다 */
+    @Test
+    void relevanceCursor_doesNotSkip_whenOtherProductsAreAdded() {
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "cursor-score");
+        for (int n = 81; n <= 85; n++) {
+            target.save(product(n, "유리 화병", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        }
+        refresh("cursor-score");
+        SearchPage first = after(target, "화병", SearchSort.RELEVANCE, null);
+
+        for (int n = 100; n < 130; n++) {
+            target.save(product(n, "스테인리스 물병과 뚜껑 세트", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        }
+        refresh("cursor-score");
+
+        assertThat(readAll(target, "화병", SearchSort.RELEVANCE, first.nextCursor()))
+                .containsExactly(id(83), id(84), id(85));
+    }
+
+    @Test
+    void relevance_prefersNameOverDescription_andWholeWordOverScattered() {
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "relevance");
+        target.save(product(91, "청소 솔", "커피 얼룩을 지웁니다", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        target.save(product(92, "피커 커버 커피색", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        target.save(product(93, "커피 원두", "산미가 적은 커피", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        target.save(product(94, "물컵", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        refresh("relevance");
+
+        assertThat(readAll(target, "커피", SearchSort.RELEVANCE, null)).containsExactly(id(93), id(92), id(91));
+    }
+
+    @Test
+    void lastPage_hasNoCursor_evenWhenFull() {
+        SearchPage page = adapter.search(new SearchCriteria(null, null, null, true, null, 0, 4));
+
+        assertThat(page.items()).hasSize(4);
+        assertThat(page.nextCursor()).isNull();
+        // page 로 읽는 마지막 창(10,000건 끝)도 ES 의 한도를 넘기지 않는다
+        assertThat(adapter.search(new SearchCriteria(null, null, null, true, null, 99, 100))
+                        .items())
+                .isEmpty();
+    }
+
+    @Test
+    void brokenCursor_orOneFromAnotherSort_isRejected() {
+        String cursor = after(adapter, null, SearchSort.PRICE_ASC, null).nextCursor();
+        String wrongValues = java.util.Base64.getUrlEncoder()
+                .encodeToString("PRICE_ASC:[\"a\"]".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        assertThat(cursor).isNotNull();
+        assertThatThrownBy(() -> after(adapter, null, SearchSort.PRICE_DESC, cursor))
+                .isInstanceOf(DomainValidationException.class);
+        for (String broken : List.of("!!", "abcd", "a".repeat(501), wrongValues)) {
+            assertThatThrownBy(() -> after(adapter, null, SearchSort.PRICE_ASC, broken))
+                    .isInstanceOf(DomainValidationException.class);
+        }
     }
 
     @Test

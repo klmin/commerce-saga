@@ -1,27 +1,26 @@
 package com.klmin.commerce.searchservice.product.adapter.in.web;
 
-import com.klmin.commerce.searchservice.common.config.SecurityConfig;
-import com.klmin.commerce.searchservice.common.error.DomainValidationException;
-import com.klmin.commerce.searchservice.product.application.SearchStoreUnavailableException;
-import com.klmin.commerce.searchservice.product.application.port.in.ProductSearchResult;
-import com.klmin.commerce.searchservice.product.application.port.in.SearchProductsQuery;
-import com.klmin.commerce.searchservice.product.application.port.in.SearchProductsUseCase;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
-
-import java.util.List;
-import java.util.UUID;
-
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.klmin.commerce.searchservice.common.config.SecurityConfig;
+import com.klmin.commerce.searchservice.common.error.DomainValidationException;
+import com.klmin.commerce.searchservice.product.application.SearchStoreUnavailableException;
+import com.klmin.commerce.searchservice.product.application.port.in.ProductSearchResult;
+import com.klmin.commerce.searchservice.product.application.port.in.SearchProductsQuery;
+import com.klmin.commerce.searchservice.product.application.port.in.SearchProductsUseCase;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
 
 @Import(SecurityConfig.class)
 @WebMvcTest(SearchController.class)
@@ -37,11 +36,18 @@ class SearchControllerTest {
 
     @Test
     void search_isPublic_andPassesParameters() throws Exception {
-        given(searchProductsUseCase.search(any())).willReturn(new ProductSearchResult(
-                List.of(new ProductSearchResult.Item(ID, "무선 키보드", "", 39_000, true, "digital",
-                        "/products/" + ID + "/images/seed.svg")), 1, 0, 20));
+        given(searchProductsUseCase.search(any()))
+                .willReturn(new ProductSearchResult(
+                        List.of(new ProductSearchResult.Item(
+                                ID, "무선 키보드", "", 39_000, true, "digital", "/products/" + ID + "/images/seed.svg")),
+                        1,
+                        0,
+                        20));
 
-        mvc.perform(get("/search/products").param("q", "키보드").param("maxPrice", "50000").param("sort", "price-asc")
+        mvc.perform(get("/search/products")
+                        .param("q", "키보드")
+                        .param("maxPrice", "50000")
+                        .param("sort", "price-asc")
                         .param("category", "digital"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1))
@@ -51,15 +57,19 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.items[0].category").value("digital"))
                 .andExpect(jsonPath("$.items[0].imagePath").value("/products/" + ID + "/images/seed.svg"));
 
-        verify(searchProductsUseCase).search(new SearchProductsQuery("키보드", null, 50_000L, true, "price-asc", 0, 20,
-                "digital"));
+        verify(searchProductsUseCase)
+                .search(new SearchProductsQuery("키보드", null, 50_000L, true, "price-asc", 0, 20, "digital"));
     }
 
     // 품절 제외 조건과 결과의 inStock (ADR 0025). 기본은 품절도 보여 준다(inStockOnly=false)
     @Test
     void inStockOnly_isPassed_andInStockIsReturned() throws Exception {
-        given(searchProductsUseCase.search(any())).willReturn(new ProductSearchResult(
-                List.of(new ProductSearchResult.Item(ID, "무선 키보드", "", 39_000, true, null, null, true)), 1, 0, 20));
+        given(searchProductsUseCase.search(any()))
+                .willReturn(new ProductSearchResult(
+                        List.of(new ProductSearchResult.Item(ID, "무선 키보드", "", 39_000, true, null, null, true)),
+                        1,
+                        0,
+                        20));
 
         mvc.perform(get("/search/products").param("inStockOnly", "true"))
                 .andExpect(status().isOk())
@@ -71,11 +81,21 @@ class SearchControllerTest {
     }
 
     @Test
+    void cursor_isPassed_andNextCursorIsReturned() throws Exception {
+        given(searchProductsUseCase.search(any())).willReturn(new ProductSearchResult(List.of(), 30, 0, 24, "next"));
+
+        mvc.perform(get("/search/products").param("size", "24").param("cursor", "now"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextCursor").value("next"));
+        verify(searchProductsUseCase)
+                .search(new SearchProductsQuery(null, null, null, true, null, 0, 24, null, false, "now"));
+    }
+
+    @Test
     void invalidCriteria_is400() throws Exception {
         given(searchProductsUseCase.search(any())).willThrow(new DomainValidationException("size 는 1~100 이어야 합니다"));
 
-        mvc.perform(get("/search/products").param("size", "500"))
-                .andExpect(status().isBadRequest());
+        mvc.perform(get("/search/products").param("size", "500")).andExpect(status().isBadRequest());
     }
 
     @Test
