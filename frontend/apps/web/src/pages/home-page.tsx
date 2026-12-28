@@ -16,24 +16,24 @@ import { useCategories } from "@/hooks/use-categories";
 import type { Product } from "@/lib/products";
 import { parseSearch, type SearchCriteria } from "@/lib/search";
 
-/** 목록 한 쪽. total 은 검색으로 읽었을 때만, nextPage 는 다음 쪽이 있을 때만 */
-type Listing = { products: Product[]; total?: number; nextPage?: number; notice?: string };
+/** 목록 한 쪽. total 은 검색으로 읽었을 때만, nextCursor 는 다음 쪽이 있을 때만 */
+type Listing = { products: Product[]; total?: number; nextCursor?: string; notice?: string };
 
 /**
  * 목록은 조건이 없어도 search-service 로 읽는다(ADR 0010·0025): 결과에 품절 여부(inStock)가 함께 와서 상품마다 재고를
  * 묻지 않는다. 검색 저장소가 멈추면(503) product-service 전체 목록 + 상품별 재고로 대신 보여 준다: 상품을 볼 수 있어야 한다.
- * 이어 보는 쪽(page > 0)은 대신할 목록이 없어 오류를 그대로 던진다: 앞서 읽은 상품은 화면에 남는다
+ * 이어 보는 쪽(cursor 가 있음)은 대신할 목록이 없어 오류를 그대로 던진다: 앞서 읽은 상품은 화면에 남는다
  */
-async function loadListing(criteria: SearchCriteria | null, page: number): Promise<Listing> {
+async function loadListing(criteria: SearchCriteria | null, cursor?: string): Promise<Listing> {
   try {
-    const { items, total, nextPage } = await searchProducts(criteria, page);
-    if (!criteria && page === 0 && items.length === 0) {
+    const { items, total, nextCursor } = await searchProducts(criteria, cursor);
+    if (!criteria && !cursor && items.length === 0) {
       // 조건 없는 전체 목록이 비었으면 색인이 아직 채워지지 않은 것(처음 띄운 직후 CDC 적재 중)이라 product 목록으로 보인다
       return { products: await listProducts() };
     }
-    return { products: items, total, nextPage };
+    return { products: items, total, nextCursor };
   } catch (e) {
-    if (page > 0) {
+    if (cursor) {
       throw e;
     }
     if (e instanceof ApiError && e.status === 503) {
@@ -49,7 +49,7 @@ async function loadListing(criteria: SearchCriteria | null, page: number): Promi
   }
 }
 
-/** 이어 읽는 사이 상품이 늘거나 순서가 바뀌면 앞쪽 상품이 다음 쪽에 또 나올 수 있다 */
+/** 이어 읽는 사이 가격·별점이 바뀐 상품은 앞쪽에 나왔어도 다음 쪽에 또 나올 수 있다 */
 function mergePages(pages: Listing[]): Product[] {
   return [...new Map(pages.flatMap((p) => p.products).map((p) => [p.id, p])).values()];
 }
@@ -60,8 +60,8 @@ function ProductSection() {
   const listing = useInfiniteQuery({
     queryKey: ["listing", criteria],
     queryFn: ({ pageParam }) => loadListing(criteria, pageParam),
-    initialPageParam: 0,
-    getNextPageParam: (last) => last.nextPage,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor,
     // 조건을 바꾸는 동안 앞의 목록을 흐리게 둔다. 비우면 화면이 짧아져 보던 자리가 튄다
     placeholderData: keepPreviousData,
   });

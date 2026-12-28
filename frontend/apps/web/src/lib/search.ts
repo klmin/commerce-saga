@@ -74,9 +74,9 @@ export function parseSearch(raw: RawParams): SearchCriteria | null {
 
 /**
  * search-service 쿼리 문자열 (판매 중인 상품만). 조건이 없으면(null) 전체 목록을 관련도순(= id 순)으로
- * (첫 목록도 검색으로 읽어 품절을 함께 받는다, ADR 0025)
+ * (첫 목록도 검색으로 읽어 품절을 함께 받는다, ADR 0025). cursor 는 앞 쪽 응답의 nextCursor (ADR 0060)
  */
-export function searchQuery(c: SearchCriteria | null, size: number, page = 0): string {
+export function searchQuery(c: SearchCriteria | null, size: number, cursor?: string): string {
   const params = new URLSearchParams();
   if (c?.q) params.set("q", c.q);
   if (c?.category) params.set("category", c.category);
@@ -85,7 +85,7 @@ export function searchQuery(c: SearchCriteria | null, size: number, page = 0): s
   if (c?.inStockOnly) params.set("inStockOnly", "true");
   params.set("sort", c?.sort ?? "relevance");
   params.set("size", String(size));
-  if (page > 0) params.set("page", String(page));
+  if (cursor) params.set("cursor", cursor);
   return params.toString();
 }
 

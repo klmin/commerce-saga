@@ -36,15 +36,17 @@ let router: ReturnType<typeof createMemoryRouter>;
 function serve(input: RequestInfo | URL) {
   const url = new URL(String(input), "http://localhost");
   if (url.pathname === "/api/search/products") {
-    const page = Number(url.searchParams.get("page") ?? 0);
+    const cursor = url.searchParams.get("cursor");
     const size = Number(url.searchParams.get("size"));
-    if (page > 0 && nextPageStatus !== 200) {
+    if (cursor && nextPageStatus !== 200) {
       return Promise.resolve(json({ status: nextPageStatus }, nextPageStatus));
     }
-    // 이어 읽는 사이 앞에 상품이 하나 끼어 다음 쪽이 한 칸 밀린 경우: 24번이 두 쪽에 모두 온다
-    const start = page * size - (page > 0 ? 1 : 0);
+    // 이어 읽는 사이 24번의 값이 바뀌어 다음 쪽으로 옮겨 간 경우: 두 쪽에 모두 온다
+    const start = cursor === "after-24" ? size - 1 : 0;
     const items = Array.from({ length: TOTAL }, (_, i) => item(i + 1)).slice(start, start + size);
-    return Promise.resolve(searchGate).then(() => json({ items, total: TOTAL }));
+    return Promise.resolve(searchGate).then(() =>
+      json({ items, total: TOTAL, nextCursor: cursor ? null : "after-24" }),
+    );
   }
   if (url.pathname === "/api/posts") {
     return Promise.resolve(json([BANNER]));
