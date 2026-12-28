@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 /**
  * 상품 검색 조건.
  *
- * @param keyword    이름·설명 검색어 (없으면 전체). 앞뒤 공백 제거, 최대 {@value #MAX_KEYWORD_LENGTH}자
+ * @param keyword    이름·카테고리 검색어 (없으면 전체). 앞뒤 공백 제거, 최대 {@value #MAX_KEYWORD_LENGTH}자
  * @param minPrice   최소 가격 (없으면 null)
  * @param maxPrice   최대 가격 (없으면 null)
  * @param onSaleOnly 판매 중인 상품만

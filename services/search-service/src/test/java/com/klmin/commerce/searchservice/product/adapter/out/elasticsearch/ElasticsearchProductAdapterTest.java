@@ -136,7 +136,7 @@ class ElasticsearchProductAdapterTest {
     }
 
     @Test
-    void koreanPartialMatch_onNameAndDescription() {
+    void koreanPartialMatch_onNameOnly() {
         assertThat(search("키보", null, null, true, null).items())
                 .extracting(SearchableProduct::id)
                 .containsExactly(id(1));
@@ -146,10 +146,8 @@ class ElasticsearchProductAdapterTest {
         assertThat(search("usb", null, null, true, null).items())
                 .extracting(SearchableProduct::id)
                 .containsExactly(id(3));
-        // 설명에서도 찾는다
-        assertThat(search("재고", null, null, true, null).items())
-                .extracting(SearchableProduct::id)
-                .containsExactly(id(4));
+        // 설명에만 있는 말로는 찾지 않는다 (ADR 0063)
+        assertThat(search("재고", null, null, true, null).items()).isEmpty();
         // 모든 글자 조각이 있어야 한다 (키 + 캡 → 키캡만, 키보드는 아님)
         assertThat(search("키캡", null, null, true, null).items())
                 .extracting(SearchableProduct::id)
@@ -255,16 +253,34 @@ class ElasticsearchProductAdapterTest {
                 .containsExactly(id(83), id(84), id(85));
     }
 
+    /** 단어마다 이름이나 카테고리에 있으면 찾는다. 이름에 맞는 상품이 카테고리로 맞은 상품보다 앞이다 (ADR 0063) */
     @Test
-    void relevance_prefersNameOverDescription_andWholeWordOverScattered() {
+    void words_matchNameOrCategory_andNameComesFirst() {
         ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "relevance");
-        target.save(product(91, "청소 솔", "커피 얼룩을 지웁니다", 1_000, true, "2026-12-01T00:00:00Z"), 1);
-        target.save(product(92, "피커 커버 커피색", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
-        target.save(product(93, "커피 원두", "산미가 적은 커피", 1_000, true, "2026-12-01T00:00:00Z"), 1);
-        target.save(product(94, "물컵", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        target.save(inCategory(91, "무선 키보드", "digital"), 1);
+        target.save(inCategory(92, "디지털 체중계", "beauty"), 1);
+        target.save(inCategory(93, "키보드 모양 쿠션", "living"), 1);
+        target.save(inCategory(94, "요가 매트", "sports"), 1);
+        target.save(inCategory(90, "키보드용 무선 받침", "etc"), 1);
         refresh("relevance");
 
-        assertThat(readAll(target, "커피", SearchSort.RELEVANCE, null)).containsExactly(id(93), id(92), id(91));
+        assertThat(readAll(target, "디지털 키보드", SearchSort.RELEVANCE, null)).containsExactly(id(91));
+        assertThat(readAll(target, "키보드  디지털", SearchSort.RELEVANCE, null)).containsExactly(id(91));
+        assertThat(readAll(target, "디지털", SearchSort.RELEVANCE, null)).containsExactly(id(92), id(91));
+        assertThat(readAll(target, "주방 키보드", SearchSort.RELEVANCE, null)).isEmpty();
+        for (String keyword : List.of("스포츠", "레저 매트", "스포츠·레저")) {
+            assertThat(readAll(target, keyword, SearchSort.RELEVANCE, null))
+                    .as(keyword)
+                    .containsExactly(id(94));
+        }
+        assertThat(readAll(target, "기타", SearchSort.RELEVANCE, null)).isEmpty();
+        // 이어져 있는 이름이 흩어진 이름보다 앞이다
+        assertThat(readAll(target, "무선 키보드", SearchSort.RELEVANCE, null)).containsExactly(id(91), id(90));
+    }
+
+    private static SearchableProduct inCategory(long n, String name, String category) {
+        return new SearchableProduct(
+                id(n), name, "", 1_000, true, Instant.parse("2026-12-01T00:00:00Z"), category, null);
     }
 
     // ---- 띄어쓰기와 최신순 (ADR 0062) ----
