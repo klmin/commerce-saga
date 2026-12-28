@@ -6,6 +6,7 @@ import { Link } from "react-router";
 
 import { productsByIds } from "@/api/products";
 import { ProductImage } from "@/components/product-image";
+import { useListOrigin } from "@/hooks/use-list-origin";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useRecentProducts } from "@/hooks/use-recent-products";
 import { type ProductId, won } from "@/lib/products";
@@ -20,6 +21,7 @@ const SIDE = "(min-width: 90rem)";
  */
 export function RecentProducts({ exclude }: { exclude?: ProductId }) {
   const side = useMediaQuery(SIDE);
+  const origin = useListOrigin();
   const ids = useRecentProducts().filter((id) => id !== exclude);
   const products = useQuery({
     queryKey: ["recent-products", ids],
@@ -48,6 +50,7 @@ export function RecentProducts({ exclude }: { exclude?: ProductId }) {
             <li key={p.id} className={itemClass}>
               <Link
                 to={`/products/${encodeURIComponent(p.id)}`}
+                state={origin}
                 className="flex flex-col gap-1 text-sm hover:underline"
               >
                 <ProductImage product={p} decorative className="w-full" />

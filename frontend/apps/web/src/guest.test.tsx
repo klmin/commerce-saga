@@ -1,6 +1,6 @@
 import { browser } from "@commerce/bff/api";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -12,6 +12,7 @@ const PRODUCT = {
   onSale: true,
   inStock: true,
 };
+const OTHER = { ...PRODUCT, id: "01900000-0000-7000-8000-000000000003", name: "USB-C 허브" };
 const PRIVATE = /^\/api\/(me|cart|points|restock|wishes|reviews\/me)/;
 
 let called: string[];
@@ -46,6 +47,9 @@ function serve(input: RequestInfo | URL) {
   }
   if (pathname === `/api/products/${PRODUCT.id}/detail`) {
     return json({ body: "조용한 버튼", specs: [] });
+  }
+  if (pathname === `/api/products/${OTHER.id}`) {
+    return json(OTHER);
   }
   if (pathname.startsWith("/api/products/")) {
     return json(PRODUCT);
@@ -155,6 +159,30 @@ it("본 상품은 홈의 최근 본 상품에 모이고, 모두 지우면 사라
   fireEvent.click(screen.getByRole("button", { name: "모두 지우기" }));
   expect(screen.queryByText("최근 본 상품")).not.toBeInTheDocument();
   expect(called.filter((path) => PRIVATE.test(path))).toEqual(["/api/me"]);
+});
+
+it("검색하다 상품을 보고 상품 목록을 누르면 그 검색 결과로 돌아간다", async () => {
+  await open("/?q=마우스&sort=price-asc");
+  const list = await screen.findByRole("list", { name: "상품 목록" });
+  const search = window.location.search;
+  fireEvent.click(await within(list).findByRole("link", { name: PRODUCT.name }));
+  await screen.findByRole("heading", { level: 1, name: PRODUCT.name });
+  fireEvent.click(screen.getByRole("link", { name: "← 상품 목록" }));
+  await waitFor(() => expect(window.location.pathname).toBe("/"));
+  expect(window.location.search).toBe(search);
+});
+
+it("다른 상품으로 넘어가면 앞 상품에서 고른 수량이 남지 않는다", async () => {
+  await open(`/products/${PRODUCT.id}`);
+  const { router } = await import("@/app");
+  await screen.findByRole("heading", { level: 1, name: PRODUCT.name });
+  await act(() => router.navigate(`/products/${OTHER.id}`));
+  await screen.findByRole("heading", { level: 1, name: OTHER.name });
+  fireEvent.change(screen.getByLabelText("수량"), { target: { value: "7" } });
+  // 이미 읽은 상품이라 불러오는 화면 없이 바로 바뀐다
+  await act(() => router.navigate(`/products/${PRODUCT.id}`));
+  await screen.findByRole("heading", { level: 1, name: PRODUCT.name });
+  expect(screen.getByLabelText("수량")).toHaveValue("1");
 });
 
 it("바로 주문은 고른 수량의 주문 화면으로 돌아오게 로그인한다", async () => {
