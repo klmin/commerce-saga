@@ -8,6 +8,7 @@ import { ProductImage } from "@/components/product-image";
 import { WishButton } from "@/components/wish-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
+import { useListOrigin } from "@/hooks/use-list-origin";
 import { useRatings } from "@/hooks/use-ratings";
 import { type Product, won } from "@/lib/products";
 import { stockLabel, stockState, stockStateOf } from "@/lib/stock";
@@ -15,6 +16,7 @@ import { stockLabel, stockState, stockStateOf } from "@/lib/stock";
 /** 상품 카드 그리드 (홈 목록·찜한 상품) */
 export function ProductList({ products }: { products: Product[] }) {
   const { add, adding } = useAddToCart();
+  const origin = useListOrigin();
   const categories = useCategories();
   const ratings = useRatings(products.map((p) => p.id));
   // 검색 결과면 inStock 이 함께 온다. product 목록(검색 503 대체)일 때만 상품별 재고를 읽는다
@@ -41,7 +43,13 @@ export function ProductList({ products }: { products: Product[] }) {
             className="relative flex flex-col overflow-hidden rounded-lg border bg-card text-card-foreground shadow-xs"
           >
             {/* 이미지도 상세로 가지만 이름 링크와 같은 곳이라 탭 순서·읽기에서는 뺀다 */}
-            <Link to={detail} tabIndex={-1} aria-hidden="true" className="relative block">
+            <Link
+              to={detail}
+              state={origin}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="relative block"
+            >
               <ProductImage product={p} decorative className="w-full rounded-none" />
               {p.onSale && state.kind === "soldOut" && (
                 <span className="absolute top-2 left-2 rounded bg-foreground/80 px-2 py-0.5 text-xs font-medium text-background">
@@ -53,7 +61,7 @@ export function ProductList({ products }: { products: Product[] }) {
             <div className="flex flex-1 flex-col gap-1 p-3">
               {category && <span className="text-xs text-muted-foreground">{category}</span>}
               <h3 className="line-clamp-2 font-medium break-words">
-                <Link to={detail} className="hover:underline">
+                <Link to={detail} state={origin} className="hover:underline">
                   {p.name}
                 </Link>
               </h3>
