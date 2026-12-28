@@ -267,6 +267,91 @@ class ElasticsearchProductAdapterTest {
         assertThat(readAll(target, "커피", SearchSort.RELEVANCE, null)).containsExactly(id(93), id(92), id(91));
     }
 
+    // ---- 띄어쓰기와 최신순 (ADR 0062) ----
+
+    @Test
+    void spacingAndSymbols_doNotMatter() {
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "spacing");
+        target.save(product(141, "무선 키보드", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        target.save(product(142, "USB-C 허브", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        target.save(product(143, "키보드 받침", "무선 제품도 됩니다", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        refresh("spacing");
+
+        for (String keyword : List.of("무선키보드", "무선 키보드", "무 선 키보드", "키보드 무선")) {
+            assertThat(readAll(target, keyword, SearchSort.RELEVANCE, null))
+                    .as(keyword)
+                    .containsExactly(id(141));
+        }
+        for (String keyword : List.of("usbc", "USB-C허브", "usb c 허브")) {
+            assertThat(readAll(target, keyword, SearchSort.RELEVANCE, null))
+                    .as(keyword)
+                    .containsExactly(id(142));
+        }
+        assertThat(readAll(target, "무선마우스", SearchSort.RELEVANCE, null)).isEmpty();
+        // 글자와 숫자가 없는 검색어는 전체가 아니라 결과 없음
+        assertThat(readAll(target, "-!", SearchSort.RELEVANCE, null)).isEmpty();
+
+        // 이름을 바꾸면 옛 이름으로는 찾히지 않는다
+        target.save(product(141, "유선 키보드", "", 1_000, true, "2026-12-01T00:00:00Z"), 2);
+        refresh("spacing");
+        assertThat(readAll(target, "무선키보드", SearchSort.RELEVANCE, null)).isEmpty();
+        assertThat(readAll(target, "유선키보드", SearchSort.RELEVANCE, null)).containsExactly(id(141));
+    }
+
+    @Test
+    void newest_isRegistrationOrder_notLastEdit() {
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "newest");
+        for (int n = 151; n <= 153; n++) {
+            target.save(product(n, "상품", "", 1_000, true, "2026-12-01T00:00:00Z"), 1);
+        }
+        // 가장 먼저 등록한 상품의 가격을 고쳐도 앞으로 오지 않는다
+        target.save(product(151, "상품", "", 900, true, "2026-12-20T00:00:00Z"), 2);
+        refresh("newest");
+
+        assertThat(readAll(target, null, SearchSort.NEWEST, null)).containsExactly(id(153), id(152), id(151));
+    }
+
+    /** 이 필드가 없던 색인은 뜰 때 채운다. product_version 이 없는 옛 문서는 건드리지 않아 _version(= LSN)이 그대로다 */
+    @Test
+    void existingProducts_getCompactNameAtStartup() throws InterruptedException {
+        RestClient es = RestClient.create("http://" + ES.getHttpHostAddress());
+        es.put()
+                .uri("/legacy16-v1")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body("""
+                {"aliases": {"legacy16": {}}, "settings": {"index": {"max_ngram_diff": 1}, "analysis": {"tokenizer": {"n": {"type": "ngram",
+                  "min_gram": 1, "max_gram": 2, "token_chars": ["letter", "digit"]}}, "analyzer": {"ngram": {"type": "custom",
+                  "tokenizer": "n", "filter": ["lowercase"]}}}}, "mappings": {"dynamic": "strict", "properties": {
+                  "id": {"type": "keyword"}, "name": {"type": "text", "analyzer": "ngram"},
+                  "description": {"type": "text", "analyzer": "ngram"}, "price": {"type": "long"},
+                  "onSale": {"type": "boolean"}, "updatedAt": {"type": "date"}, "deleted": {"type": "boolean"},
+                  "product_version": {"type": "long", "index": false}}}}
+                """)
+                .retrieve()
+                .toBodilessEntity();
+        String fields = "\"description\":\"\",\"price\":1000,\"onSale\":true,\"updatedAt\":\"2026-11-25T00:00:00Z\"";
+        legacyPut(
+                es,
+                "legacy16",
+                161,
+                "{\"id\":\"" + id(161) + "\",\"name\":\"USB-C 충전기\",\"product_version\":100," + fields + "}",
+                7);
+        legacyPut(es, "legacy16", 162, "{\"id\":\"" + id(162) + "\",\"name\":\"USB-C 선\"," + fields + "}", 100);
+        refresh("legacy16");
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "legacy16");
+
+        List<UUID> found = List.of();
+        for (int i = 0; i < 100 && found.isEmpty(); i++) {
+            found = readAll(target, "usbc충전기", SearchSort.RELEVANCE, null);
+            Thread.sleep(100);
+        }
+        assertThat(found).containsExactly(id(161));
+        assertThat(target.save(product(161, "옛 이름", "", 1, true, "2026-11-25T00:00:00Z"), 100))
+                .isFalse();
+        assertThat(target.save(product(162, "옛 이름", "", 1, true, "2026-11-25T00:00:00Z"), 100))
+                .isFalse();
+    }
+
     @Test
     void lastPage_hasNoCursor_evenWhenFull() {
         SearchPage page = adapter.search(new SearchCriteria(null, null, null, true, null, 0, 4));
@@ -325,8 +410,10 @@ class ElasticsearchProductAdapterTest {
                 .uri("/legacy-v1")
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .body("""
-                {"aliases": {"legacy": {}}, "mappings": {"dynamic": "strict", "properties": {
-                  "id": {"type": "keyword"}, "name": {"type": "text"}, "description": {"type": "text"},
+                {"aliases": {"legacy": {}}, "settings": {"index": {"max_ngram_diff": 1}, "analysis": {"tokenizer": {"n": {"type": "ngram",
+                  "min_gram": 1, "max_gram": 2, "token_chars": ["letter", "digit"]}}, "analyzer": {"ngram": {"type": "custom",
+                  "tokenizer": "n", "filter": ["lowercase"]}}}}, "mappings": {"dynamic": "strict", "properties": {
+                  "id": {"type": "keyword"}, "name": {"type": "text", "analyzer": "ngram"}, "description": {"type": "text"},
                   "price": {"type": "long"}, "onSale": {"type": "boolean"}, "updatedAt": {"type": "date"},
                   "deleted": {"type": "boolean"}}}}
                 """)
@@ -530,8 +617,10 @@ class ElasticsearchProductAdapterTest {
                 .uri("/legacy13-v1")
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .body("""
-                {"aliases": {"legacy13": {}}, "mappings": {"dynamic": "strict", "properties": {
-                  "id": {"type": "keyword"}, "name": {"type": "text"}, "description": {"type": "text"},
+                {"aliases": {"legacy13": {}}, "settings": {"index": {"max_ngram_diff": 1}, "analysis": {"tokenizer": {"n": {"type": "ngram",
+                  "min_gram": 1, "max_gram": 2, "token_chars": ["letter", "digit"]}}, "analyzer": {"ngram": {"type": "custom",
+                  "tokenizer": "n", "filter": ["lowercase"]}}}}, "mappings": {"dynamic": "strict", "properties": {
+                  "id": {"type": "keyword"}, "name": {"type": "text", "analyzer": "ngram"}, "description": {"type": "text"},
                   "price": {"type": "long"}, "onSale": {"type": "boolean"}, "updatedAt": {"type": "date"},
                   "category": {"type": "keyword"}, "imageKey": {"type": "keyword", "index": false},
                   "deleted": {"type": "boolean"}}}}
@@ -540,17 +629,19 @@ class ElasticsearchProductAdapterTest {
                 .toBodilessEntity();
         legacyPut(
                 es,
+                "legacy13",
                 31,
                 "{\"id\":\"" + id(31) + "\",\"name\":\"옛 재고먼저\",\"description\":\"\",\"price\":1000,"
                         + "\"onSale\":true,\"updatedAt\":\"2026-11-25T00:00:00Z\"}",
                 100);
         legacyPut(
                 es,
+                "legacy13",
                 32,
                 "{\"id\":\"" + id(32) + "\",\"name\":\"옛 상품먼저\",\"description\":\"\",\"price\":1000,"
                         + "\"onSale\":true,\"updatedAt\":\"2026-11-25T00:00:00Z\"}",
                 100);
-        legacyPut(es, 33, "{\"id\":\"" + id(33) + "\",\"deleted\":true}", DELETED_FOREVER);
+        legacyPut(es, "legacy13", 33, "{\"id\":\"" + id(33) + "\",\"deleted\":true}", DELETED_FOREVER);
         ElasticsearchProductAdapter legacy = adapter("http://" + ES.getHttpHostAddress(), "legacy13");
         refresh("legacy13");
 
@@ -587,9 +678,9 @@ class ElasticsearchProductAdapterTest {
 
     private static final long DELETED_FOREVER = ElasticsearchProductAdapter.DELETED_FOREVER_VERSION;
 
-    private static void legacyPut(RestClient es, long n, String doc, long version) {
+    private static void legacyPut(RestClient es, String index, long n, String doc, long version) {
         es.put()
-                .uri("/legacy13/_doc/" + id(n) + "?version=" + version + "&version_type=external")
+                .uri("/" + index + "/_doc/" + id(n) + "?version=" + version + "&version_type=external")
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .body(doc)
                 .retrieve()
