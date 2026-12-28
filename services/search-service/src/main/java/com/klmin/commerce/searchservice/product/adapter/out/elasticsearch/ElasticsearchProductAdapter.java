@@ -6,6 +6,7 @@ import com.klmin.commerce.searchservice.product.application.port.out.ProductInde
 import com.klmin.commerce.searchservice.product.application.port.out.ProductRatingIndexPort;
 import com.klmin.commerce.searchservice.product.application.port.out.ProductSearchPort;
 import com.klmin.commerce.searchservice.product.application.port.out.StockAvailabilityIndexPort;
+import com.klmin.commerce.searchservice.product.domain.SearchCategory;
 import com.klmin.commerce.searchservice.product.domain.SearchCriteria;
 import com.klmin.commerce.searchservice.product.domain.SearchPage;
 import com.klmin.commerce.searchservice.product.domain.SearchableProduct;
@@ -13,6 +14,7 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -396,25 +398,31 @@ class ElasticsearchProductAdapter
     }
 
     /**
-     * 관련도: 이름에 검색어가 그대로 이어져 있으면(띄어쓰기·기호는 달라도 된다) 3, 이름에 모든 글자 조각이 있으면 2, 설명에 있으면 1 을 더한다.
+     * 관련도: 이름에 검색어가 그대로 이어져 있으면(띄어쓰기·기호는 달라도 된다) 3, 이름에 모든 글자 조각이 있으면 2,
+     * 단어마다 이름이나 카테고리에 있으면 1 을 더한다. 설명은 찾지 않는다 (ADR 0063).
      * ES 기본 점수(BM25)는 다른 문서를 쓰기만 해도 조금씩 바뀌어, 이어 읽을 때 같은 점수의 상품을 통째로 건너뛸 수 있다.
      * 문서 자신만 보고 정하는 점수라 다른 상품이 바뀌어도 그대로다 (ADR 0060)
      */
     private static Map<String, Object> relevance(String keyword) {
-        Map<String, Object> allGrams = Map.of("query", keyword, "operator", "and");
         List<Object> inOrder = List.of(
                 Map.of("match_phrase", Map.of("name", keyword)),
                 Map.of("match_phrase", Map.of("name_compact", compact(keyword))));
-        return Map.of(
-                "bool",
-                Map.of(
-                        "should",
-                        List.of(
-                                constantScore(3, Map.of("bool", Map.of("should", inOrder))),
-                                constantScore(2, Map.of("match", Map.of("name", allGrams))),
-                                constantScore(1, Map.of("match", Map.of("description", allGrams)))),
-                        "minimum_should_match",
-                        1));
+        List<Object> everyWord = Arrays.stream(keyword.split("\\s+"))
+                .<Object>map(word -> anyOf(List.of(
+                        nameHasAllGrams(word), Map.of("terms", Map.of("category", SearchCategory.codesNamed(word))))))
+                .toList();
+        return anyOf(List.of(
+                constantScore(3, anyOf(inOrder)),
+                constantScore(2, nameHasAllGrams(keyword)),
+                constantScore(1, Map.of("bool", Map.of("filter", everyWord)))));
+    }
+
+    private static Map<String, Object> anyOf(List<Object> queries) {
+        return Map.of("bool", Map.of("should", queries, "minimum_should_match", 1));
+    }
+
+    private static Map<String, Object> nameHasAllGrams(String text) {
+        return Map.of("match", Map.of("name", Map.of("query", text, "operator", "and")));
     }
 
     private static String compact(String text) {
