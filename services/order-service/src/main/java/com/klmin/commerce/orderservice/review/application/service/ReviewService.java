@@ -15,6 +15,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuer
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.application.port.out.ReviewPort;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewCursor;
 import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Clock;
@@ -59,7 +60,23 @@ class ReviewService implements ReadReviewsUseCase, MyReviewUseCase, ModerateRevi
     @Override
     @Transactional(readOnly = true)
     public ReviewResult.Page reviews(UUID productId, ReviewSort sort, ReviewPageQuery query) {
-        return page(query, (offset, limit) -> reviews.findVisible(productId, sort, offset, limit));
+        if (sort != ReviewSort.LATEST) {
+            if (query.cursor() != null) {
+                throw new DomainValidationException("cursor is only for sort=latest");
+            }
+            return page(query, (offset, limit) -> reviews.findVisible(productId, sort, offset, limit));
+        }
+        ReviewCursor after = query.cursor() == null ? null : ReviewCursor.parse(query.cursor());
+        ReviewResult.Page page = page(
+                query,
+                (offset, limit) -> after == null
+                        ? reviews.findVisible(productId, sort, offset, limit)
+                        : reviews.findLatestAfter(productId, after, limit));
+        if (!page.hasNext()) {
+            return page;
+        }
+        ReviewResult last = page.items().getLast();
+        return new ReviewResult.Page(page.items(), true, new ReviewCursor(last.createdAt(), last.id()).value());
     }
 
     @Override

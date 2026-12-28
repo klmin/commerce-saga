@@ -1,6 +1,6 @@
 # release 워크플로가 쓴다 (release/eks 에만 있다, scripts/release-plan.sh). 손으로 고치지 않는다
 # 이미지마다 마지막으로 다시 빌드된 main 커밋. 이번에 안 바뀐 이미지는 이전 태그 그대로 → 그 Deployment 는 롤링하지 않는다
-releasedCommit: 1f76798e4cd67a788539d89002dea0016fb7eb45
+releasedCommit: cf6582858541db040de4ffa9621641f7a46fb9b0
 commerceValues:
   image:
     tags:
@@ -8,13 +8,13 @@ commerceValues:
       product-service: 619c95a1b49e4ce717159af6074ef559f7b67448
       search-service: e073e47b07e33edeb42bc36509c5001507cb5393
       coupon-service: a452034538fcd92be6ff381b61372b6cbf7db9b7
-      order-service: a3705d453868b31f4744f02819126b15d6dca640
+      order-service: cf6582858541db040de4ffa9621641f7a46fb9b0
       inventory-service: 619c95a1b49e4ce717159af6074ef559f7b67448
       point-service: 713549148cbe1b26c74c92413b48e59d0269fe08
       payment-service: 713549148cbe1b26c74c92413b48e59d0269fe08
       notification-service: 713549148cbe1b26c74c92413b48e59d0269fe08
       gateway: b44c812f78b796f71f200051e20dcd3653ddfda0
-      web: 1f76798e4cd67a788539d89002dea0016fb7eb45
+      web: cf6582858541db040de4ffa9621641f7a46fb9b0
       admin: 1f76798e4cd67a788539d89002dea0016fb7eb45
       auth: 1f76798e4cd67a788539d89002dea0016fb7eb45
       connect: f7246c71529a262e159657ee6283e3964a5639fa

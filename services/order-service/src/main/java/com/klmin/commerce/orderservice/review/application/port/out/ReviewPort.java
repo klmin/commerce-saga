@@ -3,6 +3,7 @@ package com.klmin.commerce.orderservice.review.application.port.out;
 import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewCursor;
 import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
@@ -16,6 +17,9 @@ public interface ReviewPort {
     List<RatingResult> ratings(Set<UUID> productIds);
 
     List<ReviewResult> findVisible(UUID productId, ReviewSort sort, long offset, int limit);
+
+    /** 최신순으로 그 자리 다음부터 */
+    List<ReviewResult> findLatestAfter(UUID productId, ReviewCursor after, int limit);
 
     List<ReviewResult> findAll(long offset, int limit);
 

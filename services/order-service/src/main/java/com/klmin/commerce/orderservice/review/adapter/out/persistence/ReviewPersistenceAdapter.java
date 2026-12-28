@@ -4,6 +4,7 @@ import com.klmin.commerce.orderservice.review.application.port.in.RatingResult;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.application.port.out.ReviewPort;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
+import com.klmin.commerce.orderservice.review.domain.ReviewCursor;
 import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.sql.ResultSet;
@@ -59,6 +60,20 @@ class ReviewPersistenceAdapter implements ReviewPort {
                         + " order by " + (sort == ReviewSort.HELPFUL ? "helpful desc, " : "")
                         + "created_at desc, id limit ? offset ?")
                 .params(productId, limit, offset)
+                .query(ReviewPersistenceAdapter::review)
+                .list();
+    }
+
+    // idx_reviews_product_id_created_at 을 그 자리부터 읽는다. 같은 시각이면 id 오름차순이라 부등호가 엇갈린다
+    @Override
+    public List<ReviewResult> findLatestAfter(UUID productId, ReviewCursor after, int limit) {
+        return jdbc.sql("select " + COLUMNS + " from reviews where product_id = :productId and body <> ''"
+                        + " and hidden_at is null and created_at <= :at and (created_at < :at or id > :id)"
+                        + " order by created_at desc, id limit :limit")
+                .param("productId", productId)
+                .param("at", Timestamp.from(after.createdAt()))
+                .param("id", after.id())
+                .param("limit", limit)
                 .query(ReviewPersistenceAdapter::review)
                 .list();
     }
