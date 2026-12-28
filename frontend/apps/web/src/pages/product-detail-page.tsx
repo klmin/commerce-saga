@@ -18,6 +18,7 @@ import { RestockButton } from "@/components/restock-button";
 import { WishButton } from "@/components/wish-button";
 import { useAddToCart } from "@/hooks/use-add-to-cart";
 import { useCategories } from "@/hooks/use-categories";
+import { useListOrigin } from "@/hooks/use-list-origin";
 import { useRecordRecent } from "@/hooks/use-recent-products";
 import { categoryUrl } from "@/lib/search";
 import { MAX_QUANTITY, parseQuantity } from "@/lib/orders/order-input";
@@ -154,6 +155,7 @@ function Detail({ product }: { product: Product }) {
 
 export function ProductDetailPage() {
   const { productId: raw = "" } = useParams();
+  const origin = useListOrigin();
   const valid = isProductId(raw);
   const productId = raw.toLowerCase();
   const product = useQuery({
@@ -169,7 +171,7 @@ export function ProductDetailPage() {
   return (
     <Page title={product.data?.name} wide>
       <Button variant="ghost" size="sm" asChild className="self-start">
-        <Link to="/">← 상품 목록</Link>
+        <Link to={{ pathname: "/", search: origin?.listSearch }}>← 상품 목록</Link>
       </Button>
       {product.isError ? (
         <LoadError error={product.error} retry={() => product.refetch()} />
@@ -177,7 +179,8 @@ export function ProductDetailPage() {
         <FormSkeleton fields={4} />
       ) : (
         <>
-          <Detail product={product.data} />
+          {/* 다른 상품으로 넘어가면 앞 상품의 수량·오류를 남기지 않는다 */}
+          <Detail key={`detail-${productId}`} product={product.data} />
           <ProductDetailInfo productId={productId} />
           <ProductReviews key={productId} productId={productId} />
           <RecentProducts exclude={productId} />
