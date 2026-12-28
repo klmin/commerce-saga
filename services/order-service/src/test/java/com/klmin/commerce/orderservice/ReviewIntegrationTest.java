@@ -18,7 +18,6 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
-import com.klmin.commerce.orderservice.review.domain.ReviewCursor;
 import com.klmin.commerce.orderservice.review.domain.ReviewReply;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
@@ -148,16 +147,25 @@ class ReviewIntegrationTest {
 
         List<UUID> rest = new ArrayList<>();
         while (page.hasNext()) {
-            ReviewResult last = page.items().getLast();
-            ReviewCursor after = ReviewCursor.parse(new ReviewCursor(last.createdAt(), last.id()).value());
-            page = reviews.reviews(product, ReviewSort.LATEST, new ReviewPageQuery(0, 2, after));
+            page = reviews.reviews(product, ReviewSort.LATEST, new ReviewPageQuery(0, 2, page.nextCursor()));
             page.items().forEach(r -> rest.add(r.userId()));
         }
         assertThat(rest).containsExactlyElementsOf(all.subList(2, 7));
 
-        ReviewPageQuery cursor = new ReviewPageQuery(0, 2, new ReviewCursor(Instant.EPOCH, me));
-        assertThatThrownBy(() -> reviews.reviews(product, ReviewSort.HELPFUL, cursor))
+        assertThat(page.nextCursor()).isNull();
+    }
+
+    @Test
+    void 깨진_cursor_와_도움순의_cursor_는_거절한다() {
+        String at = Instant.EPOCH.toString();
+        ReviewPageQuery valid = new ReviewPageQuery(0, 2, at + "_" + me);
+        assertThat(reviews.reviews(product, ReviewSort.LATEST, valid).items()).isEmpty();
+        assertThatThrownBy(() -> reviews.reviews(product, ReviewSort.HELPFUL, valid))
                 .isInstanceOf(DomainValidationException.class);
+        for (String broken : List.of("x", "x_" + me, at + "_x", at + "_" + me + "_1", Instant.MAX + "_" + me)) {
+            assertThatThrownBy(() -> reviews.reviews(product, ReviewSort.LATEST, new ReviewPageQuery(0, 2, broken)))
+                    .isInstanceOf(DomainValidationException.class);
+        }
     }
 
     @Test

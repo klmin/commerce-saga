@@ -8,7 +8,6 @@ import com.klmin.commerce.orderservice.review.application.port.in.ReadReviewsUse
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewPageQuery;
 import com.klmin.commerce.orderservice.review.application.port.in.ReviewResult;
 import com.klmin.commerce.orderservice.review.domain.ReviewContent;
-import com.klmin.commerce.orderservice.review.domain.ReviewCursor;
 import com.klmin.commerce.orderservice.review.domain.ReviewSort;
 import java.time.Instant;
 import java.util.List;
@@ -51,19 +50,13 @@ class ReviewController {
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        ReviewSort order = ReviewSort.parse(sort);
-        ReviewCursor after = cursor == null || cursor.isBlank() ? null : ReviewCursor.parse(cursor);
-        ReviewResult.Page found = reviews.reviews(productId, order, new ReviewPageQuery(page, size, after));
-        String nextCursor = null;
-        if (order == ReviewSort.LATEST && found.hasNext()) {
-            ReviewResult last = found.items().getLast();
-            nextCursor = new ReviewCursor(last.createdAt(), last.id()).value();
-        }
+        ReviewResult.Page found =
+                reviews.reviews(productId, ReviewSort.parse(sort), new ReviewPageQuery(page, size, cursor));
         return new ProductReviewsResponse(
                 RatingResponse.from(reviews.rating(productId)),
                 found.items().stream().map(ReviewResponse::from).toList(),
                 found.hasNext(),
-                nextCursor);
+                found.nextCursor());
     }
 
     /** 상품 목록에 붙일 평점. 평가가 없는 상품은 빠진다 */
