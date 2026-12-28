@@ -50,6 +50,16 @@ class SearchCriteriaTest {
     }
 
     @Test
+    void cursor_isNotUsedWithPage() {
+        assertThat(new SearchCriteria(null, null, null, true, null, 0, 20, null, false, " abc ").cursor())
+                .isEqualTo("abc");
+        assertThat(new SearchCriteria(null, null, null, true, null, 1, 20, null, false, "").cursor())
+                .isNull();
+        assertThatThrownBy(() -> new SearchCriteria(null, null, null, true, null, 1, 20, null, false, "abc"))
+                .isInstanceOf(DomainValidationException.class);
+    }
+
+    @Test
     void parsesSort() {
         assertThat(SearchSort.parse("price-asc")).isEqualTo(SearchSort.PRICE_ASC);
         assertThat(SearchSort.parse("rating")).isEqualTo(SearchSort.RATING);

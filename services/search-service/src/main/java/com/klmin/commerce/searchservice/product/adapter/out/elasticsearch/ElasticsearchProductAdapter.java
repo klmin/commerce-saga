@@ -269,13 +269,25 @@ class ElasticsearchProductAdapter
         try {
             ensureIndex();
             Response response = call(HttpMethod.POST, "/" + alias + "/_search", searchBody(criteria));
+            // 조건은 모두 검사한 값이라, cursor 가 있을 때의 400 은 손댄 cursor(값의 수·타입이 다름)다
+            if (response.status == 400 && criteria.cursor() != null) {
+                throw SearchAfterCursor.invalid();
+            }
             if (response.status != 200) {
                 throw new SearchStoreUnavailableException("search returned " + response.status, null);
             }
             JsonNode hits = json.readTree(response.body).path("hits");
             List<SearchableProduct> items = new ArrayList<>();
             Set<UUID> inStock = new HashSet<>();
+            JsonNode last = null;
+            boolean hasNext = false;
             for (JsonNode hit : hits.path("hits")) {
+                // 하나 더 읽어 온 상품: 다음 쪽이 있다는 표시로만 쓴다
+                if (items.size() == criteria.size()) {
+                    hasNext = true;
+                    break;
+                }
+                last = hit;
                 JsonNode s = hit.path("_source");
                 UUID id = UUID.fromString(s.path("id").asString());
                 items.add(new SearchableProduct(
@@ -292,7 +304,8 @@ class ElasticsearchProductAdapter
                     inStock.add(id);
                 }
             }
-            return new SearchPage(items, hits.path("total").path("value").longValue(), inStock);
+            String nextCursor = hasNext ? SearchAfterCursor.encode(json, criteria.sort(), last.path("sort")) : null;
+            return new SearchPage(items, hits.path("total").path("value").longValue(), inStock, nextCursor);
         } catch (RestClientException | IllegalStateException | JacksonException e) {
             throw new SearchStoreUnavailableException("검색 저장소 응답 없음", e);
         }
@@ -301,9 +314,7 @@ class ElasticsearchProductAdapter
     private Map<String, Object> searchBody(SearchCriteria c) {
         List<Object> must = new ArrayList<>();
         if (c.keyword() != null) {
-            must.add(Map.of(
-                    "multi_match",
-                    Map.of("query", c.keyword(), "fields", List.of("name^3", "description"), "operator", "and")));
+            must.add(relevance(c.keyword()));
         }
         List<Object> filter = new ArrayList<>();
         // 삭제 표시 문서(tombstone)는 늘 뺀다
@@ -343,19 +354,51 @@ class ElasticsearchProductAdapter
                     case PRICE_DESC -> List.of(Map.of("price", "desc"), Map.of("id", "asc"));
                     case NEWEST -> List.of(Map.of("updatedAt", "desc"), Map.of("id", "asc"));
                     case RATING ->
-                        List.of(lastIfMissing("rating_score"), lastIfMissing("rating_count"), Map.of("id", "asc"));
+                        List.of(unratedLast("rating_score"), unratedLast("rating_count"), Map.of("id", "asc"));
                     case REVIEWS ->
-                        List.of(lastIfMissing("rating_count"), lastIfMissing("rating_score"), Map.of("id", "asc"));
+                        List.of(unratedLast("rating_count"), unratedLast("rating_score"), Map.of("id", "asc"));
                 });
-        body.put("from", c.from());
-        body.put("size", c.size());
+        // 다음 쪽이 있는지 알려고 하나 더 읽는다. page 로 읽을 때는 ES 의 창(from + size) 안에서만
+        if (c.cursor() != null) {
+            body.put("search_after", SearchAfterCursor.decode(json, c.sort(), c.cursor()));
+            body.put("size", c.size() + 1);
+        } else {
+            body.put("from", c.from());
+            body.put("size", Math.min(c.size() + 1, SearchCriteria.MAX_WINDOW - c.from()));
+        }
         body.put("track_total_hits", true);
         return body;
     }
 
-    /** 큰 값부터. 리뷰가 없는 상품은 맨 뒤 (ADR 0054) */
-    private static Map<String, Object> lastIfMissing(String field) {
-        return Map.of(field, Map.of("order", "desc", "missing", "_last"));
+    /**
+     * 관련도: 이름에 검색어가 그대로 이어져 있으면 3, 이름에 모든 글자 조각이 있으면 2, 설명에 있으면 1 을 더한다.
+     * ES 기본 점수(BM25)는 다른 문서를 쓰기만 해도 조금씩 바뀌어, 이어 읽을 때 같은 점수의 상품을 통째로 건너뛸 수 있다.
+     * 문서 자신만 보고 정하는 점수라 다른 상품이 바뀌어도 그대로다 (ADR 0060)
+     */
+    private static Map<String, Object> relevance(String keyword) {
+        Map<String, Object> allGrams = Map.of("query", keyword, "operator", "and");
+        return Map.of(
+                "bool",
+                Map.of(
+                        "should",
+                        List.of(
+                                constantScore(3, Map.of("match_phrase", Map.of("name", keyword))),
+                                constantScore(2, Map.of("match", Map.of("name", allGrams))),
+                                constantScore(1, Map.of("match", Map.of("description", allGrams)))),
+                        "minimum_should_match",
+                        1));
+    }
+
+    private static Map<String, Object> constantScore(int score, Map<String, Object> query) {
+        return Map.of("constant_score", Map.of("filter", query, "boost", score));
+    }
+
+    /**
+     * 큰 값부터. 리뷰가 없는 상품은 0 으로 보아 맨 뒤 (ADR 0054). {@code _last} 를 쓰지 않는 것은 그 정렬 값이 JSON 숫자가 아닌
+     * 무한대라 cursor 로 되돌려 보내기 어려워서다. 별점은 1점부터라 0 과 겹치지 않는다
+     */
+    private static Map<String, Object> unratedLast(String field) {
+        return Map.of(field, Map.of("order", "desc", "missing", 0));
     }
 
     /** 별칭이 없으면 {@code <별칭>-v1} 을 만들고 별칭을 건다. 이미 있으면(다른 인스턴스가 만듦) 그대로 쓰고, 나중에 더한 필드를 매핑에 넣는다(멱등) */

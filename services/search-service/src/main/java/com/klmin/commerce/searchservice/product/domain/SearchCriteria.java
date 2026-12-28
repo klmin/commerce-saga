@@ -1,7 +1,6 @@
 package com.klmin.commerce.searchservice.product.domain;
 
 import com.klmin.commerce.searchservice.common.error.DomainValidationException;
-
 import java.util.regex.Pattern;
 
 /**
@@ -16,12 +15,43 @@ import java.util.regex.Pattern;
  * @param size       1~{@value #MAX_SIZE}. 앞에서부터 {@value #MAX_WINDOW}건까지만 넘겨 볼 수 있다
  * @param category   카테고리 코드 (없으면 전체, ADR 0021). 없는 코드면 결과가 비어 있다
  * @param inStockOnly 살 수 있는 상품만 (ADR 0025). 재고 정보가 없는 상품은 품절로 본다
+ * @param cursor     앞 쪽 결과의 {@link SearchPage#nextCursor()} (첫 쪽이면 null, ADR 0060). page 와 함께 쓰지 않는다.
+ *                   깊이 제한이 없고, 넘기는 사이 앞쪽 상품이 빠지거나 끼어도 밀리지 않는다
  */
-public record SearchCriteria(String keyword, Long minPrice, Long maxPrice, boolean onSaleOnly, SearchSort sort,
-                             int page, int size, String category, boolean inStockOnly) {
+public record SearchCriteria(
+        String keyword,
+        Long minPrice,
+        Long maxPrice,
+        boolean onSaleOnly,
+        SearchSort sort,
+        int page,
+        int size,
+        String category,
+        boolean inStockOnly,
+        String cursor) {
 
-    public SearchCriteria(String keyword, Long minPrice, Long maxPrice, boolean onSaleOnly, SearchSort sort,
-                          int page, int size, String category) {
+    public SearchCriteria(
+            String keyword,
+            Long minPrice,
+            Long maxPrice,
+            boolean onSaleOnly,
+            SearchSort sort,
+            int page,
+            int size,
+            String category,
+            boolean inStockOnly) {
+        this(keyword, minPrice, maxPrice, onSaleOnly, sort, page, size, category, inStockOnly, null);
+    }
+
+    public SearchCriteria(
+            String keyword,
+            Long minPrice,
+            Long maxPrice,
+            boolean onSaleOnly,
+            SearchSort sort,
+            int page,
+            int size,
+            String category) {
         this(keyword, minPrice, maxPrice, onSaleOnly, sort, page, size, category, false);
     }
 
@@ -29,6 +59,7 @@ public record SearchCriteria(String keyword, Long minPrice, Long maxPrice, boole
     public static final int MAX_SIZE = 100;
     /** Elasticsearch 기본 max_result_window */
     public static final int MAX_WINDOW = 10_000;
+
     private static final Pattern CATEGORY = Pattern.compile("[a-z][a-z0-9-]{0,29}");
 
     public SearchCriteria {
@@ -55,14 +86,18 @@ public record SearchCriteria(String keyword, Long minPrice, Long maxPrice, boole
         if (((long) page + 1) * size > MAX_WINDOW) {
             throw new DomainValidationException("앞에서부터 " + MAX_WINDOW + "건까지만 볼 수 있습니다. 검색어를 좁혀 주세요");
         }
+        cursor = cursor == null || cursor.isBlank() ? null : cursor.trim();
+        if (cursor != null && page > 0) {
+            throw new DomainValidationException("cursor 와 page 는 함께 쓸 수 없습니다");
+        }
         category = category == null || category.isBlank() ? null : category.trim();
         if (category != null && !CATEGORY.matcher(category).matches()) {
             throw new DomainValidationException("카테고리 코드 형식이 아닙니다");
         }
     }
 
-    public SearchCriteria(String keyword, Long minPrice, Long maxPrice, boolean onSaleOnly, SearchSort sort,
-                          int page, int size) {
+    public SearchCriteria(
+            String keyword, Long minPrice, Long maxPrice, boolean onSaleOnly, SearchSort sort, int page, int size) {
         this(keyword, minPrice, maxPrice, onSaleOnly, sort, page, size, null);
     }
 
