@@ -1,12 +1,12 @@
 # release 워크플로가 쓴다 (release/eks 에만 있다, scripts/release-plan.sh). 손으로 고치지 않는다
 # 이미지마다 마지막으로 다시 빌드된 main 커밋. 이번에 안 바뀐 이미지는 이전 태그 그대로 → 그 Deployment 는 롤링하지 않는다
-releasedCommit: cf6582858541db040de4ffa9621641f7a46fb9b0
+releasedCommit: d5ce0edf64be436ca957d69d975226784580685c
 commerceValues:
   image:
     tags:
       auth-service: b44c812f78b796f71f200051e20dcd3653ddfda0
       product-service: 619c95a1b49e4ce717159af6074ef559f7b67448
-      search-service: e073e47b07e33edeb42bc36509c5001507cb5393
+      search-service: d5ce0edf64be436ca957d69d975226784580685c
       coupon-service: a452034538fcd92be6ff381b61372b6cbf7db9b7
       order-service: cf6582858541db040de4ffa9621641f7a46fb9b0
       inventory-service: 619c95a1b49e4ce717159af6074ef559f7b67448

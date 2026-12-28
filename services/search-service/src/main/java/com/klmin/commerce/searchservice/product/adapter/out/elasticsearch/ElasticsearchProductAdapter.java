@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -77,6 +78,7 @@ class ElasticsearchProductAdapter
                 "properties": {
                   "id": { "type": "keyword" },
                   "name": { "type": "text", "analyzer": "ngram", "fields": { "keyword": { "type": "keyword" } } },
+                  "name_compact": { "type": "text", "analyzer": "ngram" },
                   "description": { "type": "text", "analyzer": "ngram" },
                   "price": { "type": "long" },
                   "onSale": { "type": "boolean" },
@@ -96,12 +98,13 @@ class ElasticsearchProductAdapter
             """;
 
     /**
-     * 나중에 더한 필드: 후속 9-3 (ADR 0021), 후속 13-2 (ADR 0025), 평점 (ADR 0054). 필드 추가는 기존 색인에 바로 된다
+     * 나중에 더한 필드: 후속 9-3 (ADR 0021), 후속 13-2 (ADR 0025), 평점 (ADR 0054), 붙여 쓴 이름 (ADR 0062). 필드 추가는 기존 색인에 바로 된다
      * ({@code PUT _mapping}, 같은 정의면 그대로 성공). 이 필드 전에 만든 색인도 시작할 때 한 번 더한다
      */
     private static final String ADDED_FIELDS = """
             {
               "properties": {
+                "name_compact": { "type": "text", "analyzer": "ngram" },
                 "category": { "type": "keyword" },
                 "imageKey": { "type": "keyword", "index": false },
                 "product_version": { "type": "long", "index": false },
@@ -116,7 +119,7 @@ class ElasticsearchProductAdapter
 
     /** 상품 필드 (재고 필드와 버전 필드는 빼고). 삭제 표시 때 지운다 */
     private static final List<String> PRODUCT_FIELDS =
-            List.of("name", "description", "price", "onSale", "updatedAt", "category", "imageKey");
+            List.of("name", "name_compact", "description", "price", "onSale", "updatedAt", "category", "imageKey");
 
     /**
      * 옛 문서(외부 버전으로 쓴 문서: product_version 이 없고 상품 필드나 삭제 표시가 있음)면 지금 _version(= 그 문서의 LSN)을
@@ -152,6 +155,26 @@ class ElasticsearchProductAdapter
             s.id = params.id;
             s.in_stock = params.inStock;
             s.stock_version = params.version;
+            """;
+
+    /** 이름에서 글자와 숫자만 남긴 것. 검색어도 같게 바꿔 띄어쓰기·기호가 달라도 찾는다 (ADR 0062) */
+    private static final Pattern NOT_LETTER_OR_DIGIT = Pattern.compile("[^\\p{L}\\p{N}]+");
+
+    /**
+     * name_compact 가 생기기 전에 색인한 상품을 채운다. product_version 이 없는 옛 문서는 빼 둔다: 쓰면 _version 이 올라
+     * {@link #MIGRATE_LEGACY} 가 옮겨 적을 LSN 을 잃는다. 그 문서는 다음 상품 변경 때 채워지고 그때까지도 name 으로는 찾힌다
+     */
+    private static final String FILL_NAME_COMPACT = """
+            {
+              "query": { "bool": {
+                "filter": [ { "exists": { "field": "name" } }, { "exists": { "field": "product_version" } } ],
+                "must_not": [ { "exists": { "field": "name_compact" } } ]
+              } },
+              "script": {
+                "lang": "painless",
+                "source": "ctx._source.name_compact = /[^\\\\p{L}\\\\p{N}]+/.matcher(ctx._source.name).replaceAll('')"
+              }
+            }
             """;
 
     /** 평점 이벤트: rating_version 보다 클 때만 평점 필드를 바꾼다. 리뷰가 없어지면 평균을 지워 별점순에서 맨 뒤로 보낸다 */
@@ -194,6 +217,7 @@ class ElasticsearchProductAdapter
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("id", product.id().toString());
         doc.put("name", product.name());
+        doc.put("name_compact", compact(product.name()));
         doc.put("description", product.description());
         doc.put("price", product.price());
         doc.put("onSale", product.onSale());
@@ -352,7 +376,8 @@ class ElasticsearchProductAdapter
                     case RELEVANCE -> List.of(Map.of("_score", "desc"), Map.of("id", "asc"));
                     case PRICE_ASC -> List.of(Map.of("price", "asc"), Map.of("id", "asc"));
                     case PRICE_DESC -> List.of(Map.of("price", "desc"), Map.of("id", "asc"));
-                    case NEWEST -> List.of(Map.of("updatedAt", "desc"), Map.of("id", "asc"));
+                    // 상품 id 는 UUIDv7 이라 id 순이 등록한 순서다 (ADR 0062)
+                    case NEWEST -> List.of(Map.of("id", "desc"));
                     case RATING ->
                         List.of(unratedLast("rating_score"), unratedLast("rating_count"), Map.of("id", "asc"));
                     case REVIEWS ->
@@ -371,22 +396,29 @@ class ElasticsearchProductAdapter
     }
 
     /**
-     * 관련도: 이름에 검색어가 그대로 이어져 있으면 3, 이름에 모든 글자 조각이 있으면 2, 설명에 있으면 1 을 더한다.
+     * 관련도: 이름에 검색어가 그대로 이어져 있으면(띄어쓰기·기호는 달라도 된다) 3, 이름에 모든 글자 조각이 있으면 2, 설명에 있으면 1 을 더한다.
      * ES 기본 점수(BM25)는 다른 문서를 쓰기만 해도 조금씩 바뀌어, 이어 읽을 때 같은 점수의 상품을 통째로 건너뛸 수 있다.
      * 문서 자신만 보고 정하는 점수라 다른 상품이 바뀌어도 그대로다 (ADR 0060)
      */
     private static Map<String, Object> relevance(String keyword) {
         Map<String, Object> allGrams = Map.of("query", keyword, "operator", "and");
+        List<Object> inOrder = List.of(
+                Map.of("match_phrase", Map.of("name", keyword)),
+                Map.of("match_phrase", Map.of("name_compact", compact(keyword))));
         return Map.of(
                 "bool",
                 Map.of(
                         "should",
                         List.of(
-                                constantScore(3, Map.of("match_phrase", Map.of("name", keyword))),
+                                constantScore(3, Map.of("bool", Map.of("should", inOrder))),
                                 constantScore(2, Map.of("match", Map.of("name", allGrams))),
                                 constantScore(1, Map.of("match", Map.of("description", allGrams)))),
                         "minimum_should_match",
                         1));
+    }
+
+    private static String compact(String text) {
+        return NOT_LETTER_OR_DIGIT.matcher(text).replaceAll("");
     }
 
     private static Map<String, Object> constantScore(int score, Map<String, Object> query) {
@@ -427,7 +459,21 @@ class ElasticsearchProductAdapter
             if (mapping.status != 200) {
                 throw new IllegalStateException("검색 색인 필드 추가 실패: " + mapping.status + " " + mapping.body);
             }
+            if (alias.status == 200) {
+                fillNameCompact();
+            }
             indexReady = true;
+        }
+    }
+
+    /** 끝나기를 기다리지 않는다(상품이 많으면 오래 걸린다). 못 채워도 검색은 되므로 로그만 남기고, 다음에 뜰 때 다시 채운다 */
+    private void fillNameCompact() {
+        Response started = call(
+                HttpMethod.POST,
+                "/" + alias + "/_update_by_query?conflicts=proceed&refresh=true&wait_for_completion=false",
+                json.readValue(FILL_NAME_COMPACT, Map.class));
+        if (started.status != 200) {
+            log.warn("name_compact 채우기를 시작하지 못함: {} {}", started.status, started.body);
         }
     }
 
