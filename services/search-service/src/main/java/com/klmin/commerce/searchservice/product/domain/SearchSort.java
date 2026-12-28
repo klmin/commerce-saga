@@ -12,7 +12,9 @@ public enum SearchSort {
     /** 별점의 평균이 높은 순. 같으면 리뷰가 많은 순 */
     RATING,
     /** 리뷰가 많은 순(별점만 남긴 것 포함). 같으면 별점순 */
-    REVIEWS;
+    REVIEWS,
+    /** 최근 판매 수량이 많은 순 (ADR 0064). 같으면 리뷰가 많은 순 */
+    SALES;
 
     /** 비었으면 관련도순. 대소문자·하이픈 무시 (예: price-asc) */
     public static SearchSort parse(String value) {
@@ -23,7 +25,7 @@ public enum SearchSort {
             return valueOf(value.trim().toUpperCase(Locale.ROOT).replace('-', '_'));
         } catch (IllegalArgumentException e) {
             throw new DomainValidationException(
-                    "정렬은 relevance, price-asc, price-desc, newest, rating, reviews 중 하나입니다: " + value);
+                    "정렬은 relevance, price-asc, price-desc, newest, rating, reviews, sales 중 하나입니다: " + value);
         }
     }
 }

@@ -132,7 +132,8 @@ services:
         # product.cdc.products: products 테이블 CDC(검색용, ADR 0010). 키가 상품 id
         # inventory.events: 재고 "살 수 있음 ↔ 품절" 전환(검색 품절 표시, ADR 0025). 키가 상품 id
         # review.events: 상품 평점 합계(검색 별점순, ADR 0054). 키가 상품 id
-        for t in inventory.command inventory.reply inventory.events review.events point.command point.reply payment.command payment.reply payment.events coupon.command coupon.reply order.events auth.events product.cdc.products inventory.command.DLT inventory.reply.DLT inventory.events.DLT review.events.DLT point.command.DLT point.reply.DLT payment.command.DLT payment.reply.DLT payment.events.DLT coupon.command.DLT coupon.reply.DLT order.events.DLT auth.events.DLT product.cdc.products.DLT; do
+        # sales.events: 상품의 최근 판매 수량(검색 판매순, ADR 0064). 키가 상품 id
+        for t in inventory.command inventory.reply inventory.events review.events sales.events point.command point.reply payment.command payment.reply payment.events coupon.command coupon.reply order.events auth.events product.cdc.products inventory.command.DLT inventory.reply.DLT inventory.events.DLT review.events.DLT sales.events.DLT point.command.DLT point.reply.DLT payment.command.DLT payment.reply.DLT payment.events.DLT coupon.command.DLT coupon.reply.DLT order.events.DLT auth.events.DLT product.cdc.products.DLT; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$t" --partitions 3 --replication-factor 1
         done
         # Debezium 커넥터 heartbeat (heartbeat.interval.ms). 트래픽이 없는 DB 의 slot 위치를 앞으로 옮긴다 (시나리오 5)

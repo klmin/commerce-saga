@@ -70,6 +70,12 @@ order:
   # 완료 후 취소·반품(부분·전체)을 받는 기간. 완료 시각부터 센다 (ADR 0024, 청약철회 7일)
   cancel:
     return-window: ${ORDER_RETURN_WINDOW:7d}
+  # 상품의 최근 판매 수량을 세어 바뀐 것만 sales.events 로 알린다 (검색 판매순, ADR 0064). 기간 안의 주문을 모두 세므로 자주 돌리지 않는다
+  product-sales:
+    enabled: ${ORDER_PRODUCT_SALES_ENABLED:true}
+    window: ${ORDER_PRODUCT_SALES_WINDOW:30d}
+    interval: ${ORDER_PRODUCT_SALES_INTERVAL:5m}
+    batch-size: 500
   # 주문 때 상품 가격 확인 (ADR 0016). 주소·타임아웃은 spring.http.serviceclient.product.
   # 연결이 거절됐을 때(롤링 중 아직 포트를 열지 않은 새 컨테이너)만 간격을 두고 다시 시도한다. 타임아웃·5xx 는 다시 시도하지 않는다.
   # 최근 20건 중 10건 이상 쌓였고 실패 50% 이상이면 회로를 열어 product 를 부르지 않고 바로 503, open-wait 뒤 3건을 시험으로 보낸다
