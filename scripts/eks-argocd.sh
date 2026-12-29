@@ -4,7 +4,8 @@
 #
 # 준비: kubectl 이 EKS 를 가리킨다 (aws eks update-kubeconfig --name <클러스터> --region <리전>), helm
 #       release 워크플로가 한 번 돌아 release/eks 브랜치와 GHCR 이미지가 있다
-# 실행: scripts/eks-argocd.sh
+#       ACM 인증서(클러스터와 같은 리전, *.klmin.dev)가 '발급됨' 상태다
+# 실행: EDGE_CERTIFICATE_ARN=arn:aws:acm:... scripts/eks-argocd.sh   (다시 돌릴 때는 ARN 을 빼도 앞서 넣은 값을 쓴다)
 #
 # sync 결과를 Discord 로 (ArgoCD Notifications, deploy/argocd/notifications.yaml): 웹훅 URL 을 환경변수로 주면 Secret 에 넣고 켠다.
 #   URL 이 셸 기록에 남지 않게 입력창으로: read -rs ARGOCD_DISCORD_WEBHOOK && export ARGOCD_DISCORD_WEBHOOK && scripts/eks-argocd.sh
@@ -22,6 +23,16 @@ kubectl get nodes -o wide
 
 if ! git ls-remote --exit-code --heads origin release/eks > /dev/null; then
   echo "FAIL: origin 에 release/eks 가 없다. main 에 머지해 release 워크플로를 먼저 돌린다 (또는 Actions 에서 수동 실행)" >&2
+  exit 1
+fi
+
+ARN_PARAM=commerceValues.edge.certificateArn
+if [ -z "${EDGE_CERTIFICATE_ARN:-}" ]; then
+  EDGE_CERTIFICATE_ARN=$(kubectl -n argocd get application commerce-saga-root \
+    -o jsonpath="{.spec.source.helm.parameters[?(@.name==\"$ARN_PARAM\")].value}" 2> /dev/null || true)
+fi
+if [[ ! "$EDGE_CERTIFICATE_ARN" =~ ^arn:aws:acm:[a-z0-9-]+:[0-9]{12}:certificate/[a-z0-9-]+$ ]]; then
+  echo "FAIL: EDGE_CERTIFICATE_ARN 에 ACM 인증서 ARN 을 준다 (.dev 는 브라우저가 https 로만 연다, deploy/README.md)" >&2
   exit 1
 fi
 
@@ -48,7 +59,10 @@ helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-hel
   --set 'configs.params.server\.insecure=true' > /dev/null
 
 echo "== root Application (release/eks)"
-kubectl apply -n argocd -f deploy/argocd/eks/root.yaml
+# 인증서 ARN 은 AWS 계정마다 달라 Git 에 두지 않고 root 의 parameter 로 넣는다 (MSYS_…: Windows Git Bash 가 JSON 안의 경로를 바꾸지 않게)
+MSYS_NO_PATHCONV=1 kubectl patch --local -f deploy/argocd/eks/root.yaml --type json -o yaml \
+  -p "[{\"op\":\"add\",\"path\":\"/spec/source/helm/parameters/-\",\"value\":{\"name\":\"$ARN_PARAM\",\"value\":\"$EDGE_CERTIFICATE_ARN\"}}]" \
+  | kubectl apply -n argocd -f -
 
 deadline=$(( $(date +%s) + TIMEOUT_SECONDS ))
 while :; do
@@ -75,6 +89,7 @@ lb=$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gat
   -o jsonpath='{.items[0].status.loadBalancer.ingress[0].hostname}' 2> /dev/null || true)
 echo
 echo "OK: 배포 완료 (revision $(kubectl -n argocd get application commerce-saga -o jsonpath='{.status.sync.revision}'))"
-echo "  화면:   http://${lb:-<LB 주소가 아직 없음: kubectl -n envoy-gateway-system get svc>}  (DNS 전파에 몇 분 걸린다)"
+echo "  DNS:    app-eks·admin-eks·auth-eks.klmin.dev 를 CNAME 으로 → ${lb:-<LB 주소가 아직 없음: kubectl -n envoy-gateway-system get svc>}  (프록시 끔)"
+echo "  화면:   https://app-eks.klmin.dev , https://admin-eks.klmin.dev  (DNS 전파에 몇 분 걸린다)"
 echo "  ArgoCD: kubectl -n argocd port-forward svc/argocd-server 8443:80  → http://localhost:8443"
 echo "          admin 비밀번호: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"

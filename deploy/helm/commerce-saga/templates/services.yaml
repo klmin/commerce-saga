@@ -24,6 +24,16 @@ stringData:
   username: {{ printf "%s_svc" $svc.db | quote }}
   password: {{ printf "%s_svc" $svc.db | quote }}
 {{- end }}
+{{- if $svc.serviceAccount }}
+---
+# AWS 권한을 이 서비스에만 준다. 역할은 클러스터 밖에서 이 이름에 연결한다 (EKS Pod Identity). 쿠버네티스 API 는 부르지 않아 토큰을 끈다
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+automountServiceAccountToken: false
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -63,6 +73,9 @@ spec:
     spec:
       # 롤아웃 중 내려가는 Pod 로 가는 요청이 실패하지 않게 (values gracefulTermination)
       terminationGracePeriodSeconds: {{ $root.Values.gracefulTermination.terminationGracePeriodSeconds }}
+      {{- if $svc.serviceAccount }}
+      serviceAccountName: {{ $name }}
+      {{- end }}
       {{- if or $jwtKey $clientKey }}
       # 키 Secret 파일(auth-service 서명 키, Gateway 클라이언트 인증 키)을 앱 사용자(uid 10001, deploy/docker/service.Dockerfile)가 읽게 그룹을 준다
       securityContext:
@@ -224,6 +237,19 @@ spec:
               value: ""
             {{- end }}
             {{- if $svc.images }}
+            {{- with $root.Values.productImages.bucket }}
+            # 상품 이미지를 AWS S3 에 (ADR 0021). 주소와 키를 비우면 S3 와 이 Pod 의 역할(serviceAccount)을 쓴다
+            - name: PRODUCT_IMAGES_BUCKET
+              value: {{ . | quote }}
+            - name: PRODUCT_IMAGES_REGION
+              value: {{ required "productImages.bucket 을 주면 productImages.region 도 준다" $root.Values.productImages.region | quote }}
+            - name: PRODUCT_IMAGES_ENDPOINT
+              value: ""
+            - name: PRODUCT_IMAGES_ACCESS_KEY
+              value: ""
+            - name: PRODUCT_IMAGES_SECRET_KEY
+              value: ""
+            {{- else }}
             # 상품 이미지 저장소 RustFS (ADR 0021). 계정은 Secret (values rustfs.credentialsSecret)
             - name: PRODUCT_IMAGES_ENDPOINT
               value: http://rustfs:9000
@@ -233,6 +259,7 @@ spec:
             - name: PRODUCT_IMAGES_SECRET_KEY
               valueFrom:
                 secretKeyRef: { name: {{ $root.Values.rustfs.credentialsSecret }}, key: secret-key }
+            {{- end }}
             {{- end }}
             {{- if eq $name "payment-service" }}
             {{- $pay := $root.Values.payment }}

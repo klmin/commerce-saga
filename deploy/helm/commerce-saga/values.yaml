@@ -51,6 +51,11 @@ elasticsearch:
     requests: { cpu: 100m, memory: 768Mi }
     limits: { memory: 1Gi }
 
+# 상품 이미지를 AWS S3 에 둘 때의 버킷·리전 (이미 있는 버킷). 비우면 아래 RustFS. 채우면 rustfs.enabled 는 끈다
+productImages:
+  bucket: ""
+  region: ""
+
 # 상품 이미지 저장소 (RustFS, S3 API, ADR 0021). product-service 만 쓴다(버킷·시드 이미지는 product-service 가 만든다).
 # 계정은 로컬 개발용 값. 운영은 외부 비밀 저장소가 같은 이름의 Secret 을 채우고 accessKey·secretKey 를 비운다(credentialsSecret 만)
 rustfs:
@@ -123,6 +128,7 @@ debezium:
     "-Xmx": 512m
 
 # 백엔드 서비스. 이름 = 이미지 이름 = k8s Service 이름. outbox: 이 서비스 DB 의 outbox 를 Debezium 이 읽는다
+# serviceAccount: true 면 서비스 이름으로 ServiceAccount 를 만들어 쓴다 (AWS 역할을 이 서비스에만 연결할 때)
 services:
   auth-service:
     port: 8086
@@ -133,7 +139,7 @@ services:
       AUTH_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/dev-seed
       # 로그인 실패를 셀 클라이언트 IP: X-Forwarded-For 를 믿을 앞단 = Envoy(edge) Pod 대역 (ADR 0032)
       AUTH_TRUSTED_PROXIES: 10.0.0.0/8,127.0.0.1,::1
-      # 메일을 보낼 곳이 없어 이메일 없이 가입한다. SES 를 붙이면 켠다 (ADR 0044 의 44-5)
+      # 메일을 보낼 곳이 없어 이메일 없이 가입한다. EKS 는 SES 로 켠다 (values-eks.yaml, ADR 0044)
       AUTH_EMAIL_VERIFICATION_ENABLED: "false"
     # 서명 키는 Secret(authJwtKey) 에서 읽어 모든 Pod 가 같다. 그래서 replicas 를 늘려도 된다
     replicas: 1
@@ -268,6 +274,8 @@ edge:
   serviceType: ClusterIP
   # Envoy Service 의 annotation (클라우드 LB 설정. 예: AWS 는 service.beta.kubernetes.io/aws-load-balancer-scheme)
   serviceAnnotations: {}
+  # AWS 로드밸런서(CLB)에 붙일 ACM 인증서 ARN. 넣으면 80 대신 443(HTTPS)만 연다. 공개 주소(host·path)도 https 로 준다
+  certificateArn: ""
   gatewayClass:
     create: true
     name: commerce-edge

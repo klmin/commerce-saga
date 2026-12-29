@@ -58,7 +58,7 @@ k8s 쪽 환경 이름은 두 가지를 섞어 부른 것이다. 따로 떼어 �
 | 보는 브랜치 | 스크립트가 넣은 `REVISION` (PR 커밋, 기본 `main`) | `release/eks` |
 | 이미지 | 레지스트리 없음. 스크립트가 빌드 → `kind load` | release 워크플로가 GHCR 에 push |
 | 이미지 태그 | 스크립트가 만든 `dev-<시각>` 을 root parameter 로 (모든 이미지 같은 태그) | 이미지마다 마지막으로 바뀐 main 커밋 해시 (`release/eks` 의 `release-tags.yaml`) |
-| 외부 노출 | Envoy Service = ClusterIP (port-forward 로 접속) | Envoy Service = LoadBalancer (AWS ELB 주소) |
+| 외부 노출 | Envoy Service = ClusterIP (port-forward 로 접속) | Envoy Service = LoadBalancer (AWS CLB, ACM 인증서로 HTTPS) |
 | 디스크 | kind 기본 StorageClass (노드 로컬 디스크) | EBS (EBS CSI 드라이버) |
 | 진짜 GitOps 인가 | 매니페스트는 Git 에서 pull. 단 이미지는 스크립트가 넣어서 **반쯤** | 이미지·매니페스트 모두 Git 커밋 기준. **완전한** GitOps |
 | 목적 | CI 에서 "ArgoCD 구성이 실제로 sync 되는가" 검증 | 실제 서비스 |
