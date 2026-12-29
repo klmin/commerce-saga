@@ -126,7 +126,9 @@ function ProductStats({ productId }: { productId: string }) {
         )}
       </Section>
       <Section title="산 회원">
-        <PagedSales>{(list) => <BuyerList productId={productId} {...list} />}</PagedSales>
+        <PagedSales keepScroll>
+          {(list) => <BuyerList productId={productId} {...list} />}
+        </PagedSales>
         <ProductSalesNote />
       </Section>
     </Page>

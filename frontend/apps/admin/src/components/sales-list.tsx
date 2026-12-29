@@ -35,6 +35,8 @@ interface ListProps {
   size?: number;
   /** 쪽 → 주소. 있으면 목록 아래에 이전·다음을 보인다 */
   pageTo?: (page: number) => string;
+  /** 화면 아래쪽에 있는 목록이면 쪽을 넘겨도 보던 자리를 지킨다 */
+  keepScroll?: boolean;
 }
 
 const customerPath = (userId: string) => `/stats/customers/${userId}`;
@@ -98,6 +100,7 @@ export function BuyerList({
   page = 0,
   size = PAGE_SIZE,
   pageTo,
+  keepScroll,
 }: ListProps & { productId: string }) {
   const sales = useQuery({
     queryKey: ["sales", "buyers", productId, period, page, size],
@@ -110,6 +113,7 @@ export function BuyerList({
       query={sales}
       page={page}
       pageTo={pageTo}
+      keepScroll={keepScroll}
       rows={sales.data?.items.map((b) => ({
         id: b.userId,
         to: customerPath(b.userId),
@@ -143,10 +147,12 @@ function SalesList({
   rows,
   page,
   pageTo,
+  keepScroll,
 }: {
   label: string;
   page: number;
   pageTo: ListProps["pageTo"];
+  keepScroll?: boolean;
   query: { data?: { hasNext: boolean }; error: unknown; refetch: () => unknown };
   rows?: Row[];
 }) {
@@ -184,12 +190,16 @@ function SalesList({
         <nav aria-label="쪽" className="flex gap-2">
           {page > 0 && (
             <Button variant="outline" size="sm" asChild>
-              <Link to={pageTo(page - 1)}>이전</Link>
+              <Link to={pageTo(page - 1)} preventScrollReset={keepScroll}>
+                이전
+              </Link>
             </Button>
           )}
           {query.data?.hasNext && (
             <Button variant="outline" size="sm" asChild>
-              <Link to={pageTo(page + 1)}>다음</Link>
+              <Link to={pageTo(page + 1)} preventScrollReset={keepScroll}>
+                다음
+              </Link>
             </Button>
           )}
         </nav>
@@ -200,9 +210,13 @@ function SalesList({
 
 /** 주소의 ?period=·?page= 로 기간과 쪽을 고르는 목록 틀 */
 export function PagedSales({
+  keepScroll = false,
   children,
 }: {
-  children: (list: Required<Pick<ListProps, "period" | "page" | "pageTo">>) => ReactNode;
+  keepScroll?: boolean;
+  children: (
+    list: Required<Pick<ListProps, "period" | "page" | "pageTo" | "keepScroll">>,
+  ) => ReactNode;
 }) {
   const [params] = useSearchParams();
   const period = periodOf(params.get("period"));
@@ -212,7 +226,11 @@ export function PagedSales({
       <nav aria-label="기간" className="flex gap-1">
         {PERIODS.map((p) => (
           <Button key={p} variant={p === period ? "secondary" : "ghost"} size="sm" asChild>
-            <Link to={to(p, 0)} aria-current={p === period ? "true" : undefined}>
+            <Link
+              to={to(p, 0)}
+              aria-current={p === period ? "true" : undefined}
+              preventScrollReset={keepScroll}
+            >
               {PERIOD_LABEL[p]}
             </Link>
           </Button>
@@ -222,6 +240,7 @@ export function PagedSales({
         period,
         page: pageNumber(params.get("page")),
         pageTo: (page) => to(period, page),
+        keepScroll,
       })}
     </div>
   );
