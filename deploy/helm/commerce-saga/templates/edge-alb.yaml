@@ -1,0 +1,48 @@
+{{- if and .Values.edge.enabled (ne .Values.edge.type "envoy") }}
+{{- if ne .Values.edge.type "alb" }}
+{{- fail (printf "edge.type 은 envoy 또는 alb 다: %s" .Values.edge.type) }}
+{{- end }}
+{{- if ne .Values.edge.mode "host" }}
+{{- fail "edge.type=alb 는 edge.mode=host 만 된다 (ALB 는 앞 경로를 떼지 못한다)" }}
+{{- end }}
+{{- $urls := include "commerce.publicUrls" . | fromJson }}
+{{- $paths := include "commerce.edgePaths" . | fromJson }}
+{{- $gw := dict "service" (dict "name" "gateway" "port" (dict "number" .Values.services.gateway.port)) }}
+{{- $sas := dict "service" (dict "name" "auth-service" "port" (dict "number" (index .Values.services "auth-service").port)) }}
+# edge (ALB): 인터넷에 열지 않는다. CloudFront 가 VPC 오리진으로만 부른다 (deploy/eks/cdn).
+# 서버 경로만 서비스로 보내고 나머지는 ALB 기본 404. 화면은 CloudFront 가 S3 에서 낸다.
+# HTTPS 로 받아야 ALB 가 X-Forwarded-Proto: https 를 붙인다. 브라우저가 보낸 X-Forwarded-Prefix 는 CloudFront 가 지운다
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-edge
+  labels: {{- include "commerce.labels" (dict "name" "edge" "root" .) | nindent 4 }}
+  annotations:
+    alb.ingress.kubernetes.io/load-balancer-name: {{ .Values.edge.alb.name }}
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/certificate-arn: {{ required "edge.type=alb 면 edge.alb.certificateArn 이 필요하다" .Values.edge.alb.certificateArn }}
+    # X-Forwarded-For 를 그대로 넘긴다. 맨 오른쪽이 CloudFront 가 붙인 사용자 IP 다. ALB 가 자기가 본 주소(CloudFront)를 덧붙이면
+    # 그것이 클라이언트로 보여 여러 사용자가 IP 별 제한을 나눠 쓴다 (ClientIpResolver). CloudFront 만 부르므로 믿을 수 있다
+    alb.ingress.kubernetes.io/load-balancer-attributes: routing.http.xff_header_processing.mode=preserve
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+spec:
+  ingressClassName: alb
+  rules:
+    {{- range $host := list $urls.web $urls.admin }}
+    - host: {{ include "commerce.hostOf" $host }}
+      http:
+        paths:
+          - { path: /logout, pathType: Exact, backend: {{ toJson $gw }} }
+          {{- range $paths.scg }}
+          - { path: {{ . }}, pathType: Prefix, backend: {{ toJson $gw }} }
+          {{- end }}
+    {{- end }}
+    - host: {{ include "commerce.hostOf" $urls.auth }}
+      http:
+        paths:
+          {{- range $paths.sas }}
+          - { path: {{ . }}, pathType: Prefix, backend: {{ toJson $sas }} }
+          {{- end }}
+{{- end }}
