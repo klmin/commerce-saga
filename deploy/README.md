@@ -158,7 +158,7 @@ EKS 의 비밀값(DB 비밀번호 9개, 로그인 서명 키, Gateway 클라이�
   kubectl -n commerce rollout restart deploy/auth-service
   ```
 - **서비스 DB 비밀번호 바꾸기**: 파라미터를 바꾸고(`aws ssm put-parameter --overwrite`) → `kubectl -n commerce annotate externalsecret --all force-sync=$(date +%s) --overwrite` → ArgoCD 에서 commerce-saga 를 Sync(초기화 Job 이 DB 계정에 새 비밀번호를 넣는다) → 그 서비스와 Kafka Connect 를 다시 띄운다
-- **`db/postgres-password` 는 DB 를 처음 만들 때만 들어간다.** 나중에 바꾸면 초기화 Job 이 접속하지 못하므로, 파라미터보다 먼저 DB 에서 `alter role postgres password` 를 한다
+- **`db/postgres-password` 바꾸기**: 파라미터를 바꾸고 force-sync 한 뒤 `kubectl -n commerce rollout restart statefulset/postgres`. Postgres 가 뜰 때 이 값으로 맞춘다. 개발용 비밀번호를 쓰던 DB 를 그대로 두고 올릴 때도 같은 방식으로 바뀐다
 - **서명 키 바꾸기**: 파라미터를 바꾸고 force-sync 한 뒤 auth-service(또는 gateway)를 다시 띄운다. 서명 키를 바꾸면 그 전 access token 은 무효다(refresh 로 다시 받는다)
 
 ## EKS 이메일 인증 (SES, [ADR 0044](../docs/adr/0044-social-login-email-verification.md))

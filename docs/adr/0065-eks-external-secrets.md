@@ -12,7 +12,7 @@ EKS 도 DB 비밀번호로 저장소에 공개된 로컬 개발용 값을 썼다
 
 - **비밀값은 AWS 파라미터 스토어**(표준 등급 SecureString, `/orderly/eks/` 아래), **일반 설정은 지금처럼 Git 의 values** 에 둔다
 - **External Secrets Operator(ESO)가 읽어 지금과 같은 이름의 Secret 을 만든다**(`externalSecrets.enabled`, `templates/external-secrets.yaml`). 읽는 쪽은 그대로라 자바 코드가 바뀌지 않는다. 로컬·kind·compose 는 끈 채로 개발용 값을 쓴다
-- **DB 계정은 처음부터 그 비밀번호로 만든다.** 초기화 SQL(`infra/postgres/init` 의 사본)에는 개발용 비밀번호가 적혀 있다. 그 앞에 `00-service-roles.sql` 을 돌려 계정을 먼저 만들면 원래 SQL 은 있는 계정을 건너뛴다. 사본이 같다는 CI 검사도 그대로다
+- **DB 계정은 처음부터 그 비밀번호로 만든다.** 초기화 SQL(`infra/postgres/init` 의 사본)에는 개발용 비밀번호가 적혀 있다. 그 앞에 `00-service-roles.sql` 을 돌려 계정을 먼저 만들면 원래 SQL 은 있는 계정을 건너뛴다. 사본이 같다는 CI 검사도 그대로다. `postgres` 계정은 이미지가 빈 볼륨에서만 비밀번호를 정하므로, 컨테이너가 뜰 때마다(`postStart`) Secret 값으로 맞춘다
 - **`kid` 는 키의 해시로 정한다.** 따로 저장하면 키만 바꾸고 `kid` 를 그대로 두는 실수가 생긴다
 - **권한은 최소로**: ESO 는 Pod Identity 로 `ssm:GetParameter` 를 그 경로에만 갖는다. 클러스터 안에서도 `commerce` namespace 의 Secret 만 다루고(`scopedRBAC`), AWS 로 쓰기와 ServiceAccount 토큰 발급은 끈다
 - **순서**: ESO(앱 wave -2) → SecretStore(-2) → ExternalSecret(-1) → 나머지(0). 값이 없으면 ExternalSecret 이 Degraded 가 되고 sync 가 거기서 실패해 다시 시도한다. CRD 가 아직 없을 때도 같은 재시도로 넘어간다. `scripts/eks-argocd.sh` 는 그 전에 Pod Identity 연결과 파라미터 이름을 확인하고 없으면 멈춘다
@@ -28,5 +28,4 @@ EKS 도 DB 비밀번호로 저장소에 공개된 로컬 개발용 값을 썼다
 ## 감수한 것
 
 - 파라미터를 바꿔도 Pod 는 다시 띄워야 새 값을 읽는다. DB 비밀번호는 초기화 Job(sync 마다)이 먼저 DB 에 넣어야 한다 (순서는 [deploy/README.md](../../deploy/README.md) "EKS 비밀값")
-- `postgres` 계정 비밀번호는 DB 를 처음 만들 때만 들어간다
 - ESO 는 최신 minor 만 지원한다. 차트 버전을 고정하므로(3.0.0) 가끔 올려야 한다
