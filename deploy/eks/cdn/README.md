@@ -7,6 +7,8 @@
 
 EC2 와 같은 구성(ADR [0039](../../../docs/adr/0039-ec2-screens-cloudfront-s3.md)·[0042](../../../docs/adr/0042-ec2-edge-single-cloudfront-no-caddy.md))이고 ALB 만 인터넷에 열지 않는다. ALB 는 여기서 만들지 않는다: 클러스터의 AWS Load Balancer Controller 가 만든 것을 이름(`orderly-eks`)으로 찾는다.
 
+`scripts/eks-up.sh`·`eks-down.sh` 가 아래를 순서에 맞춰 부른다([켜고 끄기](../README.md)). 여기만 따로 다룰 때 쓴다.
+
 ## 켜기 (클러스터에 앱이 뜬 뒤)
 
 준비: `us-east-1`(버지니아 북부)에 발급된 `*.klmin.dev` ACM 인증서. CloudFront 는 이 리전의 인증서만 쓴다. ALB 용(클러스터 리전) 인증서와 별개다
