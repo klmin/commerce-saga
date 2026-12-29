@@ -35,13 +35,16 @@ commerceValues:
 
   edge:
     enabled: true
-    # 도메인이 없어 LB 주소 하나로 연다 → 경로 방식(/, /admin/, /auth/). 도메인을 붙이면 mode: host 와 host.web·admin·auth
-    mode: path
-    path:
-      # 브라우저가 여는 LB 주소 (http, 끝 / 없이). 처음 배포 뒤 Envoy Service 의 EXTERNAL-IP(LB DNS)를 넣는다(deploy/README.md).
-      # 비어 있으면 화면·edge 는 뜨지만 로그인(SAS issuer·redirect URI)이 안 된다
-      url: ""
-    # Envoy 를 AWS 로드밸런서로 연다. AWS Load Balancer Controller 가 있으면 NLB, 없으면 EKS 기본 CLB
+    # 화면마다 호스트. DNS 에서 세 이름을 Envoy 의 LB 주소로 CNAME 한다(deploy/README.md). EC2 운영 주소(app·admin·auth.klmin.dev)와 따로다
+    # .dev 는 브라우저가 https 로만 연다 → ACM 인증서가 꼭 필요하다. ARN(certificateArn)은 AWS 계정마다 달라 여기 두지 않고
+    # scripts/eks-argocd.sh 가 EDGE_CERTIFICATE_ARN 을 root Application 의 parameter 로 넣는다
+    mode: host
+    host:
+      web: https://app-eks.klmin.dev
+      admin: https://admin-eks.klmin.dev
+      auth: https://auth-eks.klmin.dev
+    # Envoy 를 AWS 로드밸런서로 연다. AWS Load Balancer Controller 없이 EKS 기본 CLB 를 전제로 한다
+    # (NLB 는 TLS 를 풀어도 X-Forwarded-Proto 를 붙이지 않는다)
     serviceType: LoadBalancer
     serviceAnnotations:
       # LB Controller 는 기본이 internal 이다. 화면을 인터넷에 연다 (LB Controller 가 없으면 무시된다)
@@ -53,7 +56,6 @@ commerceValues:
   #   toss:
   #     clientKey: test_ck_...   # 결제창 (결제위젯이면 test_gck_...)
 
-  # TLS(도메인·인증서)를 붙이기 전까지는 LB 주소를 http 로 연다. 쿠키 Secure 는 공개 주소의 스킴(http 면 끔)으로 차트가 정한다
   services:
     auth-service:
       env:

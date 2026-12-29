@@ -37,7 +37,7 @@
 - 무상태. replicas 2 이상 + 분산 배치 + PDB.
 - gateway 의 사용자별 rate limit 은 Redis 에 있어 파드를 늘려도 한도가 공유된다.
 - edge(Envoy Gateway)도 2 이상으로. 클라우드 LB 가 앞에 있어 노드가 죽어도 남은 Envoy 로 간다.
-- HTTPS 를 붙이면 `COOKIE_SECURE`·`AUTH_COOKIE_SECURE` 를 true 로 되돌린다(values-eks 에 임시로 끈 상태).
+- HTTPS 는 로드밸런서가 ACM 인증서로 끝낸다(`edge.certificateArn`). 쿠키 Secure 는 공개 주소가 https 면 차트가 켠다.
 
 ## 5. Postgres
 
