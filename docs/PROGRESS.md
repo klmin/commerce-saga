@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #410 | 최고 관리자 역할 `SUPER_ADMIN`, 새 환경에서는 설정의 비밀번호로 첫 최고 관리자를 저절로 만듦 ([ADR 0066](adr/0066-super-admin.md)) |
 | #402 | 상품 상세에서 받은 쿠폰이 사라지지 않고 "받음"으로 남는다 ([ADR 0028](adr/0028-coupon-saga-step.md)) |
 | #401 | 관리자 통계에 회원을 닉네임 대신 로그인 아이디로 보인다: `GET /admin/users` ([ADR 0049](adr/0049-sales-statistics.md)) |
 | #400 | 관리자 화면에서 상품을 등록하면서 대표 이미지도 함께 올린다 ([ADR 0021](adr/0021-product-catalog-images.md)) |

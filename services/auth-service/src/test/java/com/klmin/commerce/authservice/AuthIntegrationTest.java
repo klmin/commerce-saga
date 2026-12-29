@@ -154,6 +154,7 @@ class AuthIntegrationTest {
 
     @Test
     void 여러_인스턴스가_동시에_첫_관리자를_만들어도_하나만_남는다() throws Exception {
+        jdbc.sql("delete from user_roles where role = 'SUPER_ADMIN'").update();
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
             var start = new java.util.concurrent.CountDownLatch(1);
             var attempts = java.util.stream.IntStream.range(0, 4)
@@ -186,6 +187,7 @@ class AuthIntegrationTest {
                     .isEqualTo(1);
         } finally {
             jdbc.sql("delete from user_roles where role = 'SUPER_ADMIN'").update();
+            runSeed();
         }
     }
 
