@@ -1,4 +1,4 @@
-{{- if .Values.edge.enabled }}
+{{- if and .Values.edge.enabled (eq .Values.edge.type "envoy") }}
 # edge: 클러스터 밖으로 여는 유일한 입구 (Gateway API, 후속 3 K-3). 화면 SPA·Spring Gateway(BFF)·auth-service(SAS)의
 # 정해진 경로만 연다 (설계 문서 7-1 표 그대로). 서비스·DB·Kafka 는 내부망. 두 방식 (edge.mode, 설계 문서 7-0·7-4):
 #   host: 화면마다 호스트 (web·admin·auth). 같은 경로
@@ -17,14 +17,7 @@ spec:
     kubernetes:
       envoyService:
         type: {{ .Values.edge.serviceType }}
-        {{- $annotations := deepCopy (.Values.edge.serviceAnnotations | default dict) }}
-        {{- with .Values.edge.certificateArn }}
-        {{- /* 로드밸런서가 HTTPS 를 풀고 안으로는 HTTP 로 넘긴다. HTTP 리스너라야 X-Forwarded-For·Proto 를 붙인다 */}}
-        {{- $_ := set $annotations "service.beta.kubernetes.io/aws-load-balancer-ssl-cert" . }}
-        {{- $_ := set $annotations "service.beta.kubernetes.io/aws-load-balancer-ssl-ports" "443" }}
-        {{- $_ := set $annotations "service.beta.kubernetes.io/aws-load-balancer-backend-protocol" "http" }}
-        {{- end }}
-        {{- with $annotations }}
+        {{- with .Values.edge.serviceAnnotations }}
         annotations: {{- toYaml . | nindent 10 }}
         {{- end }}
 ---
@@ -49,34 +42,15 @@ spec:
   gatewayClassName: {{ .Values.edge.gatewayClass.name }}
   listeners:
     # 호스트는 HTTPRoute 가 고른다
-    # 인증서가 있으면 443 만 연다. TLS 는 앞단 로드밸런서가 풀어서 여기는 HTTP 다
     - name: http
       protocol: HTTP
-      port: {{ ternary 443 80 (not (empty .Values.edge.certificateArn)) }}
-{{- if .Values.edge.certificateArn }}
----
-# 앞단 로드밸런서 한 대가 붙인 X-Forwarded-For·Proto 를 믿는다. 없으면 Envoy 가 Proto 를 http 로 덮어써
-# 로그인 뒤 돌려보내는 주소가 http 가 되고, 사용자 IP 도 로드밸런서 IP 로 보인다
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: ClientTrafficPolicy
-metadata:
-  name: {{ .Release.Name }}-edge
-spec:
-  targetRefs:
-    - group: gateway.networking.k8s.io
-      kind: Gateway
-      name: {{ .Release.Name }}-edge
-  clientIPDetection:
-    xForwardedFor:
-      numTrustedHops: 1
-{{- end }}
+      port: 80
 {{- $urls := include "commerce.publicUrls" . | fromJson }}
 {{- $gw := dict "name" "gateway" "port" .Values.services.gateway.port }}
 {{- $sas := dict "name" "auth-service" "port" (index .Values.services "auth-service").port }}
-{{- /* /logout 은 정확히만: 그 아래 /logout/connect/back-channel/* 은 auth-service 가 내부로 부르는 주소다 (ADR 0034) */}}
-{{- $scgPaths := list "/api" "/oauth2/authorization" "/login/oauth2/code" }}
-{{- /* auth-service 로 보내는 경로: SAS 표준 엔드포인트 + 로그인·가입 처리 + CSRF + 로그인 기기 API + 계정(이메일 코드) API (설계 문서 7-1 "인증 쪽"). 그 밖은 인증 화면 */}}
-{{- $sasPaths := list "/oauth2" "/.well-known" "/userinfo" "/connect/logout" "/login" "/signup" "/csrf" "/sessions" "/account" "/social" }}
+{{- $paths := include "commerce.edgePaths" . | fromJson }}
+{{- $scgPaths := $paths.scg }}
+{{- $sasPaths := $paths.sas }}
 {{- if eq .Values.edge.mode "host" }}
 {{- range $screen := list "web" "admin" }}
 ---

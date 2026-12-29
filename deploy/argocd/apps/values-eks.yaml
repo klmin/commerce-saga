@@ -1,6 +1,10 @@
 # EKS 값 (후속 3 K-4). deploy/argocd/eks/root.yaml 이 values.yaml 위에 덮는다.
 # revision 은 root 가 커밋 해시로, 이미지별 태그는 release/eks 의 release-tags.yaml 이 넣는다 (release 워크플로가 쓴다)
 
+# 입구가 ALB 라 Envoy Gateway 를 설치하지 않는다
+envoyGateway:
+  enabled: false
+
 commerceValues:
   image:
     # release 워크플로가 올리는 곳: ghcr.io/<owner>/commerce-saga/<이름>:<커밋 해시>
@@ -38,22 +42,23 @@ commerceValues:
   # 비우면 클러스터 기본 StorageClass. EKS 는 EBS CSI 드라이버 add-on 과 기본 StorageClass(gp3 등)가 있어야 PVC 가 붙는다
   storageClass: ""
 
+  # 화면 컨테이너(nginx)는 띄우지 않는다
+  screens:
+    enabled: false
+
   edge:
     enabled: true
-    # 화면마다 호스트. DNS 에서 세 이름을 Envoy 의 LB 주소로 CNAME 한다(deploy/README.md). EC2 운영 주소(app·admin·auth.klmin.dev)와 따로다
-    # .dev 는 브라우저가 https 로만 연다 → ACM 인증서가 꼭 필요하다. ARN(certificateArn)은 AWS 계정마다 달라 여기 두지 않고
-    # scripts/eks-argocd.sh 가 EDGE_CERTIFICATE_ARN 을 root Application 의 parameter 로 넣는다
+    # CloudFront 뒤의 프라이빗 ALB. 화면은 CloudFront 가 S3 에서 낸다 (deploy/eks/cdn). EC2 운영 주소(app·admin·auth.klmin.dev)와 따로다
+    # 인증서 ARN(alb.certificateArn)은 AWS 계정마다 달라 여기 두지 않고 scripts/eks-argocd.sh 가 EDGE_CERTIFICATE_ARN 을
+    # root Application 의 parameter 로 넣는다
+    type: alb
+    alb:
+      name: orderly-eks
     mode: host
     host:
       web: https://app-eks.klmin.dev
       admin: https://admin-eks.klmin.dev
       auth: https://auth-eks.klmin.dev
-    # Envoy 를 AWS 로드밸런서로 연다. AWS Load Balancer Controller 없이 EKS 기본 CLB 를 전제로 한다
-    # (NLB 는 TLS 를 풀어도 X-Forwarded-Proto 를 붙이지 않는다)
-    serviceType: LoadBalancer
-    serviceAnnotations:
-      # LB Controller 는 기본이 internal 이다. 화면을 인터넷에 연다 (LB Controller 가 없으면 무시된다)
-      service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
 
   # 결제 PG (ADR 0043). toss 면 클라이언트 키(공개 값)는 여기, 비밀 키는 Secret toss-payments 를 먼저 만든다 (deploy/README.md "토스 테스트 결제")
   # payment:
@@ -78,7 +83,7 @@ commerceValues:
         AUTH_FLYWAY_LOCATIONS: classpath:db/migration
         # 시나리오 스크립트용 공개 클라이언트(scripts)도 등록하지 않는다 (시드 사용자가 없고 쓸 곳이 없다, 후속 5-3c)
         AUTH_SCRIPTS_CLIENT_ENABLED: "false"
-        # EKS Pod IP 는 VPC 대역. 앞단 Envoy(edge) 만 auth-service 에 닿는다 (ADR 0032)
+        # EKS Pod IP 는 VPC 대역. 앞단 ALB 만 auth-service 에 닿는다 (ADR 0032)
         AUTH_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1
     gateway:
       env:

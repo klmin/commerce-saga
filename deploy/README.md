@@ -186,8 +186,8 @@ flowchart LR
 
   subgraph EKS["EKS 클러스터 · ns argocd"]
     root["root Application<br/>eks/root.yaml + values-eks.yaml<br/>자동 sync · prune · selfHeal"]
-    w3["wave -3: Helm 저장소 등록<br/>(OCI: strimzi · envoyproxy)"]
-    w2["wave -2: strimzi 오퍼레이터 · envoy-gateway"]
+    w3["wave -3: Helm 저장소 등록 (OCI)"]
+    w2["wave -2: strimzi 오퍼레이터"]
     w0["wave 0: commerce-saga 차트<br/>태그가 바뀐 Deployment 만 롤링"]
     root --> w3 --> w2 --> w0
   end
@@ -204,27 +204,20 @@ flowchart TB
   user["사용자 브라우저"]
 
   subgraph AWS["AWS (클러스터는 저장소 밖에서 준비)"]
-    lb["AWS 로드밸런서 (CLB, internet-facing)<br/>ACM 인증서로 HTTPS 를 받는다"]
+    cf["CloudFront<br/>app-eks · admin-eks · auth-eks"]
+    s3screens[("S3 화면 파일<br/>web · admin · auth")]
+    s3data[("S3 상품 이미지 · 로그 · trace")]
+    lb["ALB (프라이빗)<br/>VPC 오리진으로만 부른다"]
 
     subgraph EKS["EKS 클러스터 (노드 amd64·arm64, EBS CSI)"]
-      subgraph NS_ENVOY["ns: envoy-gateway-system"]
-        envoy["Envoy 프록시<br/>Service type=LoadBalancer"]
-        egc["Envoy Gateway 컨트롤러"]
-      end
+      lbc["AWS Load Balancer Controller<br/>ns: kube-system"]
 
       subgraph NS_ARGO["ns: argocd"]
         argo["ArgoCD<br/>root + 자식 Application"]
       end
 
       subgraph NS_APP["ns: commerce (commerce-saga 차트)"]
-        routes["Gateway commerce-edge + HTTPRoute<br/>app-eks · admin-eks · auth-eks"]
-
-        subgraph SCREENS["화면 3개 · nginx"]
-          web["web (app-eks)"]
-          admin["admin (admin-eks)"]
-          authui["auth (auth-eks) 화면"]
-        end
-
+        ing["Ingress commerce-edge"]
         gw["gateway<br/>SCG · BFF 세션 · rate limit"]
         sas["auth-service (SAS)<br/>서명 키 Secret auth-jwt-key"]
         svcs["서비스 7개 Deployment<br/>product · search · order · inventory<br/>point · payment · notification"]
@@ -233,12 +226,11 @@ flowchart TB
           pg[("Postgres<br/>StatefulSet")]
           kafka[("Kafka<br/>Strimzi KafkaNodePool")]
           es[("Elasticsearch<br/>StatefulSet")]
-          rustfs[("RustFS (S3 호환)<br/>StatefulSet")]
         end
         redis[("Redis")]
         connect["Kafka Connect + Debezium<br/>Strimzi KafkaConnect·KafkaConnector"]
         strimzi["Strimzi 오퍼레이터"]
-        obs["관측성 (emptyDir)<br/>alloy · tempo · loki · prometheus<br/>alertmanager · grafana"]
+        obs["관측성 (loki·tempo 는 S3)<br/>alloy · tempo · loki · prometheus<br/>alertmanager · grafana"]
       end
     end
   end
@@ -246,11 +238,13 @@ flowchart TB
   ghcr[("GHCR")]
   git[("GitHub release/eks")]
 
-  user --> lb --> envoy --> routes
-  egc -.->|"설정"| envoy
-  routes -->|"화면 경로"| SCREENS
-  routes -->|"/api/* · 로그인 콜백 · /logout"| gw
-  routes -->|"auth-eks 의 SAS 경로"| sas
+  user --> cf
+  cf -->|"화면"| s3screens
+  cf -->|"서버 경로"| lb
+  lbc -.->|"만든다"| lb
+  ing -.->|"규칙"| lbc
+  lb -->|"/api/* · 로그인 콜백 · /logout"| gw
+  lb -->|"auth-eks 의 SAS 경로"| sas
   gw -->|"서비스 이름:포트"| svcs
   gw -->|"토큰 교환 · JWKS"| sas
   gw --> redis
@@ -259,25 +253,26 @@ flowchart TB
   svcs -->|"DB · outbox"| pg
   svcs -->|"사가 이벤트"| kafka
   svcs -->|"검색 (search)"| es
-  svcs -->|"상품 이미지 (product)"| rustfs
+  svcs -->|"상품 이미지 (product)"| s3data
+  obs --> s3data
   pg -->|"WAL → outbox·상품 CDC"| connect --> kafka
   strimzi -.->|"관리"| kafka
   strimzi -.->|"관리"| connect
   svcs -.->|"OTLP trace·로그 · 메트릭"| obs
   argo -->|"Git 끌어감"| git
   argo -.->|"sync (매니페스트 적용)"| NS_APP
-  EKS -.->|"우리 이미지 pull (서비스·화면·connect)"| ghcr
+  EKS -.->|"우리 이미지 pull (서비스·connect)"| ghcr
 ```
 
 | 구분 | EC2 (`deploy/ec2`) | EKS (여기) |
 |---|---|---|
 | 배포 방식 | CI 가 SSM 으로 서버에 명령을 밀어 넣는다 (push) | ArgoCD 가 클러스터 안에서 `release/eks` 를 끌어간다 (pull). CI 에 클러스터 권한 없음 |
-| 입구 | ALB → Caddy | AWS LB(CLB, HTTPS) → Envoy Gateway (Gateway API) |
+| 입구 | CloudFront → 화면 S3, 서버 경로 ALB(퍼블릭, CloudFront 만 통과) | CloudFront → 화면 S3, 서버 경로 ALB(프라이빗, VPC 오리진) |
 | 무중단 | 같은 서비스 컨테이너를 하나 더 띄우는 스크립트 롤링 | Deployment RollingUpdate (readiness probe 로 준비된 Pod 에만 트래픽) |
 | 상태 저장 | 인스턴스 루트 EBS 의 Docker 볼륨 | StatefulSet PVC (EBS) |
 | 인프라 준비 | Terraform 으로 VPC 부터 전부 | 클러스터는 이미 있다고 본다 (이 저장소에 없음) |
 
-그림 읽는 법: GHCR 에서는 우리 이미지(서비스·화면·connect)만 받고, Postgres·Redis·Elasticsearch·RustFS·관측성은 각 공개 레지스트리(Docker Hub·elastic 등) 이미지다. 서비스 중 search-service 는 DB 가 없고 product 의 상품 CDC 를 Kafka 로 받아 Elasticsearch 에 색인한다. outbox 를 쓰는 곳은 auth·order·inventory·point·payment 다 (`values.yaml` 의 `services.*.outbox`·`cdc`).
+그림 읽는 법: GHCR 에서는 우리 이미지(서비스·connect)만 받고, Postgres·Redis·Elasticsearch·관측성은 각 공개 레지스트리(Docker Hub·elastic 등) 이미지다. 서비스 중 search-service 는 DB 가 없고 product 의 상품 CDC 를 Kafka 로 받아 Elasticsearch 에 색인한다. outbox 를 쓰는 곳은 auth·order·inventory·point·payment 다 (`values.yaml` 의 `services.*.outbox`·`cdc`).
 
 ### 텍스트로 보면
 
@@ -291,8 +286,8 @@ flowchart TB
    2-2. 마지막 배포 커밋과 비교해 바뀐 이미지만 빌드 (amd64·arm64) → GHCR push (태그 = 그 main 커밋 해시)
    2-3. release/eks 에 release 커밋 (그 main 커밋 + release-tags.yaml: 이미지별 태그)
 3. 클러스터 안 ArgoCD 의 root Application 이 release/eks 를 감시하다 끌어간다 (pull, 자동 sync·prune·selfHeal)
-   wave -3  Helm 저장소 등록 (OCI: strimzi · envoyproxy)
-   wave -2  Strimzi 오퍼레이터 · Envoy Gateway
+   wave -3  Helm 저장소 등록 (OCI)
+   wave -2  Strimzi 오퍼레이터
    wave  0  commerce-saga 차트 → 태그가 바뀐 Deployment 만 RollingUpdate (readiness 통과한 Pod 에만 트래픽)
    노드는 GHCR 에서 우리 이미지를, 공개 레지스트리에서 인프라 이미지를 받는다
 4. 결과: ArgoCD Notifications → Discord (배포 완료 · sync 실패 · Degraded)
@@ -303,19 +298,18 @@ flowchart TB
 
 ```
 브라우저
- → AWS LB (CLB, internet-facing, 443 에서 TLS 종료)
- → Envoy 프록시 (ns envoy-gateway-system, Envoy Gateway 컨트롤러가 설정)
- → Gateway commerce-edge + HTTPRoute (ns commerce)
-    ├ 세 호스트의 화면                   → web · admin · auth (nginx 정적 파일)
-    ├ auth-eks 의 SAS 경로               → auth-service → Postgres · Redis
-    └ app-eks·admin-eks 의 /api/* 등     → gateway (BFF 세션·rate limit: Redis)
+ → CloudFront (443, us-east-1 ACM 인증서)
+    ├ 화면                               → S3 (비공개, OAC)
+    └ 서버 경로                          → ALB (프라이빗, VPC 오리진, 443)
+        ├ auth-eks 의 SAS 경로           → auth-service → Postgres · Redis
+        └ app-eks·admin-eks 의 /api/* 등 → gateway (BFF 세션·rate limit: Redis)
                                             ├ 토큰 교환·JWKS → auth-service
                                             └ 서비스 이름:포트 → 서비스 7개
 서비스 7개
  ├ Postgres        DB · outbox (search 제외)
  ├ Kafka           사가 이벤트 (Strimzi)
  ├ Elasticsearch   search-service 색인·검색
- └ RustFS          product-service 상품 이미지
+ └ S3              product-service 상품 이미지
 Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · product 테이블 CDC)
 모든 서비스 → OTLP → alloy → tempo(trace) · loki(로그) · prometheus(메트릭) → grafana
 ```
@@ -326,8 +320,9 @@ Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · produ
 | `scripts/release-ci-gate.sh` | release 첫 잡. 마지막 배포 이후 main CI 가 통과해야 넘어감(워크플로마다 가장 최근 커밋의 실행, backend 는 커밋마다), 실패·취소면 배포 중단(backend 를 뒤 커밋이 고쳤으면 수동 실행 `ci_from`) |
 | `scripts/release-plan.sh` | release 가 부른다. 마지막 배포 커밋과 비교해 바뀐 이미지를 고르고 `release-tags.yaml` 을 만든다 ([docs/ci-cd.md](../docs/ci-cd.md) "배포") |
 | `argocd/eks/root.yaml` | EKS 용 root. `release/eks` 를 보고 `values-eks.yaml` 을 값으로 쓴다. 이미지별 태그 `release-tags.yaml`(release/eks 에만 있음)은 apps 차트가 `.Files` 로 읽는다(root 는 바꾸지 않음) |
-| `argocd/apps/values-eks.yaml` | GHCR, Envoy LoadBalancer(internet-facing), StorageClass, edge 호스트 방식(`app-eks`·`admin-eks`·`auth-eks.klmin.dev`) |
-| `scripts/eks-argocd.sh` | 처음 한 번: ArgoCD 설치 → root apply → Synced·Healthy 대기 → 화면 주소 출력. `ARGOCD_DISCORD_WEBHOOK` 을 주면 sync 결과 Discord 알림도 켠다 |
+| `argocd/apps/values-eks.yaml` | GHCR, 프라이빗 ALB, S3, StorageClass, edge 호스트 방식(`app-eks`·`admin-eks`·`auth-eks.klmin.dev`) |
+| `eks/cdn/` | 앞단 CloudFront·화면 S3·VPC 오리진(Terraform). 켜고 끄는 순서는 [eks/cdn/README.md](eks/cdn/README.md) |
+| `scripts/eks-argocd.sh` | 처음 한 번: AWS Load Balancer Controller·ArgoCD 설치 → root apply → Synced·Healthy 대기. `ARGOCD_DISCORD_WEBHOOK` 을 주면 sync 결과 Discord 알림도 켠다 |
 | `argocd/notifications.yaml` | ArgoCD Notifications(배포 완료·sync 실패·Degraded → Discord) 값. 웹훅 URL 은 클러스터 Secret 에만 ([docs/ci-cd.md](../docs/ci-cd.md) "EKS 배포 결과") |
 
 ### 처음 한 번
@@ -338,20 +333,21 @@ Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · produ
    - 노드는 amd64(x86)·arm64(Graviton) 둘 다 된다. 이미지가 멀티 아키텍처라 노드가 자기 CPU 에 맞는 쪽을 받는다
    - **EBS CSI 드라이버** add-on 과 기본 StorageClass (`kubectl get sc` 에 `(default)`). 기본이 없으면 `values-eks.yaml` 의 `storageClass` 를 채운다
    - 노드 여유: Pod 약 26개(Argo CD 포함 약 31개). 요청 합계 CPU 약 2.3 코어, 메모리 약 8.5Gi, 실제 사용은 약 10Gi (서비스 10개 JVM + Kafka + Connect + Elasticsearch + 관측성). t3.large(8GiB, Pod 35개) 2대면 여유가 있다. t3.medium 은 Pod 수(17개)·메모리가 모자란다
-   - **ACM 인증서** `*.klmin.dev`: 클러스터와 같은 계정·리전에서 DNS 검증으로 발급한다
+   - **ACM 인증서** `*.klmin.dev` 두 장: 클러스터 리전(ALB)과 `us-east-1`(CloudFront). DNS 검증 레코드는 같다
+   - **서브넷**: 프라이빗 서브넷 2개(가용 영역 2개)에 태그 `kubernetes.io/role/internal-elb=1`. ALB 가 들어간다
+   - **AWS Load Balancer Controller 역할**: [정책 v3.8.0](https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v3.8.0/docs/install/iam_policy.json)을 가진 역할을 만들어 ServiceAccount `kube-system/aws-load-balancer-controller` 에 Pod Identity 로 연결한다. 컨트롤러는 스크립트가 설치한다
 4. `aws eks update-kubeconfig --name <클러스터> --region <리전>` 후 `EDGE_CERTIFICATE_ARN=<인증서 ARN> scripts/eks-argocd.sh`
    - sync 결과를 Discord 로 받으려면: `read -rs ARGOCD_DISCORD_WEBHOOK && export ARGOCD_DISCORD_WEBHOOK && scripts/eks-argocd.sh` (이미 설치된 클러스터에 다시 돌려도 된다)
-5. **도메인 연결**: 스크립트가 끝에 찍는 LB 주소로 `app-eks`·`admin-eks`·`auth-eks.klmin.dev` CNAME 을 만든다(Cloudflare 는 프록시 끔). 클러스터를 새로 만들면 LB 주소가 바뀌므로 CNAME 값만 고친다
-   - LB 주소: `kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=commerce-edge` 의 EXTERNAL-IP
+5. **앞단**: [eks/cdn/README.md](eks/cdn/README.md) 순서로 CloudFront 를 만들고 화면 파일을 올린 뒤 `app-eks`·`admin-eks`·`auth-eks.klmin.dev` CNAME 을 CloudFront 로 건다
    - 화면: `https://app-eks.klmin.dev`(사용자), `https://admin-eks.klmin.dev`(관리자)
-   - 다른 도메인이면 `values-eks.yaml` 의 `edge.host.*` 를 바꾼다. 로그인(SAS·BFF)이 이 주소로 issuer·redirect URI 를 만든다
+   - 다른 도메인이면 `values-eks.yaml` 의 `edge.host.*` 와 `eks/cdn` 의 `domains` 를 함께 바꾼다. 로그인(SAS·BFF)이 이 주소로 issuer·redirect URI 를 만든다
 
-그 뒤로는 머지만 하면 된다. 바뀐 서비스만 새 이미지로 롤링된다. 롤백은 `git log --first-parent origin/release/eks` 에서 옛 release 커밋을 골라 `git push origin <옛 release 커밋>:refs/heads/release/eks --force` (그 커밋의 이미지가 GHCR 에 있다).
+그 뒤로는 머지만 하면 된다. 바뀐 서비스만 새 이미지로 롤링된다(화면 파일만 `eks/cdn` 2번을 다시 한다). 롤백은 `git log --first-parent origin/release/eks` 에서 옛 release 커밋을 골라 `git push origin <옛 release 커밋>:refs/heads/release/eks --force` (그 커밋의 이미지가 GHCR 에 있다).
 
 ### 결정 (K-4)
 
 - **레지스트리는 GHCR**: 저장소와 같은 곳, Actions 의 기본 `GITHUB_TOKEN` 으로 push. AWS IAM·OIDC 설정이 없다. public 패키지라 pull secret 도 없다
 - **태그는 main 이 아니라 배포 브랜치에 커밋한다**: main 은 PR 로만 바뀌어(ruleset) 봇 커밋이 어렵다. 대신 release 워크플로가 이미지가 다 올라간 뒤에만 `release/eks` 에 release 커밋(main 커밋 + 이미지별 태그 `release-tags.yaml`)을 얹는다. Git 의 `release/eks` 가 곧 "지금 배포된 것"이다. 처음(K-4)에는 태그 = ArgoCD 가 sync 하는 커밋 해시 하나였는데, 서비스 하나만 바뀌어도 전부 롤링돼서 이미지별 태그로 바꿨다 (ADR 0014 "바뀐 서비스만 배포")
 - **개발용 시드 사용자 없음**: `AUTH_FLYWAY_LOCATIONS=classpath:db/migration`. 공개된 admin 비밀번호로 누구나 관리자(결제 장애 주입)가 되지 않게. 사용자는 회원가입, 관리자 역할은 DB 에서 따로 준다
-- **HTTPS 는 로드밸런서에서 끝낸다**: `edge.certificateArn` 을 주면 CLB 가 ACM 인증서로 443 만 받고 안으로는 HTTP 로 넘긴다. `.dev` 는 브라우저가 https 로만 열어 80 은 열지 않는다. Envoy 는 앞단 한 대(CLB)가 붙인 `X-Forwarded-For`·`X-Forwarded-Proto` 를 믿는다(`ClientTrafficPolicy`). 믿지 않으면 로그인 뒤 http 주소로 돌아간다. ARN 은 계정마다 달라 Git 에 두지 않고 root 의 parameter 로 넣는다
+- **입구는 CloudFront + 프라이빗 ALB**(`edge.type: alb`): EC2 와 같은 구성으로 화면은 S3 에서 내고(nginx Pod 없음) 서버 경로만 클러스터로 들어온다. ALB 를 인터넷에 열지 않아 CloudFront 를 거치지 않는 길이 없다. ALB 는 HTTPS 로 받는다: HTTP 로 받으면 `X-Forwarded-Proto` 가 http 가 돼 로그인 뒤 http 주소로 돌아간다. 인증서 ARN 은 계정마다 달라 Git 에 두지 않고 root 의 parameter 로 넣는다. Envoy Gateway 는 kind·로컬에서만 쓴다
 - DB·Redis·Kafka 는 kind 와 같이 클러스터 안 단일 인스턴스(EBS PVC). 운영이면 RDS(logical replication)·ElastiCache·MSK 로 바꿀 자리

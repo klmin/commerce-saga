@@ -256,10 +256,13 @@ screens:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
 
-# edge (Gateway API): 밖으로 여는 유일한 입구. 구현은 Envoy Gateway (deploy/argocd 가 설치한다).
+# edge: 밖으로 여는 유일한 입구
 # 공개 주소로 SAS issuer·redirect URI·로그아웃 뒤 주소·쿠키 Secure 를 만들어 auth-service·Gateway·서비스에 넣는다 (설계 문서 7-3·7-4)
 edge:
   enabled: false
+  # envoy: Gateway API, 구현은 Envoy Gateway(deploy/argocd 가 설치한다). 화면과 서버 경로를 모두 연다
+  # alb: AWS ALB(Ingress, AWS Load Balancer Controller). 서버 경로만 연다. 화면은 앞단 CloudFront + S3 (deploy/eks/cdn)
+  type: envoy
   # host: 화면마다 호스트 (도메인이 있을 때) / path: 주소 하나에 /, /admin/, /auth/ (IP·LB 주소만 있을 때)
   mode: host
   host:
@@ -274,8 +277,10 @@ edge:
   serviceType: ClusterIP
   # Envoy Service 의 annotation (클라우드 LB 설정. 예: AWS 는 service.beta.kubernetes.io/aws-load-balancer-scheme)
   serviceAnnotations: {}
-  # AWS 로드밸런서(CLB)에 붙일 ACM 인증서 ARN. 넣으면 80 대신 443(HTTPS)만 연다. 공개 주소(host·path)도 https 로 준다
-  certificateArn: ""
+  alb:
+    name: commerce
+    # 클러스터와 같은 리전의 ACM 인증서. host 의 세 도메인을 덮어야 한다
+    certificateArn: ""
   gatewayClass:
     create: true
     name: commerce-edge

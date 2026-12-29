@@ -1,10 +1,10 @@
 name: terraform
 
-# EC2 Terraform(deploy/ec2/terraform) 형식·검증·plan 테스트. AWS 계정 없이 돈다(tests/*.tftest.hcl 은 mock 공급자)
+# Terraform(EC2 전체 deploy/ec2/terraform, EKS 앞단 deploy/eks/cdn) 형식·검증·plan 테스트. AWS 계정 없이 돈다(tests/*.tftest.hcl 은 mock 공급자)
 on:
   push:
     branches: [main]
-    paths: ['deploy/ec2/terraform/**', '.github/workflows/terraform.yml']
+    paths: ['deploy/ec2/terraform/**', 'deploy/eks/cdn/**', '.github/workflows/terraform.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -18,9 +18,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [deploy/ec2/terraform, deploy/eks/cdn]
     defaults:
       run:
-        working-directory: deploy/ec2/terraform
+        working-directory: ${{ matrix.dir }}
     steps:
       - uses: actions/checkout@v7
 
@@ -35,6 +39,13 @@ jobs:
           curl -sSfL "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS" | grep " $zip\$" | sha256sum -c -
           unzip -oq "$zip" -d bin
           echo "$PWD/bin" >> "$GITHUB_PATH"
+
+      # 서버로 보내는 경로가 EC2 와 EKS 에서 갈라지지 않게
+      - name: CloudFront 경로 목록 비교
+        working-directory: .
+        run: |
+          paths() { grep -E '^  (scg|sas)_paths = ' "$1"; }
+          diff <(paths deploy/ec2/terraform/cdn.tf) <(paths deploy/eks/cdn/main.tf)
 
       - name: 형식
         run: terraform fmt -recursive -check -diff
