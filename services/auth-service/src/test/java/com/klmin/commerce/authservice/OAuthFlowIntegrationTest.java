@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpCommand;
@@ -230,6 +231,98 @@ class OAuthFlowIntegrationTest {
                 .collect(java.util.stream.Collectors.joining(","));
         mvc.perform(get("/admin/users?ids=" + tooMany).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 관리자_권한은_최고_관리자만_주고_빼며_다음_갱신부터_반영되고_기록이_남는다() throws Exception {
+        String roles = "/admin/users/roles";
+        Tokens member = loginAndExchange();
+        String actorId = signUp.signUp(new SignUpCommand("s" + loginId.substring(1), "password1", null, null))
+                .toString();
+        String target = roles + "/" + actorId + "/admin";
+
+        grantInDb("ADMIN");
+        String admin = "Bearer " + loginAndExchange().accessToken();
+        for (MockHttpServletRequestBuilder request :
+                List.of(get(roles), get(roles + "/changes"), put(target), delete(target))) {
+            mvc.perform(request.header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isForbidden());
+        }
+
+        grantInDb("SUPER_ADMIN");
+        String owner = "Bearer " + loginAndExchange().accessToken();
+        // 밑줄이 like 의 아무 글자로 읽히지 않는다
+        assertThat(json(mvc.perform(get(roles).param("keyword", "s_").header(HttpHeaders.AUTHORIZATION, owner))
+                                .andExpect(status().isOk())
+                                .andReturn())
+                        .get("items")
+                        .size())
+                .isZero();
+        JsonNode found = json(mvc.perform(get(roles)
+                        .param("keyword", "S" + loginId.substring(1))
+                        .header(HttpHeaders.AUTHORIZATION, owner))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertThat(found.get("items").size()).isEqualTo(1);
+        assertThat(found.get("items").get(0).size()).as("이메일 등 다른 정보는 주지 않는다").isEqualTo(5);
+        assertThat(found.get("items").get(0).get("admin").asBoolean()).isFalse();
+
+        // 두 번 줘도 기록은 하나
+        mvc.perform(put(target).header(HttpHeaders.AUTHORIZATION, owner)).andExpect(status().isNoContent());
+        mvc.perform(put(target).header(HttpHeaders.AUTHORIZATION, owner)).andExpect(status().isNoContent());
+        assertThat(adminLoginIds(owner)).contains("s" + loginId.substring(1), loginId);
+        mvc.perform(delete(target).header(HttpHeaders.AUTHORIZATION, owner)).andExpect(status().isNoContent());
+        assertThat(adminLoginIds(owner)).contains(loginId).doesNotContain("s" + loginId.substring(1));
+
+        JsonNode changes = json(mvc.perform(get(roles + "/changes").header(HttpHeaders.AUTHORIZATION, owner))
+                        .andExpect(status().isOk())
+                        .andReturn())
+                .get("items");
+        assertThat(changes.get(0).get("granted").asBoolean()).isFalse();
+        assertThat(changes.get(1).get("granted").asBoolean()).isTrue();
+        assertThat(changes.get(1).get("changedBy").asString()).isEqualTo(loginId);
+        assertThat(jdbc.sql("select count(*) from user_role_changes where user_id = ?::uuid")
+                        .param(actorId)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(2);
+
+        // 최고 관리자(자기 자신 포함)의 권한은 뺄 수 없다. 없는 회원은 404
+        mvc.perform(delete(roles + "/" + userId + "/admin").header(HttpHeaders.AUTHORIZATION, owner))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(roles + "/" + UUID.randomUUID() + "/admin").header(HttpHeaders.AUTHORIZATION, owner))
+                .andExpect(status().isNotFound());
+
+        // 이미 받은 토큰은 끝날 때까지 옛 역할 그대로고, 갱신한 토큰부터 바뀐다
+        assertThat(decode(member.accessToken()).getClaimAsStringList("roles")).containsExactly("USER");
+        jdbc.sql("delete from user_roles where user_id = ? and role = 'SUPER_ADMIN'")
+                .param(userId)
+                .update();
+        mvc.perform(get(roles).header(HttpHeaders.AUTHORIZATION, owner)).andExpect(status().isOk());
+        String refreshed = json(mvc.perform(refresh(member.refreshToken()))
+                        .andExpect(status().isOk())
+                        .andReturn())
+                .get("access_token")
+                .asString();
+        assertThat(decode(refreshed).getClaimAsStringList("roles")).containsExactly("ADMIN", "USER");
+        mvc.perform(get(roles).header(HttpHeaders.AUTHORIZATION, "Bearer " + refreshed))
+                .andExpect(status().isForbidden());
+    }
+
+    private void grantInDb(String role) {
+        jdbc.sql("insert into user_roles (user_id, role) values (?, ?)")
+                .param(userId)
+                .param(role)
+                .update();
+    }
+
+    private List<String> adminLoginIds(String bearer) throws Exception {
+        List<String> ids = new java.util.ArrayList<>();
+        json(mvc.perform(get("/admin/users/roles").header(HttpHeaders.AUTHORIZATION, bearer))
+                        .andExpect(status().isOk())
+                        .andReturn())
+                .get("items")
+                .forEach(item -> ids.add(item.get("loginId").asString()));
+        return ids;
     }
 
     @Test
