@@ -11,11 +11,11 @@ import com.klmin.commerce.authservice.auth.application.port.out.RateLimitPort;
 import com.klmin.commerce.authservice.auth.application.port.out.SocialIdentityPort;
 import com.klmin.commerce.authservice.auth.application.port.out.UserPort;
 import com.klmin.commerce.authservice.auth.domain.EmailAddress;
+import com.klmin.commerce.authservice.auth.domain.Role;
 import com.klmin.commerce.authservice.auth.domain.SocialIdentity;
 import com.klmin.commerce.authservice.auth.domain.SocialProvider;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,8 +30,7 @@ import java.util.UUID;
 /** AuthService 단위 테스트용 인메모리 포트 구현 */
 final class InMemoryAuthPorts {
 
-    private InMemoryAuthPorts() {
-    }
+    private InMemoryAuthPorts() {}
 
     static final class MutableClock extends Clock {
         private Instant now;
@@ -65,7 +64,9 @@ final class InMemoryAuthPorts {
 
         @Override
         public User save(User user) {
-            if (findByLoginId(user.loginId()).filter(owner -> !owner.id().equals(user.id())).isPresent()) {
+            if (findByLoginId(user.loginId())
+                    .filter(owner -> !owner.id().equals(user.id()))
+                    .isPresent()) {
                 throw new DuplicateLoginIdException();
             }
             byId.put(user.id(), user);
@@ -74,17 +75,26 @@ final class InMemoryAuthPorts {
 
         @Override
         public Optional<User> findByLoginId(String loginId) {
-            return byId.values().stream().filter(u -> u.loginId() != null && u.loginId().equals(loginId)).findFirst();
+            return byId.values().stream()
+                    .filter(u -> u.loginId() != null && u.loginId().equals(loginId))
+                    .findFirst();
         }
 
         @Override
         public Optional<User> findByEmail(EmailAddress email) {
-            return byId.values().stream().filter(u -> u.email() != null && u.email().address().equals(email)).findFirst();
+            return byId.values().stream()
+                    .filter(u -> u.email() != null && u.email().address().equals(email))
+                    .findFirst();
         }
 
         @Override
         public Optional<User> findById(UserId id) {
             return Optional.ofNullable(byId.get(id));
+        }
+
+        @Override
+        public boolean existsByRole(Role role) {
+            return byId.values().stream().anyMatch(u -> u.roles().contains(role));
         }
 
         @Override
@@ -123,13 +133,13 @@ final class InMemoryAuthPorts {
 
         @Override
         public void unlink(UserId userId, SocialProvider provider) {
-            linked.entrySet().removeIf(e -> e.getValue().equals(userId) && e.getKey().provider() == provider);
+            linked.entrySet()
+                    .removeIf(e -> e.getValue().equals(userId) && e.getKey().provider() == provider);
         }
     }
 
     static final class EmailCodes implements EmailCodePort {
-        private record Entry(String hash, Instant expiresAt, int tries) {
-        }
+        private record Entry(String hash, Instant expiresAt, int tries) {}
 
         private final Clock clock;
         private final Map<String, Entry> entries = new HashMap<>();

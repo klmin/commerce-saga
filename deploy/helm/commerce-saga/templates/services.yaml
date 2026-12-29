@@ -279,6 +279,12 @@ spec:
             {{- fail "payment.gateway 는 fake 또는 toss" }}
             {{- end }}
             {{- end }}
+            {{- if eq $name "auth-service" }}
+            # 첫 최고 관리자의 비밀번호 (ADR 0066). Secret 이 없으면 만들지 않는다
+            - name: AUTH_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: auth-bootstrap-admin, key: password, optional: true }
+            {{- end }}
             {{- range $k, $v := $svc.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}
