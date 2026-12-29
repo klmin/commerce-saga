@@ -268,6 +268,8 @@ edge:
   serviceType: ClusterIP
   # Envoy Service 의 annotation (클라우드 LB 설정. 예: AWS 는 service.beta.kubernetes.io/aws-load-balancer-scheme)
   serviceAnnotations: {}
+  # AWS 로드밸런서(CLB)에 붙일 ACM 인증서 ARN. 넣으면 80 대신 443(HTTPS)만 연다. 공개 주소(host·path)도 https 로 준다
+  certificateArn: ""
   gatewayClass:
     create: true
     name: commerce-edge
