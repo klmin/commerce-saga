@@ -75,7 +75,7 @@ it("매출은 결제에서 환불을 뺀 금액이고 환불이 더 많은 날�
     "/api/admin/sales/customers": customers,
     "/api/admin/sales/products": products,
     "/api/admin/sales": overview,
-    "/api/admin/users/nicknames": { [USER]: "단골" },
+    "/api/admin/users": { [USER]: { loginId: "buyer1", nickname: "단골" } },
     "/api/products": { items: [{ id: PRODUCT, name: "무선 키보드" }] },
   });
   expect(await screen.findByTestId("sales-today")).toHaveTextContent("-5,000원");
@@ -84,7 +84,7 @@ it("매출은 결제에서 환불을 뺀 금액이고 환불이 더 많은 날�
   expect(screen.getByTestId("sales-total")).toHaveTextContent("100,000원");
   expect(screen.getByText(/테스트 결제 기준/)).toBeInTheDocument();
 
-  const customer = await screen.findByRole("link", { name: /단골/ });
+  const customer = await screen.findByRole("link", { name: /buyer1/ });
   expect(customer).toHaveAttribute("href", `/stats/customers/${USER}`);
   expect(customer).toHaveTextContent("주문 3건 · 결제 30,000원 · 환불 5,000원");
   // 한국 시간으로는 25일
@@ -121,6 +121,14 @@ it("방문자를 못 읽으면 전환율 자리에만 오류가 보인다", asyn
 it("이름을 못 읽어도 매출은 보이고 이름 자리에 짧은 번호가 나온다", async () => {
   open("/stats/customers", { "/api/admin/sales/customers": customers });
   expect(await screen.findByRole("link", { name: /회원 #000000aa/ })).toBeInTheDocument();
+});
+
+it("소셜로만 가입해 아이디가 없는 회원은 닉네임으로 보인다", async () => {
+  open("/stats/customers", {
+    "/api/admin/sales/customers": customers,
+    "/api/admin/users": { [USER]: { loginId: null, nickname: "단골" } },
+  });
+  expect(await screen.findByRole("link", { name: /단골 \(소셜\)/ })).toBeInTheDocument();
 });
 
 it("기간과 쪽을 주소로 고르고 기간을 바꾸면 첫 쪽부터 본다", async () => {
@@ -173,10 +181,10 @@ it("회원의 주문마다 산 물품과 취소한 물품이 보인다", async (
         lines: [],
       },
     ],
-    "/api/admin/users/nicknames": { [USER]: "단골" },
+    "/api/admin/users": { [USER]: { loginId: "buyer1", nickname: "단골" } },
     "/api/products": { items: [{ id: PRODUCT, name: "무선 키보드" }] },
   });
-  expect(await screen.findByText("단골 님의 주문")).toBeInTheDocument();
+  expect(await screen.findByText("buyer1 님의 주문")).toBeInTheDocument();
   const order = within(screen.getByRole("list", { name: "주문" })).getAllByRole("listitem")[0];
   expect(await within(order).findByRole("link", { name: "무선 키보드" })).toBeInTheDocument();
   expect(order).toHaveTextContent("쿠폰 -2,000원 · 포인트 -1,000원");
@@ -198,12 +206,12 @@ it("물품 하나의 날짜별 판매와 산 회원이 보인다", async () => {
       ],
       hasNext: false,
     },
-    "/api/admin/users/nicknames": { [USER]: "단골" },
+    "/api/admin/users": { [USER]: { loginId: "buyer1", nickname: "단골" } },
     "/api/products": { items: [{ id: PRODUCT, name: "무선 키보드" }] },
   });
   expect(await screen.findByText("12월 25일 3개")).toBeInTheDocument();
   expect(screen.getByText("12월 25일 30,000원")).toBeInTheDocument();
-  expect(await screen.findByRole("link", { name: /단골/ })).toHaveTextContent("3개 구매");
+  expect(await screen.findByRole("link", { name: /buyer1/ })).toHaveTextContent("3개 구매");
 });
 
 it("홈의 오늘 숫자는 하나를 못 읽어도 나머지가 보인다", async () => {

@@ -39,7 +39,7 @@ it("별점만 남긴 평가까지 보이고, 숨기면 숨김 표시와 다시 �
       }
       const body = {
         "/api/admin/reviews": { items: [review(1, "나쁜 말"), review(5, "")], hasNext: false },
-        "/api/admin/users/nicknames": { [id(20)]: "단골" },
+        "/api/admin/users": { [id(20)]: { loginId: "buyer1", nickname: "단골" } },
         "/api/products": { items: [{ id: id(10), name: "무선 키보드" }] },
       }[pathname];
       return Promise.resolve(Response.json(body ?? {}, { status: body ? 200 : 404 }));

@@ -12,7 +12,7 @@ test("주문하면 통계에 들어가고 취소하면 환불로 빠진다", asy
   ).toHaveCount(0);
   const me = (await (await user.request.get("/api/me")).json()) as {
     userId: string;
-    nickname: string;
+    loginId: string;
   };
   await user.goto(`/orders/new?productId=${SEED_PRODUCT.mouse}`);
   await user.getByRole("button", { name: "주문하기" }).click();
@@ -31,7 +31,7 @@ test("주문하면 통계에 들어가고 취소하면 환불로 빠진다", asy
   await page.goto(`/stats/products/${SEED_PRODUCT.mouse}`);
   await expect(page.getByText("무선 마우스")).toBeVisible();
   await page.goto(`/stats/customers/${me.userId}`);
-  await expect(page.getByText(`${me.nickname} 님의 주문`)).toBeVisible();
+  await expect(page.getByText(`${me.loginId} 님의 주문`)).toBeVisible();
   const order = page.getByRole("list", { name: "주문" }).getByRole("listitem").first();
   await expect(order).toContainText("무선 마우스 1개");
   await expect(order).toContainText("결제 25,000원");

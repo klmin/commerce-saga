@@ -135,11 +135,28 @@ export async function customerOrders(
     );
 }
 
-/** 회원 id → 닉네임 (auth-service). 없는 회원은 빠진다. 한 번에 100명까지라 한 쪽(20명)씩 부른다 */
+// 소셜로만 가입한 회원은 아이디가 없다
+const member = z.object({ loginId: z.string().nullable(), nickname: z.string() });
+
+/** 회원 id → 아이디·닉네임 (auth-service). 없는 회원은 빠진다. 한 번에 100명까지라 한 쪽(20명)씩 부른다 */
+async function members(userIds: readonly string[]) {
+  return Object.entries(
+    z
+      .record(z.string(), member)
+      .parse(await api<unknown>(`/api/admin/users?ids=${userIds.join(",")}`)),
+  );
+}
+
+/** 회원 id → 아이디. 닉네임은 겹칠 수 있어 회원을 가리지 못한다. 아이디가 없으면 닉네임에 소셜 가입임을 붙인다 */
+export async function loginIds(userIds: readonly string[]): Promise<Record<string, string>> {
+  return Object.fromEntries(
+    (await members(userIds)).map(([id, m]) => [id, m.loginId ?? `${m.nickname} (소셜)`]),
+  );
+}
+
+/** 회원 id → 닉네임. 쇼핑 화면에 보이는 이름과 맞춰 볼 때 */
 export async function nicknames(userIds: readonly string[]): Promise<Record<string, string>> {
-  return z
-    .record(z.string(), z.string())
-    .parse(await api<unknown>(`/api/admin/users/nicknames?ids=${userIds.join(",")}`));
+  return Object.fromEntries((await members(userIds)).map(([id, m]) => [id, m.nickname]));
 }
 
 /** 여러 건 조회 한 번의 최대 id 수 (product-service GetProductUseCase.MAX_IDS) */

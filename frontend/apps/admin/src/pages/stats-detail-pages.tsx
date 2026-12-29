@@ -22,7 +22,7 @@ import {
   ProductSalesList,
 } from "@/components/sales-list";
 import { count, formatTime, won } from "@/lib/format";
-import { useCustomerNames, useProductNames } from "@/lib/names";
+import { useLoginIds, useProductNames } from "@/lib/names";
 
 import { NotFoundPage } from "./not-found-page";
 import { SalesNote } from "./stats-page";
@@ -154,7 +154,7 @@ export function CustomerPage() {
 function Customer({ userId }: { userId: string }) {
   const [params] = useSearchParams();
   const before = params.get("before");
-  const nickname = useCustomerNames([userId])(userId);
+  const loginId = useLoginIds([userId])(userId);
   const orders = useQuery({
     queryKey: ["sales", "customer-orders", userId, before],
     queryFn: () => customerOrders(userId, before),
@@ -166,7 +166,7 @@ function Customer({ userId }: { userId: string }) {
   return (
     <Page title="회원 주문">
       <BackLink to="/stats/customers">계정별 매출</BackLink>
-      <Section title={`${nickname} 님의 주문`}>
+      <Section title={`${loginId} 님의 주문`}>
         {orders.isPending ? (
           <ListSkeleton rows={5} />
         ) : orders.isError ? (
