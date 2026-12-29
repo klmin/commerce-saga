@@ -95,6 +95,11 @@
 
 | PR | 내용 |
 |---|---|
+| #402 | 상품 상세에서 받은 쿠폰이 사라지지 않고 "받음"으로 남는다 ([ADR 0028](adr/0028-coupon-saga-step.md)) |
+| #401 | 관리자 통계에 회원을 닉네임 대신 로그인 아이디로 보인다: `GET /admin/users` ([ADR 0049](adr/0049-sales-statistics.md)) |
+| #400 | 관리자 화면에서 상품을 등록하면서 대표 이미지도 함께 올린다 ([ADR 0021](adr/0021-product-catalog-images.md)) |
+| #399 | 관리자 화면: 메뉴를 바꾸거나 목록 쪽을 넘기면 맨 위부터, 뒤로 가면 보던 자리부터 보인다 |
+| #397 | Tempo 2.10 → 3.1: 없어진 `compactor`·`ingester` 설정을 옮기고, S3 업로드를 종료 때가 아니라 30초쯤 뒤로 ([ADR 0040](adr/0040-observability-s3-storage.md) 4절) |
 | #398 | Redis 컨테이너의 IP 가 바뀌면 최대 10분 동안 로그인이 안 되던 문제 수정: Lettuce 의 DNS 캐시를 2초로 ([시나리오 27](scenarios/27-redis-outage.md)) |
 | #396 | 판매순을 주문부터 검색까지 확인하는 시나리오 36 과 CI e2e ([시나리오 36](scenarios/36-sales-sort.md)) |
 | #395 | 실행 중에 지워진 검색 색인을 재시작 없이 다시 만듦 (내용은 `scripts/resend-*.sh` 로 다시 보냄) |
