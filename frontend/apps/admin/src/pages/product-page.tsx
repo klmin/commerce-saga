@@ -208,12 +208,16 @@ function ProductManagement({ productId }: { productId: ProductId }) {
           <nav className="flex gap-2">
             {page > 0 && (
               <Button variant="ghost" size="sm" asChild>
-                <Link to={`/products/${productId}?page=${page - 1}`}>최근 이력</Link>
+                <Link to={`/products/${productId}?page=${page - 1}`} preventScrollReset>
+                  최근 이력
+                </Link>
               </Button>
             )}
             {audit.data.hasNext && (
               <Button variant="ghost" size="sm" asChild>
-                <Link to={`/products/${productId}?page=${page + 1}`}>이전 이력</Link>
+                <Link to={`/products/${productId}?page=${page + 1}`} preventScrollReset>
+                  이전 이력
+                </Link>
               </Button>
             )}
           </nav>
