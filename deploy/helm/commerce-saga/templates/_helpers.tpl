@@ -175,6 +175,17 @@ prometheus.relabel "kubelet" {
 {{- end -}}
 {{- end -}}
 
+{{/*
+edge 가 서버로 보내는 경로 (설계 문서 7-1). 그 밖은 화면이다. Envoy(edge.yaml)와 ALB(edge-alb.yaml)가 같이 쓴다.
+/logout 은 정확히만 연다(여기 없음): 그 아래 /logout/connect/back-channel/* 은 auth-service 가 내부로 부르는 주소다 (ADR 0034).
+sas = SAS 표준 엔드포인트 + 로그인·가입 처리 + CSRF + 로그인 기기 API + 계정(이메일 코드) API
+*/}}
+{{- define "commerce.edgePaths" -}}
+{{- dict
+      "scg" (list "/api" "/oauth2/authorization" "/login/oauth2/code")
+      "sas" (list "/oauth2" "/.well-known" "/userinfo" "/connect/logout" "/login" "/signup" "/csrf" "/sessions" "/account" "/social") | toJson -}}
+{{- end -}}
+
 {{/* 주소의 호스트 (포트 빼고). HTTPRoute hostnames 용 */}}
 {{- define "commerce.hostOf" -}}
 {{- (split ":" (urlParse .).host)._0 -}}

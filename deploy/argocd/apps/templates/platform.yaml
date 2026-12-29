@@ -1,4 +1,4 @@
-# 플랫폼: Strimzi 오퍼레이터(Kafka CRD), Envoy Gateway(Gateway API 구현 + CRD). commerce-saga 보다 먼저(wave)
+# 플랫폼: Strimzi 오퍼레이터(Kafka CRD), Envoy Gateway(Gateway API 구현 + CRD, EKS 는 ALB 를 써서 끈다). commerce-saga 보다 먼저(wave)
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -23,6 +23,7 @@ spec:
       - CreateNamespace=true
       # Strimzi CRD 는 커서 client-side apply 의 annotation 한도를 넘는다
       - ServerSideApply=true
+{{- if .Values.envoyGateway.enabled }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -47,3 +48,4 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+{{- end }}
