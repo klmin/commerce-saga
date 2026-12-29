@@ -217,6 +217,7 @@ k8s 배포는 [deploy/README.md](deploy/README.md), CI·배포 워크플로는 [
 | 33 | [소셜 로그인: 이메일 코드·닉네임으로 가입, 다음부터 바로 로그인, 가입된 이메일은 코드 확인 뒤 연결](docs/scenarios/33-social-login.md) | 통과 (로컬), CI `e2e` |
 | 34 | [내 계정: 닉네임 변경, 연결을 눌러야만 소셜 계정이 붙음, 다른 회원 것은 거절, 하나뿐인 로그인 수단은 해제 거절](docs/scenarios/34-my-account.md) | 통과 (로컬), CI `e2e` |
 | 35 | [EC2 배포 때 Gateway·auth-service 끊김: 호스트 포트 두 개를 번갈아 롤링, 바깥에서 1초마다 측정](docs/scenarios/35-ec2-edge-rolling.md) | 첫 배포는 서비스마다 502 5건(예상), 그 뒤 배포 네 번은 끊김 0건 (운영에서 측정) |
+| 36 | [판매순: 완료된 주문의 최근 판매 수량이 sales.events 로 검색 `sort=sales` 에 반영, 옛 이벤트 무시, 취소하면 빠짐](docs/scenarios/36-sales-sort.md) | CI `e2e` |
 
 화면 흐름(로그인·상품 등록·이미지 업로드·카탈로그·장바구니·주문·취소)은 CI `browser-e2e`(Playwright)가 돈다.
 

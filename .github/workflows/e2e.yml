@@ -35,6 +35,8 @@ jobs:
       # payment-service 결제 보정(PG 조회·환불) 주기. 시나리오 2 가 빨리 끝나도록
       PAYMENT_RECONCILE_INTERVAL: 1s
       SAGA_TIMEOUT_SCAN_INTERVAL: 1s
+      # 최근 판매 수량을 다시 세는 주기 (시나리오 36, 기본 5m)
+      ORDER_PRODUCT_SALES_INTERVAL: 5s
       # Gateway 사용자별 rate limit 을 낮춰 시나리오 9 가 429 를 볼 수 있게 (기본 초당 20, 버스트 40)
       GATEWAY_USER_RATE: 5
       GATEWAY_USER_BURST: 10
@@ -127,6 +129,10 @@ jobs:
       # 재고 전환 → inventory.events → search-service: 입고·차감이 몇 초 안에 검색 inStock 에 반영, 옛 이벤트 무시 (ADR 0025)
       - name: 품절 검색 읽기 모델 (시나리오 22)
         run: bash scripts/smoke-stock-availability.sh
+
+      # 주문 완료 → 최근 판매 수량 → sales.events → search-service: 판매순 맨 앞으로, 옛 이벤트 무시, 취소하면 내려감 (ADR 0064)
+      - name: 판매순 (시나리오 36)
+        run: bash scripts/smoke-sales-sort.sh
 
       # 가입 → auth.events(UserRegistered, outbox) → point-service 가 계정 생성(가입 축하 포인트) → 그 포인트로 주문
       - name: 가입 → 포인트 계정·신규가입 쿠폰 (시나리오 13)
