@@ -5,6 +5,7 @@
 #   (b) 멈춘 동안 로그인 사용자 /api/me 는 503 + Retry-After(Problem Details), 세션 쿠키는 그대로. 비로그인 검색은 200
 #   (c) 되살리면 같은 쿠키로 다시 200 (다시 로그인하지 않는다)
 #   (d) 멈춘 동안 로그인 시작·CSRF·폼 로그인은 503(로그인시키지 않는다, fail-closed). 로그인 실패 횟수는 Redis 를 다시 띄워도 남는다
+#   (e) Redis 컨테이너를 새로 만들어 IP 가 바뀌어도(이미지 교체 배포) 새 주소로 바로 다시 붙는다. REDIS_RECREATE 를 줄 때만
 #
 #   COMPOSE="docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml"
 #   REDIS_STOP="$COMPOSE stop redis" REDIS_START="$COMPOSE start redis" BASE_URL=http://localhost bash scripts/smoke-redis-outage.sh
@@ -18,6 +19,7 @@ BASE_URL=${BASE_URL:?BASE_URL 이 필요하다 (화면 주소, 예: http://local
 BASE_URL=${BASE_URL%/}
 REDIS_STOP=${REDIS_STOP:?REDIS_STOP 이 필요하다 (Redis 를 멈추는 명령)}
 REDIS_START=${REDIS_START:?REDIS_START 가 필요하다 (Redis 를 다시 띄우는 명령)}
+REDIS_RECREATE=${REDIS_RECREATE:-}   # Redis 를 다른 IP 로 새로 만드는 명령 (비우면 (e) 를 건너뛴다)
 LOGIN_ID=${LOGIN_ID:-user1}
 LOCK_LOGIN_ID=${LOCK_LOGIN_ID:-user4}
 PASSWORD=${PASSWORD:-local-dev-pass}
@@ -139,5 +141,17 @@ case "$final" in */signin\?error) ;; *) fail "틀린 비밀번호 $LOCK_MAX_FAIL
 final=$(try_login "$LOCK_LOGIN_ID" "$PASSWORD") || fail "잠긴 뒤 로그인"
 case "$final" in */signin\?error=locked) ;; *) fail "재시작 전후 합쳐 $LOCK_MAX_FAILURES 번 틀린 뒤 맞는 비밀번호 → $final (기대 잠김)" ;; esac
 echo "   재시작 전 $((LOCK_MAX_FAILURES - 1))번 + 뒤 1번 = 잠김"
+
+if [ -n "$REDIS_RECREATE" ]; then
+  echo "== (e) Redis 를 다른 IP 로 새로 만들어도 바로 다시 붙는다"
+  redis_down=true
+  bash -c "$REDIS_RECREATE"
+  redis_down=false
+  # 옛 주소를 기억하면 Docker DNS TTL(600초) 동안 503 이다. wait_status 는 그보다 먼저 포기한다
+  wait_status 200 '' "Redis IP 가 바뀐 뒤 CSRF" "$auth_base/csrf"
+  wait_status 200 401 "Redis IP 가 바뀐 뒤 /api/me" -b "$jar" "$BASE_URL/api/me"
+  wait_status 200 401 "Redis IP 가 바뀐 뒤 /api/points/me" -b "$jar" "$BASE_URL/api/points/me"
+  echo "   세션을 지닌 채 200"
+fi
 
 echo "OK: Redis 장애 (시나리오 27)"
