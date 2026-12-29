@@ -71,3 +71,4 @@ try { & $script -Yes *> $null } catch { $failed = $true }
 Assert $failed 'put-parameter 가 실패하면 멈춘다'
 Assert (@(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory).Count -eq $before) '실패해도 임시 파일이 남지 않는다'
 Write-Host 'OK'
+exit 0   # 실패를 흉내 낸 가짜 aws 의 종료 코드가 남지 않게
