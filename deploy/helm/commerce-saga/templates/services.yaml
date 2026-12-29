@@ -70,6 +70,11 @@ spec:
   template:
     metadata:
       labels: {{- $labels | nindent 8 }}
+      {{- if $root.Values.externalSecrets.enabled }}
+      # 환경변수로 받은 비밀값은 다시 떠야 바뀐다. 개발용 값을 쓰던 클러스터가 넘어올 때 Pod 도 함께 바뀌게 한다 (ADR 0065)
+      annotations:
+        commerce-saga/secrets-from: external-secrets
+      {{- end }}
     spec:
       # 롤아웃 중 내려가는 Pod 로 가는 요청이 실패하지 않게 (values gracefulTermination)
       terminationGracePeriodSeconds: {{ $root.Values.gracefulTermination.terminationGracePeriodSeconds }}

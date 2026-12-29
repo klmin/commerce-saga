@@ -38,6 +38,13 @@ spec:
   jvmOptions: {{- toYaml . | nindent 4 }}
   {{- end }}
   template:
+    {{- if .Values.externalSecrets.enabled }}
+    # 서비스와 같은 이유 (templates/services.yaml)
+    pod:
+      metadata:
+        annotations:
+          commerce-saga/secrets-from: external-secrets
+    {{- end }}
     connectContainer:
       env:
         {{- range $name, $svc := .Values.services }}

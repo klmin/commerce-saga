@@ -379,6 +379,8 @@ jobs:
           [ "$(comm -13 <(echo "$made") <(echo "$used"))" = "" ]
           grep -q '^auth-bootstrap-admin$' <<< "$made"
           grep -q 'key: /orderly/eks/auth/bootstrap-admin-password$' "$RUNNER_TEMP/eks.yaml"
+          # 개발용 값을 쓰던 클러스터가 넘어올 때 서비스 10개와 Connect 의 Pod 도 바뀐다
+          [ "$(grep -c 'commerce-saga/secrets-from: external-secrets' "$RUNNER_TEMP/eks.yaml")" = 11 ]
           # 개발용 비밀번호가 적힌 SQL 보다 먼저 계정을 만든다
           grep -q 'f /sql/00-service-roles.sql -f /sql/01-create-service-databases.sql' "$RUNNER_TEMP/eks.yaml"
           # EKS release 커밋처럼 apps 차트에 release-tags.yaml(이미지별 태그)이 있으면 앱 차트 값으로 넘어가고, 그 이미지만 태그가 바뀌는지
