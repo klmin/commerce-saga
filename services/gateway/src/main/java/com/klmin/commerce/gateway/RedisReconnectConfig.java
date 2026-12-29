@@ -1,8 +1,8 @@
 package com.klmin.commerce.gateway;
 
 import io.lettuce.core.resource.Delay;
-import io.netty.channel.socket.nio.NioDatagramChannel;
-import io.netty.channel.socket.nio.NioSocketChannel;
+import io.lettuce.core.resource.Transports;
+import io.netty.channel.socket.SocketChannel;
 import io.netty.resolver.dns.DnsAddressResolverGroup;
 import io.netty.resolver.dns.DnsNameResolverBuilder;
 import java.time.Duration;
@@ -34,12 +34,16 @@ class RedisReconnectConfig {
 
     @Bean
     ClientResourcesBuilderCustomizer redisDnsCache(@Value("${REDIS_DNS_CACHE_MAX_TTL:2s}") Duration maxTtl) {
-        DnsNameResolverBuilder resolver = new DnsNameResolverBuilder()
-                .datagramChannelType(NioDatagramChannel.class)
-                .socketChannelType(NioSocketChannel.class)
+        return builder -> builder.addressResolverGroup(new DnsAddressResolverGroup(dnsResolver(maxTtl)));
+    }
+
+    /** DNS 채널은 Lettuce 가 고른 전송 방식(Linux 의 epoll 등)과 같아야 한다. 다르면 처음 연결부터 실패한다 */
+    static DnsNameResolverBuilder dnsResolver(Duration maxTtl) {
+        return new DnsNameResolverBuilder()
+                .datagramChannelType(Transports.datagramChannelClass())
+                .socketChannelType(Transports.socketChannelClass().asSubclass(SocketChannel.class))
                 .ttl(0, Math.toIntExact(maxTtl.toSeconds()))
                 .negativeTtl(0);
-        return builder -> builder.addressResolverGroup(new DnsAddressResolverGroup(resolver));
     }
 
     static Delay reconnectDelay(Duration maxDelay) {
