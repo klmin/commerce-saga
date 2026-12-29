@@ -3,6 +3,7 @@ package com.klmin.commerce.searchservice.product.adapter.in.web;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,6 +17,8 @@ import com.klmin.commerce.searchservice.product.application.port.in.SearchProduc
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -96,6 +99,18 @@ class SearchControllerTest {
         given(searchProductsUseCase.search(any())).willThrow(new DomainValidationException("size 는 1~100 이어야 합니다"));
 
         mvc.perform(get("/search/products").param("size", "500")).andExpect(status().isBadRequest());
+    }
+
+    // 숫자·참거짓 자리에 다른 글자가 오면 어느 조건이 틀렸는지 한국어로 알린다
+    @ParameterizedTest
+    @ValueSource(strings = {"minPrice", "maxPrice", "page", "size", "onSaleOnly", "inStockOnly"})
+    void wrongType_is400_inKorean(String name) throws Exception {
+        mvc.perform(get("/search/products").param(name, "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("입력값을 확인해 주세요."))
+                .andExpect(jsonPath("$.errors[0].field").value(name))
+                .andExpect(jsonPath("$.errors[0].message").value("형식이 올바르지 않습니다."));
+        verifyNoInteractions(searchProductsUseCase);
     }
 
     @Test
