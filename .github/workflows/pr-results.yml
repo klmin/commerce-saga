@@ -1,0 +1,34 @@
+name: pr-results
+
+# main push 에서 오래 걸리는 CI(e2e·browser-e2e·compose·infra·k8s)가 부른다: 머지된 PR 이 똑같은 내용으로 이미 통과한 잡 목록.
+# 부르는 쪽은 자기 잡 이름이 목록에 있을 때만 건너뛴다. 확인하지 못하면 빈 목록이라 전부 돈다 (scripts/pr-results.sh, docs/ci-cd.md)
+on:
+  workflow_call:
+    outputs:
+      passed:
+        description: 다시 돌 필요가 없는 PR 잡 이름 (JSON 배열)
+        value: ${{ jobs.check.outputs.passed }}
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      passed: ${{ steps.check.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2   # 부모(push 직전 main)와 비교한다
+
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: bash scripts/pr-results.sh | tee -a "$GITHUB_OUTPUT"

@@ -8,7 +8,7 @@
 |---|---|
 | 기능 브랜치 push (PR 없음) | 없음. `push` 트리거는 전부 `main` 한정 |
 | PR 열기 / PR 에 push | `ci` 하나가 돌아 바뀐 경로에 맞는 CI(아래 표)를 부르고 `ci-passed` 로 판정. PR 에 추가 push 하면 Codex 재리뷰 요청 |
-| main 머지 (= main push) | 같은 CI 를 main 에서 한 번 더 + `release`(이미지 → `release/eks` → EKS ArgoCD) |
+| main 머지 (= main push) | 같은 CI 를 main 에서 한 번 더(PR 이 똑같은 내용으로 통과한 무거운 잡은 제외, 아래 "main 에서 다시 돌지 않는 경우") + `release`(이미지 → `release/eks` → EKS ArgoCD) |
 | 정기 | `k8s` 매일 04:00 KST, CodeQL 매주 월 03:00 KST, Dependabot 매주 |
 | 워크플로가 끝날 때·PR 열림·머지 | `notify` 가 Discord 로 알림 (아래 "알림") |
 
@@ -24,6 +24,16 @@ PR 에서는 아래 CI 워크플로가 각자 돌지 않고 `ci.yml` 하나가 �
 
 main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 돈다. 그래서 경로가 두 군데(워크플로의 `push.paths`, `ci.yml` 의 정규식)에 있다. 하나를 바꾸면 다른 쪽도 같이 고친다.
 
+### main 에서 다시 돌지 않는 경우
+
+`e2e`·`browser-e2e`·`compose`·`infra`·`k8s` 는 main push 에서 먼저 `pr-results`(`scripts/pr-results.sh`)를 부른다. **머지된 PR 의 CI 가 checkout 한 merge 커밋이 이번 main 커밋과 부모(직전 main)도 tree 도 같으면** 그 실행에서 성공한 잡은 건너뛴다. 같은 파일을 같은 잡으로 두 번 검사하는 셈이기 때문이다. 워크플로 실행 자체는 남아 성공으로 끝나므로 `release` 의 판정은 그대로다.
+
+- 전부 도는 경우: PR 이 검사한 뒤 main 이 바뀜, PR CI 실패·미완료, PR 에서 건너뛴 잡(예: 서비스 코드만 바뀐 PR 의 argocd), 포크 PR, 직접 push, 의존성 정의가 바뀜(main 에서 돌아야 캐시가 새로 저장된다), API 조회 실패 등 하나라도 확인하지 못한 경우
+- `argocd` 는 PR head 를 checkout 하므로 head 의 tree 도 같아야 한다
+- 매일·수동 실행과 Re-run all jobs 는 늘 전부 돈다. main 에서 다시 확인하고 싶으면 그 실행을 Re-run all jobs 한다
+- 짧은 `backend`·`frontend`·`codeql`·`terraform`·`ec2-screens` 는 그대로 main 에서도 돈다
+- 잡을 이름(`k8s / kind`)으로 찾는다. 잡 이름을 바꾸면 그 워크플로의 `if` 도 같이 바꾼다. 안 바꾸면 건너뛰지 못하고 전부 돌 뿐이다
+
 ## 워크플로별
 
 | 워크플로 | 체크 이름 | 도는 조건 (main push 경로 = PR 에서 `ci` 가 부르는 조건) | 하는 일 |
@@ -32,10 +42,11 @@ main push·schedule·수동 실행은 각 워크플로가 자기 트리거로 �
 | `e2e` | saga (scheduler), saga (debezium) | `services/` `libs/` `tools/` `build-logic/` `infra/` `scripts/` | compose + 서비스 10개를 띄우고 시나리오 스모크. relay 두 모드(libs/outbox 스케줄러, Debezium) matrix |
 | `browser-e2e` | playwright | `frontend/` `services/` `libs/` `build-logic/` `infra/` | 인프라 + 서비스 + Next(production)를 띄우고 Playwright 화면 시나리오 |
 | `frontend` | frontend | `frontend/` | format·lint·typecheck·Vitest·`next build`·Docker 이미지 빌드 확인 |
+| `pr-results` | check | main push 에서 `e2e`·`browser-e2e`·`compose`·`infra`·`k8s` 가 부름 | PR 이 똑같은 내용으로 이미 통과한 잡 목록 (위 "main 에서 다시 돌지 않는 경우") |
 | `infra` | compose-up, obs-s3 | `infra/` `scripts/smoke-obs-s3.sh` `deploy/ec2/docker-compose.ec2-obs-s3.yml` | compose 가 뜨는지, 토픽·Connect 플러그인·replication 권한·서비스 DB 분리(8개)·Redis 확인(compose-up). Loki·Tempo 의 S3 저장을 RustFS 로: 정상 종료 때 `loki/`·`tempo/` 로 올라가고 WAL 볼륨을 지워도 S3 에서 다시 찾는지, EC2 조합에서 로컬 키가 빠지는지(obs-s3, ADR 0040) |
 | `terraform` | test | `deploy/ec2/terraform/` | EC2 Terraform 형식(`fmt -check`)·`validate`·`terraform test`(mock 공급자로 plan·apply 해 CloudFront·S3·ALB 잠금 조합 확인, AWS 계정 없음, ADR 0039) |
 | `ec2-screens` | test | `deploy/ec2/upload-screens.sh`·`check-cdn.sh`·`tests/`·`terraform/spa-index.js` | EC2 화면 S3 업로드: shellcheck, SPA 함수(`node --test`), release/eks 의 화면 이미지를 RustFS(S3 호환)에 실제로 올려 Cache-Control·Content-Type·50x.html 제외·옛 자산 남김 확인(ADR 0039) |
-| `k8s` | kind, argocd | `deploy/` `services/` `libs/` `build-logic/` `frontend/` `infra/postgres/` 관측성 설정(`infra/alloy·tempo·loki·obs-s3·prometheus·grafana·alertmanager/`) `scripts/k8s-*.sh` `scripts/smoke-tracing.sh` (+ 매일 schedule, 수동) | 차트의 infra 사본 diff, kind 에 Helm 차트(Strimzi 포함)로 올리고 스모크·Debezium·관측성 확인(kind). 같은 구성을 ArgoCD 로 sync(argocd). **argocd 는 PR 에서 `deploy/`·`scripts/k8s-*`·이 워크플로가 바뀔 때만** 돌고(서비스 코드만 바뀐 PR 은 kind 가 같은 차트로 확인), main push·매일·수동 실행에서는 항상 돈다. kind 는 PR 을 main 과 합친 merge 커밋으로, argocd 는 PR head 커밋으로 이미지를 빌드한다(ArgoCD 가 차트를 GitHub 의 head 커밋에서 가져오므로 이미지와 차트를 같은 커밋으로 맞춤) |
+| `k8s` | kind, argocd | `deploy/` `services/` `libs/` `build-logic/` `frontend/` `infra/postgres/` 관측성 설정(`infra/alloy·tempo·loki·obs-s3·prometheus·grafana·alertmanager/`) `scripts/k8s-*.sh` `scripts/smoke-tracing.sh` (+ 매일 schedule, 수동) | 차트의 infra 사본 diff, kind 에 Helm 차트(Strimzi 포함)로 올리고 스모크·Debezium·관측성 확인(kind). 같은 구성을 ArgoCD 로 sync(argocd). **argocd 는 PR 에서 `deploy/`·`scripts/k8s-*`·이 워크플로가 바뀔 때만** 돌고(서비스 코드만 바뀐 PR 은 kind 가 같은 차트로 확인), main push(PR 에서 같은 내용으로 통과했으면 제외)·매일·수동 실행에서는 돈다. kind 는 PR 을 main 과 합친 merge 커밋으로, argocd 는 PR head 커밋으로 이미지를 빌드한다(ArgoCD 가 차트를 GitHub 의 head 커밋에서 가져오므로 이미지와 차트를 같은 커밋으로 맞춤) |
 | `codeql` | analyze (java-kotlin), analyze (javascript-typescript), analyze (actions) | `docs/**`·`*.md` 만 바뀐 경우 제외 전부 (+ 주간 schedule) | 정적 분석(security-and-quality). javascript-typescript 는 `frontend/` |
 | `Codex review on push` | request-review | 열린 PR 에 push(`synchronize`). draft·fork·Dependabot push 제외 | `@codex review` 댓글로 재리뷰 요청. PR 을 열 때·ready 로 바꿀 때는 Codex 가 스스로 리뷰 |
 | `release` | ci, plan, images (amd64), images (arm64), manifest | main push, `docs/**`·`*.md` 만 바뀐 경우 제외 (+ 수동 실행) | 아래 "배포" |
