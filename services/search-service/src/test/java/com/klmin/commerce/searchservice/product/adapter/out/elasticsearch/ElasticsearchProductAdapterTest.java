@@ -480,6 +480,43 @@ class ElasticsearchProductAdapterTest {
         assertThat(status).isEqualTo(404);
     }
 
+    /** 실행 중에 색인이 지워지면 그 요청은 실패하고, 다음 요청이 재시작 없이 색인을 다시 만든다 */
+    @Test
+    void indexDeletedWhileRunning_isRecreatedOnNextWrite() {
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "recreate-write");
+        SearchableProduct product = product(7, "다시 만들 색인", "", 1_000, true, "2026-11-25T00:00:00Z");
+        target.save(product, 1);
+        deleteIndex("recreate-write-v1");
+
+        assertThatThrownBy(() -> target.save(product, 1)).isInstanceOf(IllegalStateException.class);
+        assertThat(target.save(product, 1)).isTrue();
+        refresh("recreate-write");
+        // 매핑(ngram)도 처음과 같아 부분 검색이 된다
+        assertThat(target.search(new SearchCriteria("만들", null, null, true, null, 0, 20))
+                        .items())
+                .extracting(SearchableProduct::id)
+                .containsExactly(id(7));
+    }
+
+    @Test
+    void indexDeletedWhileRunning_isRecreatedOnNextSearch() {
+        ElasticsearchProductAdapter target = adapter("http://" + ES.getHttpHostAddress(), "recreate-search");
+        SearchCriteria all = new SearchCriteria(null, null, null, true, null, 0, 20);
+        target.save(product(7, "다시 만들 색인", "", 1_000, true, "2026-11-25T00:00:00Z"), 1);
+        deleteIndex("recreate-search-v1");
+
+        assertThatThrownBy(() -> target.search(all)).isInstanceOf(SearchStoreUnavailableException.class);
+        assertThat(target.search(all).items()).isEmpty();
+    }
+
+    private static void deleteIndex(String index) {
+        RestClient.create("http://" + ES.getHttpHostAddress())
+                .delete()
+                .uri("/" + index)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
     @Test
     void storeDown_isUnavailable() {
         ElasticsearchProductAdapter down = adapter("http://localhost:1", "products");

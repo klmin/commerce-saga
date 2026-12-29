@@ -314,6 +314,7 @@ class ElasticsearchProductAdapter
         if (response.status == 200 || response.status == 201) {
             return !"noop".equals(json.readTree(response.body).path("result").asString());
         }
+        forgetIndexIfMissing(response);
         throw unexpected(what, response, productId);
     }
 
@@ -326,6 +327,7 @@ class ElasticsearchProductAdapter
             if (response.status == 400 && criteria.cursor() != null) {
                 throw SearchAfterCursor.invalid();
             }
+            forgetIndexIfMissing(response);
             if (response.status != 200) {
                 throw new SearchStoreUnavailableException("search returned " + response.status, null);
             }
@@ -499,6 +501,17 @@ class ElasticsearchProductAdapter
                 fillNameCompact();
             }
             indexReady = true;
+        }
+    }
+
+    /**
+     * 실행 중에 색인이 지워졌으면(404) 다음 요청이 {@link #ensureIndex} 로 다시 만들게 한다. 이번 요청은 그대로 실패한다(색인은 재시도, 검색은 503).
+     * 새 색인은 비어 있어 내용은 {@code scripts/resend-*.sh} 로 다시 보내야 한다
+     */
+    private void forgetIndexIfMissing(Response response) {
+        if (response.status == 404 && indexReady) {
+            indexReady = false;
+            log.warn("검색 색인 {} 이 없어 다음 요청에서 다시 만든다. 내용은 scripts/resend-*.sh 로 다시 보낸다: {}", alias, response.body);
         }
     }
 
