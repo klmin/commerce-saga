@@ -6,7 +6,7 @@ name: infra
 on:
   push:
     branches: [main]
-    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', 'deploy/ec2/docker-compose.ec2.yml', 'deploy/ec2/deploy.sh', 'deploy/ec2/rollout.sh', 'deploy/ec2/tests/rollout*', 'deploy/ec2/outbox-relay.sh', 'deploy/ec2/tests/outbox-relay*', 'deploy/ec2/tests/alert-webhook*', 'scripts/register-connectors.sh', 'scripts/resend-leftover-outbox.sql', 'scripts/restart-failed-connectors.sh', '.github/workflows/infra.yml']
+    paths: ['infra/**', 'scripts/smoke-obs-s3.sh', 'scripts/check-alert-rules.sh', 'deploy/ec2/docker-compose.ec2-obs-s3.yml', 'deploy/ec2/docker-compose.ec2.yml', 'deploy/ec2/deploy.sh', 'deploy/ec2/rollout.sh', 'deploy/ec2/tests/rollout*', 'deploy/ec2/outbox-relay.sh', 'deploy/ec2/tests/outbox-relay*', 'deploy/ec2/tests/alert-webhook*', 'scripts/register-connectors.sh', 'scripts/resend-leftover-outbox.sql', 'scripts/restart-failed-connectors.sh', 'scripts/pr-results.sh', 'scripts/tests/pr-results-test.sh', '.github/workflows/pr-results.yml', '.github/workflows/infra.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -14,7 +14,18 @@ permissions:
   contents: read
 
 jobs:
+  # main push: 머지된 PR 이 같은 내용으로 이미 통과한 잡은 다시 돌지 않는다. 다시 실행(Re-run all)·매일·수동 실행은 늘 돈다
+  pr-results:
+    if: github.event_name == 'push' && github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-results.yml
+
   compose-up:
+    needs: pr-results
+    if: ${{ !cancelled() && !contains(fromJSON(needs.pr-results.outputs.passed || '[]'), 'infra / compose-up') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -68,6 +79,8 @@ jobs:
         run: docker compose -f infra/docker-compose.yml logs
 
   obs-s3:
+    needs: pr-results
+    if: ${{ !cancelled() && !contains(fromJSON(needs.pr-results.outputs.passed || '[]'), 'infra / obs-s3') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -202,13 +215,19 @@ jobs:
           [ "$others" = '[]' ]
 
   alert-rules:
+    needs: pr-results
+    if: ${{ !cancelled() && !contains(fromJSON(needs.pr-results.outputs.passed || '[]'), 'infra / alert-rules') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
       - name: shellcheck
-        run: shellcheck infra/prometheus/entrypoint.sh scripts/check-alert-rules.sh
+        run: shellcheck infra/prometheus/entrypoint.sh scripts/check-alert-rules.sh scripts/pr-results.sh scripts/tests/pr-results-test.sh
+
+      # main 에서 다시 돌지 않을 잡을 고르는 판정 (pr-results.yml). 확인하지 못하면 전부 도는지
+      - name: PR 결과 재사용 판정
+        run: bash scripts/tests/pr-results-test.sh
 
       # 프로필마다 빈 자리 없이 채워지고 promtool 을 통과하는지, demo 는 시나리오가 기대하는 값인지
       - name: 경보 규칙 (프로필별 promtool)
