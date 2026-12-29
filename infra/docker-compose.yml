@@ -43,7 +43,7 @@ services:
   # 매초 fsync(재시작 때 최대 1초 손실), RDB 스냅샷은 끈다. 메모리가 차면 세션을 몰래 지우지 않고 쓰기를 거절한다(noeviction),
   # maxmemory 는 컨테이너 한도보다 낮게(AOF 재작성 fork 여유). 지우려면 docker compose down -v
   redis:
-    image: redis:8.12.1-alpine
+    image: redis:8.12.2-alpine
     command: ["redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec",
               "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     mem_limit: 320m
@@ -191,7 +191,7 @@ services:
 
   # 개발용 메일함: 앱이 보낸 메일을 밖으로 내보내지 않고 받아 둔다 (ADR 0044 7절). 다시 띄우면 비워진다
   mailpit:
-    image: axllent/mailpit:v1.31.0
+    image: axllent/mailpit:v1.35.1
     mem_limit: 64m
     environment:
       MP_MAX_MESSAGES: 500
@@ -233,7 +233,7 @@ services:
   # 메트릭도 여기서 긁는다: 호스트에서 뜬 서비스 /actuator/prometheus, kafka-exporter, 관측성 스택 → prometheus 로 remote_write
   # 호스트 포트는 다른 관측성 스택과 겹치지 않게 표준(4318·12345)에서 비켜 둔다
   alloy:
-    image: grafana/alloy:v1.22.1
+    image: grafana/alloy:v1.23.0
     command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
     volumes:
       - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
@@ -349,7 +349,7 @@ services:
 
   # trace(Explore → Tempo)·로그(Explore → Loki, trace 와 서로 링크), 메트릭·경보(대시보드 "commerce-saga", Alerting). 로컬 개발용 익명 관리자
   grafana:
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
