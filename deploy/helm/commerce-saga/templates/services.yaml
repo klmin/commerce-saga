@@ -237,6 +237,19 @@ spec:
               value: ""
             {{- end }}
             {{- if $svc.images }}
+            {{- with $root.Values.productImages.bucket }}
+            # 상품 이미지를 AWS S3 에 (ADR 0021). 주소와 키를 비우면 S3 와 이 Pod 의 역할(serviceAccount)을 쓴다
+            - name: PRODUCT_IMAGES_BUCKET
+              value: {{ . | quote }}
+            - name: PRODUCT_IMAGES_REGION
+              value: {{ required "productImages.bucket 을 주면 productImages.region 도 준다" $root.Values.productImages.region | quote }}
+            - name: PRODUCT_IMAGES_ENDPOINT
+              value: ""
+            - name: PRODUCT_IMAGES_ACCESS_KEY
+              value: ""
+            - name: PRODUCT_IMAGES_SECRET_KEY
+              value: ""
+            {{- else }}
             # 상품 이미지 저장소 RustFS (ADR 0021). 계정은 Secret (values rustfs.credentialsSecret)
             - name: PRODUCT_IMAGES_ENDPOINT
               value: http://rustfs:9000
@@ -246,6 +259,7 @@ spec:
             - name: PRODUCT_IMAGES_SECRET_KEY
               valueFrom:
                 secretKeyRef: { name: {{ $root.Values.rustfs.credentialsSecret }}, key: secret-key }
+            {{- end }}
             {{- end }}
             {{- if eq $name "payment-service" }}
             {{- $pay := $root.Values.payment }}

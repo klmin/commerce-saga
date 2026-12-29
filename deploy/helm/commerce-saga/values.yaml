@@ -51,6 +51,11 @@ elasticsearch:
     requests: { cpu: 100m, memory: 768Mi }
     limits: { memory: 1Gi }
 
+# 상품 이미지를 AWS S3 에 둘 때의 버킷·리전 (이미 있는 버킷). 비우면 아래 RustFS. 채우면 rustfs.enabled 는 끈다
+productImages:
+  bucket: ""
+  region: ""
+
 # 상품 이미지 저장소 (RustFS, S3 API, ADR 0021). product-service 만 쓴다(버킷·시드 이미지는 product-service 가 만든다).
 # 계정은 로컬 개발용 값. 운영은 외부 비밀 저장소가 같은 이름의 Secret 을 채우고 accessKey·secretKey 를 비운다(credentialsSecret 만)
 rustfs:

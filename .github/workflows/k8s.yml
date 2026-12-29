@@ -341,6 +341,10 @@ jobs:
           sa=$(helm template t deploy/helm/commerce-saga -s templates/services.yaml --set services.auth-service.serviceAccount=true)
           [ "$(echo "$sa" | grep -c 'serviceAccountName: ')" = 1 ]
           echo "$sa" | grep -q 'serviceAccountName: auth-service'
+          # 상품 이미지를 S3 에 두면 RustFS 도, 그 계정 Secret 을 읽는 곳도 없다
+          s3=$(helm template t deploy/helm/commerce-saga --set productImages.bucket=b --set productImages.region=ap-northeast-2 --set rustfs.enabled=false)
+          echo "$s3" | grep -A1 'name: PRODUCT_IMAGES_BUCKET' | grep -q 'value: "b"'
+          [ "$(echo "$s3" | grep -c 'rustfs')" = 0 ]
           out=$(helm template commerce deploy/helm/commerce-saga --set image.tag=common --set image.tags.order-service=per-image-tag)
           echo "$out" | grep -q 'image: commerce-saga/order-service:per-image-tag'
           echo "$out" | grep -q 'image: commerce-saga/inventory-service:common'
