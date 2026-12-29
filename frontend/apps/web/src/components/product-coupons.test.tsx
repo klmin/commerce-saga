@@ -81,14 +81,16 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("회원은 남아 있고 아직 받지 않은 쿠폰만 보고, 받으면 사라진다", async () => {
+it("회원에게 다 나간 쿠폰은 보이지 않고, 받은 쿠폰은 받음으로 남는다", async () => {
   open();
   const button = await screen.findByRole("button", { name: "쿠폰 2 받기" });
   expect(screen.getByText("2,000원 할인 · 20,000원 이상 주문")).toBeInTheDocument();
   expect(screen.queryByText("쿠폰 3")).not.toBeInTheDocument();
 
   fireEvent.click(button);
-  await waitFor(() => expect(screen.queryByText("쿠폰 2")).not.toBeInTheDocument());
+  await waitFor(() => expect(button).toHaveTextContent("받음"));
+  expect(button).toBeDisabled();
+  expect(screen.getByText("쿠폰 2")).toBeInTheDocument();
   expect(claimed).toEqual([id(2)]);
 });
 

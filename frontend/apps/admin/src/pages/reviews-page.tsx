@@ -9,7 +9,7 @@ import { Link, useSearchParams } from "react-router";
 import { type AdminReview, reviewsPage, setReviewHidden } from "@/api/reviews";
 import { ReviewReplyEditor } from "@/components/review-reply";
 import { failureMessage, formatTime, pageNumber } from "@/lib/format";
-import { useCustomerNames, useProductNames } from "@/lib/names";
+import { useNicknames, useProductNames } from "@/lib/names";
 
 /** 모든 평가와 리뷰. 문제가 있는 리뷰를 숨기거나 다시 보인다 */
 export function ReviewsPage() {
@@ -18,7 +18,7 @@ export function ReviewsPage() {
   const reviews = useQuery({ queryKey: ["reviews", page], queryFn: () => reviewsPage(page) });
   const items = reviews.data?.items ?? [];
   const productName = useProductNames(items.map((r) => r.productId));
-  const customerName = useCustomerNames(items.map((r) => r.userId));
+  const customerName = useNicknames(items.map((r) => r.userId));
   return (
     <Page title="리뷰 관리">
       <Section title="리뷰 관리">

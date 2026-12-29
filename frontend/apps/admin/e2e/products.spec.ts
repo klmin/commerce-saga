@@ -241,3 +241,23 @@ test("관리자가 대표 이미지를 미리 보고 올리면 썸네일로 보�
   await expect(row).toContainText("생활 · 50,000원");
   await expect(row.getByAltText(`${name} 이미지`)).toBeVisible();
 });
+
+test("상품을 등록하면서 고른 이미지가 등록된 상품에 바로 보인다", async ({ page }) => {
+  await login(page, "admin");
+  await page.goto("/products");
+  const name = `e2e 등록 이미지 ${Date.now().toString(36)}`;
+  const register = page.getByRole("form", { name: "상품 등록" });
+  await register.getByLabel("상품 이름").fill(name);
+  await register.getByLabel("카테고리").selectOption({ label: "생활" });
+  await register.getByLabel("가격 (원)").fill("50000");
+  await register.getByLabel("대표 이미지 (선택)").setInputFiles({
+    name: "dot.png",
+    mimeType: "image/png",
+    buffer: PNG_1X1,
+  });
+  await expect(register.getByAltText("올릴 이미지 미리보기")).toBeVisible();
+  await register.getByRole("button", { name: "등록" }).click();
+  await expect(page).toHaveURL(/\/products\/[0-9a-f-]{36}$/);
+  const image = page.getByRole("form", { name: "대표 이미지" }).getByAltText(`${name} 이미지`);
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+});
