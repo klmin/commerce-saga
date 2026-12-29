@@ -1,4 +1,5 @@
 import { Button } from "@commerce/ui/button";
+import { showError } from "@commerce/ui/error-alert";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton } from "@commerce/ui/skeletons";
 import { useQuery } from "@tanstack/react-query";
@@ -10,9 +11,10 @@ import {
   listCategories,
   registerProduct,
   shortProductId,
+  uploadProductImage,
 } from "@/api/admin";
 import { pageNumber, won } from "@/lib/format";
-import { parseRegisterInput } from "@/lib/product-input";
+import { checkImageFile, parseRegisterInput } from "@/lib/product-input";
 
 import { ProductThumb, RegisterProductForm, type SubmitResult } from "./product-forms";
 
@@ -91,7 +93,22 @@ export function ProductsPage() {
     if (!input.ok) {
       return { error: input.error };
     }
+    // 파일을 고르지 않은 칸은 빈 File 로 온다
+    const chosen = formData.get("file");
+    const image = chosen instanceof File && chosen.name ? checkImageFile(chosen) : null;
+    if (image && !image.ok) {
+      return { error: image.error };
+    }
     const product = await registerProduct(input.value);
+    if (image) {
+      // 상품은 이미 등록됐다. 실패해도 이 폼에 남기지 않아야 다시 눌러 같은 상품이 두 개가 되지 않는다
+      await uploadProductImage(product.id, image.value).catch(() =>
+        showError(
+          "상품은 등록했습니다. 이 화면의 '대표 이미지'에서 이미지를 다시 올려 주세요.",
+          "이미지를 올리지 못했습니다",
+        ),
+      );
+    }
     void navigate(`/products/${product.id}`);
     return {};
   }

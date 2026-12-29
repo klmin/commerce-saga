@@ -171,6 +171,7 @@ export function RegisterProductForm({
     <ActionForm onSubmit={onSubmit} submitLabel="등록" label="상품 등록">
       <NameFields categories={categories} />
       <PriceField />
+      <ImageField />
     </ActionForm>
   );
 }
@@ -327,10 +328,10 @@ export function ProductThumb({
 }
 
 /**
- * 대표 이미지 고르기. 고른 파일을 올리기 전에 미리 본다(브라우저 안의 object URL, 서버로 가지 않는다).
+ * 대표 이미지 고르기. 등록할 때(product 없음)는 고르지 않아도 된다. 고른 파일을 올리기 전에 미리 본다(브라우저 안의 object URL, 서버로 가지 않는다).
  * 올리면 부모가 다시 읽은 imagePath 로 key 를 바꿔 새 이미지를 보이고 고른 파일을 비운다
  */
-function ImageField({ product }: { product: Product }) {
+function ImageField({ product }: { product?: Product }) {
   const id = useId();
   const [preview, setPreview] = useState<string>();
 
@@ -350,10 +351,12 @@ function ImageField({ product }: { product: Product }) {
 
   return (
     <div className="flex flex-wrap items-start gap-4">
-      <figure className="flex flex-col items-center gap-1">
-        <ProductThumb product={product} size="lg" />
-        <figcaption className="text-xs text-muted-foreground">지금</figcaption>
-      </figure>
+      {product && (
+        <figure className="flex flex-col items-center gap-1">
+          <ProductThumb product={product} size="lg" />
+          <figcaption className="text-xs text-muted-foreground">지금</figcaption>
+        </figure>
+      )}
       {preview && (
         <figure className="flex flex-col items-center gap-1">
           <img
@@ -365,12 +368,12 @@ function ImageField({ product }: { product: Product }) {
         </figure>
       )}
       <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-file`}>이미지 파일</Label>
+        <Label htmlFor={`${id}-file`}>{product ? "이미지 파일" : "대표 이미지 (선택)"}</Label>
         <Input
           id={`${id}-file`}
           name="file"
           type="file"
-          required
+          required={!!product}
           accept={IMAGE_TYPES.join(",")}
           onChange={choose}
           className="w-72"
