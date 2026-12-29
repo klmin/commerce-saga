@@ -1,0 +1,15 @@
+# 기본 StorageClass. PVC 를 지우면 EBS 볼륨도 지워진다(Delete)
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+parameters:
+  type: gp3
+  encrypted: "true"
+  # 볼륨에 붙는 태그. scripts/eks-down.sh 가 이 클러스터의 볼륨만 찾는다
+  tagSpecification_1: "orderly/cluster=orderly"
