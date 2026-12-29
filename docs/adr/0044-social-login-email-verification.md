@@ -191,6 +191,7 @@ public interface MailSenderPort { void send(Mail mail); }
   - 바꾼 닉네임은 다른 화면을 열거나 새로고침하면 바로 보인다(2026-12-24 사용자 결정, 전에는 토큰 갱신까지 최대 15분). ID token 은 만들 때의 값이라, Gateway 의 `/api/me` 가 세션의 access token 으로 SAS `/userinfo` 에 지금 닉네임을 묻는다
     - 이름은 화면에만 쓴다. auth-service 가 (토큰 갱신까지 합쳐) 2초 안에 답하지 못하면 ID token 의 이름으로 답해 `/api/me` 가 auth-service 장애에 묶이지 않는다. 로그인이 이미 끝난 세션(refresh 거절)이면 다른 API 처럼 401
   - EC2 는 CloudFront 에 `/account/*` 를 적용하는 44-5 까지 메뉴를 감춘다(`GATEWAY_ACCOUNT_PAGE=false`)
+- EKS 에서 켜기: 메일은 SES 로 보내고 키 대신 auth-service 의 ServiceAccount 에 연결한 역할을 쓴다(Pod Identity, [deploy/README.md](../../deploy/README.md)). 소셜 로그인은 켜지 않는다
 - EC2 에서 켜기(44-5)
   - `auth.mail.sender`(`MAIL_SENDER`)로 `smtp`·`ses` 를 고른다(Terraform 은 `mail_smtp` 가 있으면 smtp, 없으면 ses). SES 는 키 없이 인스턴스 역할로 부르고, 역할은 보내는 주소 하나(`ses:FromAddress`)로만 보낼 수 있다
   - SMTP(2026-12-24 추가): 비밀번호는 SecureString `/commerce-saga/ec2/smtp-password` 에서 `deploy.sh` 가 읽어 auth-service 로만 넘긴다. EC2 의 compose 는 STARTTLS 를 늘 켠다. 주소·아이디·비밀번호 파라미터 중 하나라도 없으면 컨테이너를 바꾸기 전에 멈춘다

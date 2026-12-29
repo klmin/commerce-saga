@@ -337,6 +337,10 @@ jobs:
           helm lint deploy/argocd/apps -f deploy/argocd/apps/values-eks.yaml
           helm template root deploy/argocd/apps -f deploy/argocd/apps/values-eks.yaml | grep -q 'order-service: per-image-tag'
           rm deploy/argocd/apps/release-tags.yaml
+          # serviceAccount 를 켠 서비스만 자기 ServiceAccount 를 쓰는지 (EKS 의 SES 역할)
+          sa=$(helm template t deploy/helm/commerce-saga -s templates/services.yaml --set services.auth-service.serviceAccount=true)
+          [ "$(echo "$sa" | grep -c 'serviceAccountName: ')" = 1 ]
+          echo "$sa" | grep -q 'serviceAccountName: auth-service'
           out=$(helm template commerce deploy/helm/commerce-saga --set image.tag=common --set image.tags.order-service=per-image-tag)
           echo "$out" | grep -q 'image: commerce-saga/order-service:per-image-tag'
           echo "$out" | grep -q 'image: commerce-saga/inventory-service:common'
