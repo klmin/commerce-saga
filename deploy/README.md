@@ -106,6 +106,25 @@ unset TOSS_SECRET_KEY
 
 되돌리기(`gateway: fake`)는 진행 중인 주문이 없을 때 한다. 토스로 승인된 주문의 취소·환불이 가짜 PG 로 가서 토스에서는 취소되지 않는다
 
+## EKS 이메일 인증 (SES, [ADR 0044](../docs/adr/0044-social-login-email-verification.md))
+
+EKS 는 가입 이메일 인증을 켜고 SES 로 보낸다(EC2 운영은 Resend). 비밀 키가 없다: auth-service 의 ServiceAccount 에 IAM 역할을 연결한다(EKS Pod Identity). **ArgoCD 로 앱을 올리기 전에** 한다. 역할은 Pod 가 만들어질 때 붙으므로 나중에 연결했으면 `kubectl -n commerce rollout restart deploy/auth-service`
+
+1. 클러스터와 같은 계정의 SES(`values-eks.yaml` 의 `MAIL_SES_REGION`)에 `klmin.dev` identity 를 만들고 DKIM 레코드를 DNS 에 넣는다. 샌드박스면 메일을 받을 주소도 identity 로 확인한다. 확인하지 않은 주소로는 가입할 수 없다(샌드박스 해제는 계정 전체의 심사)
+2. 역할 `orderly-ses`: 신뢰 대상은 EKS Pod Identity(`pods.eks.amazonaws.com`, `sts:AssumeRole`·`sts:TagSession`), 권한은 보내는 주소 하나
+   ```json
+   {"Version": "2012-10-17", "Statement": [
+     {"Effect": "Allow", "Action": "ses:SendEmail",
+      "Resource": "arn:aws:ses:<리전>:<계정>:identity/*",
+      "Condition": {"StringEquals": {"ses:FromAddress": "no-reply@klmin.dev"}}}]}
+   ```
+   Resource 를 `identity/klmin.dev` 로 좁히면 샌드박스에서 받는 주소의 identity 때문에 거부될 수 있어 `*` 로 두고, 보내는 주소는 Condition 으로 막는다
+3. 연결 (`eks-pod-identity-agent` add-on 이 있어야 한다)
+   ```bash
+   aws eks create-pod-identity-association --cluster-name <클러스터> --namespace commerce \
+     --service-account auth-service --role-arn arn:aws:iam::<계정>:role/orderly-ses
+   ```
+
 ## ArgoCD 로 올리기 (K-3, GitOps)
 
 `deploy/argocd/root.yaml`(app-of-apps) 하나만 apply 하면 ArgoCD 가 Git 에서 나머지를 가져와 맞춘다.
