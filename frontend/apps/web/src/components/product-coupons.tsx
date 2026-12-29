@@ -8,16 +8,16 @@ import { ClaimButton } from "@/components/claim-button";
 import { claimState, couponTerms } from "@/lib/coupons";
 import { won } from "@/lib/products";
 
-/** 회원: 아직 받지 않은 쿠폰을 여기서 받는다. 최소 주문 금액은 다른 상품과 함께 채울 수 있어 거르지 않고 보인다 */
+/** 회원: 여기서 쿠폰을 받는다. 받은 쿠폰도 "받음"으로 남겨 받은 것을 알 수 있게 하고, 다 나간 것만 뺀다. 최소 주문 금액은 다른 상품과 함께 채울 수 있어 거르지 않고 보인다 */
 function MemberCoupons() {
   const coupons = useQuery({ queryKey: ["coupons", "claimable"], queryFn: claimableCoupons });
-  const claimable = (coupons.data ?? []).filter((c) => claimState(c) === "claimable");
-  if (claimable.length === 0) {
+  const shown = (coupons.data ?? []).filter((c) => claimState(c) !== "soldOut");
+  if (shown.length === 0) {
     return null;
   }
   return (
-    <ul aria-label="받을 수 있는 쿠폰" className="flex flex-col divide-y rounded-md border">
-      {claimable.map((c) => (
+    <ul aria-label="쿠폰" className="flex flex-col divide-y rounded-md border">
+      {shown.map((c) => (
         <li key={c.id} className="flex items-center gap-3 px-3 py-2">
           <div className="flex min-w-0 flex-1 flex-col text-sm">
             <span className="font-medium break-words">{c.name}</span>
