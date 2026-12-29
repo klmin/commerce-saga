@@ -203,7 +203,7 @@ class OAuthFlowIntegrationTest {
                 .param(userId)
                 .query(String.class)
                 .single();
-        String path = "/admin/users/nicknames?ids=" + userId + "," + java.util.UUID.randomUUID();
+        String path = "/admin/users?ids=" + userId + "," + java.util.UUID.randomUUID();
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
         mvc.perform(get(path)
                         .header(
@@ -219,13 +219,16 @@ class OAuthFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn());
         assertThat(names.size()).isEqualTo(1);
-        assertThat(names.get(userId.toString()).asString()).isEqualTo(nickname);
+        JsonNode member = names.get(userId.toString());
+        assertThat(member.get("loginId").asString()).isEqualTo(loginId);
+        assertThat(member.get("nickname").asString()).isEqualTo(nickname);
+        assertThat(member.size()).as("이메일 등 다른 정보는 주지 않는다").isEqualTo(2);
 
         String tooMany = java.util.stream.Stream.generate(
                         () -> java.util.UUID.randomUUID().toString())
                 .limit(101)
                 .collect(java.util.stream.Collectors.joining(","));
-        mvc.perform(get("/admin/users/nicknames?ids=" + tooMany).header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(get("/admin/users?ids=" + tooMany).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isBadRequest());
     }
 

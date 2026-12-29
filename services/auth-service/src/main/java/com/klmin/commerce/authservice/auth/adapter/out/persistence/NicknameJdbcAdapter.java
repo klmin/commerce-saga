@@ -1,5 +1,6 @@
 package com.klmin.commerce.authservice.auth.adapter.out.persistence;
 
+import com.klmin.commerce.authservice.auth.application.port.in.FindMembersUseCase.MemberResult;
 import com.klmin.commerce.authservice.auth.application.port.out.NicknamePort;
 import java.util.HashMap;
 import java.util.Map;
@@ -27,5 +28,18 @@ class NicknameJdbcAdapter implements NicknamePort {
                     nicknames.put(rs.getObject("id", UUID.class), rs.getString("nickname"));
                 });
         return nicknames;
+    }
+
+    @Override
+    public Map<UUID, MemberResult> findMembers(Set<UUID> userIds) {
+        Map<UUID, MemberResult> members = new HashMap<>();
+        jdbc.sql("select id, login_id, nickname from users where id = any(:ids)")
+                .param("ids", userIds.toArray(UUID[]::new))
+                .query(rs -> {
+                    members.put(
+                            rs.getObject("id", UUID.class),
+                            new MemberResult(rs.getString("login_id"), rs.getString("nickname")));
+                });
+        return members;
     }
 }

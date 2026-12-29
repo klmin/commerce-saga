@@ -16,7 +16,7 @@ import {
   productSalesPage,
 } from "@/api/sales";
 import { count, formatDay, pageNumber, won } from "@/lib/format";
-import { useCustomerNames, useProductNames } from "@/lib/names";
+import { useLoginIds, useProductNames } from "@/lib/names";
 
 /** 한 쪽에 보일 수 */
 export const PAGE_SIZE = 20;
@@ -45,7 +45,7 @@ export function CustomerSalesList({ period, page = 0, size = PAGE_SIZE, pageTo }
     queryKey: ["sales", "customers", period, page, size],
     queryFn: () => customerSalesPage(period, page, size),
   });
-  const name = useCustomerNames(sales.data?.items.map((c) => c.userId) ?? []);
+  const name = useLoginIds(sales.data?.items.map((c) => c.userId) ?? []);
   return (
     <SalesList
       label="계정별 매출"
@@ -103,7 +103,7 @@ export function BuyerList({
     queryKey: ["sales", "buyers", productId, period, page, size],
     queryFn: () => buyersPage(productId, period, page, size),
   });
-  const name = useCustomerNames(sales.data?.items.map((b) => b.userId) ?? []);
+  const name = useLoginIds(sales.data?.items.map((b) => b.userId) ?? []);
   return (
     <SalesList
       label="산 회원"
