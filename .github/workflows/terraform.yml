@@ -1,10 +1,11 @@
 name: terraform
 
-# Terraform(EC2 전체 deploy/ec2/terraform, EKS 앞단 deploy/eks/cdn) 형식·검증·plan 테스트. AWS 계정 없이 돈다(tests/*.tftest.hcl 은 mock 공급자)
+# Terraform(EC2 전체 deploy/ec2/terraform, EKS deploy/eks/{base,infra,cdn}) 형식·검증·plan 테스트와 EKS 켜기·끄기 스크립트 테스트.
+# AWS 계정 없이 돈다(tests/*.tftest.hcl 은 mock 공급자, 스크립트는 가짜 명령)
 on:
   push:
     branches: [main]
-    paths: ['deploy/ec2/terraform/**', 'deploy/eks/cdn/**', '.github/workflows/terraform.yml']
+    paths: ['deploy/ec2/terraform/**', 'deploy/eks/**', 'deploy/argocd/apps/values-eks.yaml', 'scripts/eks.ps1', 'scripts/eks-up.sh', 'scripts/eks-down.sh', 'scripts/lib/eks.sh', 'scripts/tests/eks-up-down-test.sh', 'scripts/tests/eks-test.ps1', '.github/workflows/terraform.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
 
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [deploy/ec2/terraform, deploy/eks/cdn]
+        dir: [deploy/ec2/terraform, deploy/eks/base, deploy/eks/infra, deploy/eks/cdn]
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
@@ -57,3 +58,25 @@ jobs:
 
       - name: plan 테스트 (mock 공급자)
         run: terraform test
+
+  # 켜고 끄는 사람과 같은 환경: Windows PowerShell 5.1 → Git Bash. 끄기 순서와, 정리를 확인하지 못하면 클러스터를 지우지 않는지
+  eks-scripts:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: eks-up.sh · eks-down.sh (Git Bash)
+        shell: bash
+        run: bash scripts/tests/eks-up-down-test.sh
+
+      - name: eks.ps1 (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/tests/eks-test.ps1
+
+  eks-shellcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck -x scripts/eks-up.sh scripts/eks-down.sh scripts/lib/eks.sh scripts/tests/eks-up-down-test.sh

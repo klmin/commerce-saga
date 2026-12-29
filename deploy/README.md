@@ -138,18 +138,9 @@ EKS 의 비밀값(DB 비밀번호 9개, 로그인 서명 키, Gateway 클라이�
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\eks-secrets.ps1 -AwsProfile personal
    ```
-2. **역할** `orderly-external-secrets`: 신뢰 대상은 EKS Pod Identity(`pods.eks.amazonaws.com`, `sts:AssumeRole`·`sts:TagSession`), 권한은 이 경로 읽기만
-   ```json
-   {"Version": "2012-10-17", "Statement": [
-     {"Effect": "Allow", "Action": "ssm:GetParameter",
-      "Resource": "arn:aws:ssm:<리전>:<계정>:parameter/orderly/eks/*"}]}
-   ```
-   KMS 권한은 따로 없어도 된다. 기본 키(`aws/ssm`)는 계정 안의 주체가 파라미터 스토어를 거쳐 푸는 것을 허용한다. 직접 만든 KMS 키로 바꾸면 그 키의 `kms:Decrypt` 를 더한다
-3. **연결**: 네임스페이스 `commerce`, ServiceAccount `external-secrets`. 없으면 `scripts/eks-argocd.sh` 가 먼저 멈춘다
-   ```bash
-   aws eks create-pod-identity-association --cluster-name <클러스터> --namespace commerce \
-     --service-account external-secrets --role-arn arn:aws:iam::<계정>:role/orderly-external-secrets
-   ```
+2. **역할과 연결은 Terraform 이 만든다**([eks/README.md](eks/README.md)). 손으로 만들지 않는다. `eks/base` 가 역할 `orderly-external-secrets`(`/orderly/eks/` 의 `ssm:GetParameter` 만), `eks/infra` 가 ServiceAccount `commerce/external-secrets` 와의 연결
+   - KMS 권한은 따로 없어도 된다. 기본 키(`aws/ssm`)는 계정 안의 주체가 파라미터 스토어를 거쳐 푸는 것을 허용한다. 직접 만든 KMS 키로 바꾸면 그 키의 `kms:Decrypt` 를 더한다
+   - Terraform 으로 켜지 않은 클러스터면 `eks/base` 만 apply 하고 연결은 `aws eks create-pod-identity-association` 으로 한다. 없으면 `scripts/eks-argocd.sh` 가 먼저 멈춘다
 
 - **확인**: `kubectl -n commerce get externalsecret` 이 모두 `SecretSynced`. 아니면 `kubectl -n commerce describe externalsecret <이름>` 에 이유가 있다(권한이 없거나 파라미터가 없음)
 - **순서**: ExternalSecret 이 모두 준비된 뒤에 앱 Pod 가 뜬다(ArgoCD sync wave). 첫 관리자 비밀번호처럼 Pod 가 뜰 때 한 번만 읽는 값을 나중에 바꿨거나 손으로 다시 만들었으면 다시 띄운다
@@ -212,7 +203,7 @@ kubectl -n envoy-gateway-system port-forward svc/$(kubectl -n envoy-gateway-syst
 
 ## EKS 에 올리기 (K-4, GHCR + ArgoCD GitOps)
 
-클러스터는 이미 있다고 본다. CI 는 이미지만 GHCR 에 올리고, 클러스터 안의 ArgoCD 가 Git 을 보고 가져간다(CI 에 클러스터 권한 없음).
+클러스터가 없으면 [eks/README.md](eks/README.md) 의 명령 하나로 클러스터부터 앱·앞단까지 켠다. 아래는 이미 있는 클러스터에 올리는 방법과 구성 설명이다. CI 는 이미지만 GHCR 에 올리고, 클러스터 안의 ArgoCD 가 Git 을 보고 가져간다(CI 에 클러스터 권한 없음).
 
 ### 배포 흐름 (GitOps: CI 는 밀지 않고 ArgoCD 가 끌어간다)
 
@@ -310,7 +301,7 @@ flowchart TB
 | 입구 | CloudFront → 화면 S3, 서버 경로 ALB(퍼블릭, CloudFront 만 통과) | CloudFront → 화면 S3, 서버 경로 ALB(프라이빗, VPC 오리진) |
 | 무중단 | 같은 서비스 컨테이너를 하나 더 띄우는 스크립트 롤링 | Deployment RollingUpdate (readiness probe 로 준비된 Pod 에만 트래픽) |
 | 상태 저장 | 인스턴스 루트 EBS 의 Docker 볼륨 | StatefulSet PVC (EBS) |
-| 인프라 준비 | Terraform 으로 VPC 부터 전부 | 클러스터는 이미 있다고 본다 (이 저장소에 없음) |
+| 인프라 준비 | Terraform 으로 VPC 부터 전부 | Terraform 으로 켜고 끈다 ([eks/README.md](eks/README.md)). 이미 있는 클러스터에도 올릴 수 있다 |
 
 그림 읽는 법: GHCR 에서는 우리 이미지(서비스·connect)만 받고, Postgres·Redis·Elasticsearch·관측성은 각 공개 레지스트리(Docker Hub·elastic 등) 이미지다. 서비스 중 search-service 는 DB 가 없고 product 의 상품 CDC 를 Kafka 로 받아 Elasticsearch 에 색인한다. outbox 를 쓰는 곳은 auth·order·inventory·point·payment 다 (`values.yaml` 의 `services.*.outbox`·`cdc`).
 
@@ -361,7 +352,7 @@ Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · produ
 | `scripts/release-plan.sh` | release 가 부른다. 마지막 배포 커밋과 비교해 바뀐 이미지를 고르고 `release-tags.yaml` 을 만든다 ([docs/ci-cd.md](../docs/ci-cd.md) "배포") |
 | `argocd/eks/root.yaml` | EKS 용 root. `release/eks` 를 보고 `values-eks.yaml` 을 값으로 쓴다. 이미지별 태그 `release-tags.yaml`(release/eks 에만 있음)은 apps 차트가 `.Files` 로 읽는다(root 는 바꾸지 않음) |
 | `argocd/apps/values-eks.yaml` | GHCR, 프라이빗 ALB, S3, StorageClass, edge 호스트 방식(`app-eks`·`admin-eks`·`auth-eks.klmin.dev`) |
-| `eks/cdn/` | 앞단 CloudFront·화면 S3·VPC 오리진(Terraform). 켜고 끄는 순서는 [eks/cdn/README.md](eks/cdn/README.md) |
+| `eks/base`·`eks/infra`·`eks/cdn` | 남는 버킷·역할 / VPC·클러스터 / 앞단 CloudFront (Terraform). **명령 하나로 켜고 끄기: [eks/README.md](eks/README.md)** |
 | `scripts/eks-argocd.sh` | 처음 한 번: AWS Load Balancer Controller·ArgoCD 설치 → root apply → Synced·Healthy 대기. `ARGOCD_DISCORD_WEBHOOK` 을 주면 sync 결과 Discord 알림도 켠다 |
 | `argocd/notifications.yaml` | ArgoCD Notifications(배포 완료·sync 실패·Degraded → Discord) 값. 웹훅 URL 은 클러스터 Secret 에만 ([docs/ci-cd.md](../docs/ci-cd.md) "EKS 배포 결과") |
 
