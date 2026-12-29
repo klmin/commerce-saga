@@ -2,8 +2,11 @@ package com.klmin.commerce.searchservice.common.web;
 
 import com.klmin.commerce.searchservice.common.error.DomainValidationException;
 import com.klmin.commerce.searchservice.common.error.ServiceUnavailableException;
+import java.util.List;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -17,9 +20,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
-
-import java.util.List;
-import java.util.stream.Stream;
 
 // 오류 응답은 RFC 9457 Problem Details 형식으로 통일
 @RestControllerAdvice
@@ -75,16 +75,24 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, body, headers, status, request);
     }
 
-    private static Stream<FieldError> toFieldErrors(ParameterValidationResult result) {
-        if (result instanceof ParameterErrors errors) {
-            return errors.getFieldErrors().stream()
-                    .map(e -> new FieldError(e.getField(), e.getDefaultMessage()));
+    // 숫자 자리에 글자가 온 것처럼 타입이 맞지 않는 @RequestParam. 스프링의 기본 메시지는 영어이고 자바 타입 이름이 들어 있다
+    @Override
+    protected ResponseEntity<Object> handleTypeMismatch(
+            TypeMismatchException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(status, INVALID_INPUT);
+        if (ex.getPropertyName() != null) {
+            body.setProperty("errors", List.of(new FieldError(ex.getPropertyName(), "형식이 올바르지 않습니다.")));
         }
-        String name = result.getMethodParameter().getParameterName();
-        return result.getResolvableErrors().stream()
-                .map(e -> new FieldError(name, e.getDefaultMessage()));
+        return handleExceptionInternal(ex, body, headers, status, request);
     }
 
-    record FieldError(String field, String message) {
+    private static Stream<FieldError> toFieldErrors(ParameterValidationResult result) {
+        if (result instanceof ParameterErrors errors) {
+            return errors.getFieldErrors().stream().map(e -> new FieldError(e.getField(), e.getDefaultMessage()));
+        }
+        String name = result.getMethodParameter().getParameterName();
+        return result.getResolvableErrors().stream().map(e -> new FieldError(name, e.getDefaultMessage()));
     }
+
+    record FieldError(String field, String message) {}
 }
