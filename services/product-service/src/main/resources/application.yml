@@ -32,6 +32,7 @@ spring:
       max-request-size: 3MB
 
 # 상품 이미지 저장소 RustFS (S3 API, ADR 0021). 계정 기본값은 infra/docker-compose.yml 의 로컬 개발용 값
+# AWS S3 를 쓰면 endpoint·access-key·secret-key 를 빈 값으로 준다 (키 대신 실행 환경의 IAM 역할)
 product:
   images:
     endpoint: ${PRODUCT_IMAGES_ENDPOINT:http://localhost:9100}

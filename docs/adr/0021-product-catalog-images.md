@@ -57,6 +57,7 @@
 - compose: `rustfs` 하나(호스트 포트 9100). 초기화 컨테이너는 두지 않는다: product-service 가 시작할 때 버킷과 시드 이미지(classpath `seed-images/`, 직접 만든 SVG)를 없을 때만 넣는다.
   저장소가 늦게 떠도 서비스 시작을 막지 않고 백그라운드로 다시 해 본다(여러 인스턴스가 같이 해도 같은 key·같은 내용)
 - k8s: Helm 차트에 RustFS StatefulSet + PVC. 계정은 Secret(로컬·CI 는 개발용 값만, 운영은 외부 비밀 저장소)
+  - EKS 는 RustFS 대신 AWS S3 를 쓴다(`productImages.bucket`). 저장소 주소와 키를 비우면 어댑터가 S3 와 Pod 의 역할(Pod Identity)을 쓴다. EC2 는 RustFS 그대로
 - 시드 상품을 카테고리마다 늘린다(product V5·inventory V8, 고정 UUID 6~12). 가격·이름은 기존 검색 시나리오와 겹치지 않게
   - 2026-12-23: 직접 그린 SVG 를 실제 상품 사진(`seed.jpg`)으로 바꾸고 상품을 25개로 늘렸다(product V6·inventory V11, 고정 UUID 13~25). 사진은 Amazon Berkeley Objects(CC BY 4.0), 출처는 `seed-images/ATTRIBUTION.md`. 관리자가 사진을 바꾼 상품은 그대로 둔다
   - 2026-12-27: 상품을 55개로 늘렸다(product V10·inventory V12, 고정 UUID 26~55). 사진 출처와 방법은 같다

@@ -60,7 +60,7 @@ compose 로 띄운 서비스와 포트가 겹치므로 둘 중 하나만 띄운�
 기본은 emptyDir 이라 loki·tempo Pod 가 바뀌면 로그·trace 가 사라진다. `observability.storage.bucket` 을 주면 그 버킷의 `<prefix>loki/`·`<prefix>tempo/` 아래에 두고,
 아직 안 올린 WAL 은 PVC(`loki-wal`·`tempo-wal`, `walStorage`)에 둔다. 보존은 Loki compactor 와 Tempo backend worker(로그 `observability.loki.retention` 14일, trace `observability.tempo.retention` 7일).
 
-EKS 에서 이미 있는 버킷(예: `tfd-dev`)을 쓰려면:
+EKS 의 지금 구성은 아래 "EKS 저장소". 다른 버킷(예: `tfd-dev`)을 쓰려면:
 
 1. IAM 역할을 만든다. 신뢰 정책은 IRSA(클러스터 OIDC 공급자, `system:serviceaccount:commerce:observability-storage`) 또는 EKS Pod Identity. 권한:
    ```json
@@ -70,7 +70,7 @@ EKS 에서 이미 있는 버킷(예: `tfd-dev`)을 쓰려면:
      {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::tfd-dev"}]}
    ```
    목록에 접두사 조건을 걸지 않는다: 버킷 목록 권한이 없으면 S3 는 없는 객체 조회에 404 대신 403 을 내 Tempo 가 정상적인 "없음"을 권한 오류로 받는다
-2. `values-eks.yaml` 의 `observability.storage` 주석을 푼다(`bucket`·`prefix`·`region`, IRSA 면 `serviceAccountAnnotations` 에 역할 ARN. Pod Identity 면 annotations 없이 `observability-storage` 에 연결)
+2. `values-eks.yaml` 의 `observability.storage` 를 채운다(`bucket`·`prefix`·`region`, IRSA 면 `serviceAccountAnnotations` 에 역할 ARN. Pod Identity 면 annotations 없이 `observability-storage` 에 연결)
 3. main 에 머지 → ArgoCD 가 loki·tempo 를 다시 만든다. Grafana 에서 로그·trace 가 보이고 몇 시간 뒤 `aws s3 ls s3://tfd-dev/eks-loki/` 에 객체가 생기는지 본다
 
 - **EC2 와 같은 버킷이면 `prefix` 를 꼭 다르게**: 두 Loki 가 같은 인덱스에 쓰고 두 compactor 가 서로의 데이터를 지운다. Loki 가 영문·숫자·대시만 받아 `eks/` 가 아니라 `eks-` 다
@@ -105,6 +105,23 @@ unset TOSS_SECRET_KEY
 ```
 
 되돌리기(`gateway: fake`)는 진행 중인 주문이 없을 때 한다. 토스로 승인된 주문의 취소·환불이 가짜 PG 로 가서 토스에서는 취소되지 않는다
+
+## EKS 저장소 (S3)
+
+EKS 는 상품 이미지(`products/`)와 Loki·Tempo(`eks-loki/`·`eks-tempo/`)를 버킷 하나에 둔다(`values-eks.yaml` 의 `productImages`·`observability.storage`). 액세스 키가 없다: 서비스마다 IAM 역할을 연결하고(EKS Pod Identity) 자기 폴더만 읽고 쓴다. **ArgoCD 로 앱을 올리기 전에** 한다(버킷이나 역할이 없으면 Loki·Tempo 가 뜨지 않고 이미지가 보이지 않는다)
+
+1. 클러스터와 같은 리전에 비공개 버킷을 만든다. 이름은 전 세계에서 하나뿐이라 이미 쓰이고 있으면 `values-eks.yaml` 의 두 곳을 바꾼다
+2. 역할 두 개. 신뢰 대상은 EKS Pod Identity(`pods.eks.amazonaws.com`, `sts:AssumeRole`·`sts:TagSession`)
+
+   | 역할 | ServiceAccount | 객체 권한 | 폴더 |
+   |---|---|---|---|
+   | `orderly-images` | `product-service` | `s3:GetObject`·`s3:PutObject` | `products/*` |
+   | `orderly-observability` | `observability-storage` | `s3:GetObject`·`s3:PutObject`·`s3:DeleteObject` | `eks-loki/*`·`eks-tempo/*` |
+
+   둘 다 버킷에 `s3:ListBucket` 도 준다(없으면 S3 가 없는 객체에 404 대신 403 을 낸다)
+3. 연결은 아래 이메일 인증과 같이 `aws eks create-pod-identity-association` 으로 ServiceAccount 마다 한 번
+
+버킷은 클러스터를 지워도 남는다. 다만 상품 DB 는 클러스터 안에 있어 새 클러스터에는 시드 상품만 있고, 전에 올린 이미지는 파일로만 남는다
 
 ## EKS 이메일 인증 (SES, [ADR 0044](../docs/adr/0044-social-login-email-verification.md))
 

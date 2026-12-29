@@ -3,6 +3,8 @@ package com.klmin.commerce.productservice.product.adapter.out.storage;
 import com.klmin.commerce.productservice.product.application.ImageStoreUnavailableException;
 import com.klmin.commerce.productservice.product.application.port.out.ProductImageStorePort;
 import com.klmin.commerce.productservice.product.domain.ImageKey;
+import java.net.URI;
+import java.util.Optional;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -12,18 +14,16 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
-import java.net.URI;
-import java.util.Optional;
-
 /**
- * 상품 이미지 저장소 어댑터 (RustFS, ADR 0021). 버킷은 비공개다: 읽기도 이 서비스가 계정으로 가져와 돌려준다.
- * path-style 주소(http://rustfs:9000/버킷/key)라 버킷마다 DNS 가 필요 없다. 저장소 오류는 503 으로 바꾼다
+ * 상품 이미지 저장소 어댑터 (RustFS 또는 AWS S3, ADR 0021). 버킷은 비공개다: 읽기도 이 서비스가 계정으로 가져와 돌려준다.
+ * RustFS 는 path-style 주소(http://rustfs:9000/버킷/key)라 버킷마다 DNS 가 필요 없다. 저장소 오류는 503 으로 바꾼다
  */
 @Component
 @EnableConfigurationProperties(ProductImageStoreProperties.class)
@@ -34,16 +34,23 @@ class S3ProductImageStore implements ProductImageStorePort, AutoCloseable {
 
     S3ProductImageStore(ProductImageStoreProperties properties) {
         this.bucket = properties.bucket();
-        this.client = S3Client.builder()
-                .endpointOverride(URI.create(properties.endpoint()))
+        this.client = client(properties);
+    }
+
+    static S3Client client(ProductImageStoreProperties properties) {
+        S3ClientBuilder builder = S3Client.builder()
                 .region(Region.of(properties.region()))
-                .forcePathStyle(true)
-                .credentialsProvider(StaticCredentialsProvider.create(
-                        AwsBasicCredentials.create(properties.accessKey(), properties.secretKey())))
                 .httpClientBuilder(UrlConnectionHttpClient.builder()
                         .connectionTimeout(properties.connectTimeout())
-                        .socketTimeout(properties.readTimeout()))
-                .build();
+                        .socketTimeout(properties.readTimeout()));
+        if (!properties.onAws()) {
+            builder.endpointOverride(URI.create(properties.endpoint())).forcePathStyle(true);
+        }
+        if (properties.hasStaticKey()) {
+            builder.credentialsProvider(StaticCredentialsProvider.create(
+                    AwsBasicCredentials.create(properties.accessKey(), properties.secretKey())));
+        }
+        return builder.build();
     }
 
     @Override
@@ -70,7 +77,8 @@ class S3ProductImageStore implements ProductImageStorePort, AutoCloseable {
     @Override
     public Optional<byte[]> get(ImageKey key) {
         try {
-            return Optional.of(client.getObjectAsBytes(b -> b.bucket(bucket).key(key.value())).asByteArray());
+            return Optional.of(client.getObjectAsBytes(b -> b.bucket(bucket).key(key.value()))
+                    .asByteArray());
         } catch (NoSuchKeyException e) {
             return Optional.empty();
         } catch (S3Exception e) {
@@ -86,7 +94,8 @@ class S3ProductImageStore implements ProductImageStorePort, AutoCloseable {
     /** 있으면 true. 시드가 이미 올라갔는지 볼 때 */
     boolean exists(ImageKey key) {
         try {
-            client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key.value()).build());
+            client.headObject(
+                    HeadObjectRequest.builder().bucket(bucket).key(key.value()).build());
             return true;
         } catch (NoSuchKeyException e) {
             return false;

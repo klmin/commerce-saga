@@ -21,14 +21,19 @@ commerceValues:
     # 수집기 Alloy 두 개: Pod 가 바뀌어도(롤링·노드 교체·OOM) 남은 쪽이 trace·로그·메트릭을 받는다 (ADR 0041)
     alloy:
       replicas: 2
-    # Loki·Tempo 를 이미 있는 S3 버킷에 (ADR 0040, deploy/README.md "Loki·Tempo 를 S3 에"). 비우면 emptyDir(Pod 가 바뀌면 사라짐).
-    # EC2 와 같은 버킷이면 prefix 로 나눈다(EC2 는 loki/·tempo/, 여기는 eks-loki/·eks-tempo/). 역할은 클러스터 밖에서 만든다
-    # storage:
-    #   bucket: tfd-dev
-    #   prefix: eks-
-    #   region: ap-northeast-2
-    #   serviceAccountAnnotations:
-    #     eks.amazonaws.com/role-arn: arn:aws:iam::<계정>:role/<역할>
+    # Loki·Tempo 를 S3 버킷의 eks-loki/·eks-tempo/ 에 (ADR 0040). 비우면 emptyDir(Pod 가 바뀌면 사라짐).
+    # 버킷과 역할은 클러스터 밖에서 먼저 만든다: 역할은 ServiceAccount observability-storage 에 연결 (deploy/README.md "EKS 저장소")
+    storage:
+      bucket: klmin-orderly-eks
+      prefix: eks-
+      region: ap-northeast-2
+
+  # 상품 이미지는 같은 버킷의 products/ 에 (ADR 0021). 역할은 ServiceAccount product-service 에 연결. RustFS 는 띄우지 않는다
+  productImages:
+    bucket: klmin-orderly-eks
+    region: ap-northeast-2
+  rustfs:
+    enabled: false
 
   # 비우면 클러스터 기본 StorageClass. EKS 는 EBS CSI 드라이버 add-on 과 기본 StorageClass(gp3 등)가 있어야 PVC 가 붙는다
   storageClass: ""
@@ -57,6 +62,8 @@ commerceValues:
   #     clientKey: test_ck_...   # 결제창 (결제위젯이면 test_gck_...)
 
   services:
+    product-service:
+      serviceAccount: true
     auth-service:
       # SES 발송 역할을 이 서비스에만 연결한다 (Pod Identity, deploy/README.md "이메일 인증")
       serviceAccount: true
