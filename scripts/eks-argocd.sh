@@ -5,7 +5,8 @@
 # 준비: kubectl 이 EKS 를 가리킨다 (aws eks update-kubeconfig --name <클러스터> --region <리전>), helm, aws
 #       release 워크플로가 한 번 돌아 release/eks 브랜치와 GHCR 이미지가 있다
 #       ACM 인증서(클러스터와 같은 리전, *.klmin.dev)가 '발급됨' 상태다
-#       AWS Load Balancer Controller 의 역할이 연결돼 있다 (deploy/README.md "처음 한 번")
+#       AWS Load Balancer Controller 와 External Secrets 의 역할이 연결돼 있다 (deploy/README.md "처음 한 번")
+#       비밀값이 파라미터 스토어에 있다 (scripts/eks-secrets.ps1, deploy/README.md "EKS 비밀값")
 # 실행: EDGE_CERTIFICATE_ARN=arn:aws:acm:... scripts/eks-argocd.sh   (다시 돌릴 때는 ARN 을 빼도 앞서 넣은 값을 쓴다)
 #
 # sync 결과를 Discord 로 (ArgoCD Notifications, deploy/argocd/notifications.yaml): 웹훅 URL 을 환경변수로 주면 Secret 에 넣고 켠다.
@@ -46,9 +47,26 @@ cluster=${cluster%%.*}
 eks() { aws eks "$@" --region "$region" --output text | tr -d '\r'; }   # Windows 의 aws 는 줄 끝에 CR 을 붙인다
 vpc=$(eks describe-cluster --name "$cluster" --query cluster.resourcesVpcConfig.vpcId)
 LBC=aws-load-balancer-controller
-if [ -z "$(eks list-pod-identity-associations --cluster-name "$cluster" --namespace kube-system --service-account $LBC \
-  --query 'associations[].associationId')" ]; then
-  echo "FAIL: ServiceAccount kube-system/$LBC 에 IAM 역할이 연결돼 있지 않다 → ALB 를 만들 수 없다 (deploy/README.md)" >&2
+require_role() { # namespace service-account 없으면-무엇이-안-되나
+  if [ -z "$(eks list-pod-identity-associations --cluster-name "$cluster" --namespace "$1" --service-account "$2" \
+    --query 'associations[].associationId')" ]; then
+    echo "FAIL: ServiceAccount $1/$2 에 IAM 역할이 연결돼 있지 않다 → $3 (deploy/README.md)" >&2
+    exit 1
+  fi
+}
+require_role kube-system $LBC "ALB 를 만들 수 없다"
+require_role "$NAMESPACE" external-secrets "비밀값을 읽을 수 없다"
+
+# 차트가 읽을 파라미터가 다 있는지. 이름만 조회한다(값은 읽지 않는다). MSYS_…: Windows Git Bash 가 /orderly 를 경로로 바꾸지 않게
+wanted=$(helm template commerce deploy/helm/commerce-saga -s templates/external-secrets.yaml \
+  --set externalSecrets.enabled=true --set externalSecrets.provider.aws.service=ParameterStore \
+  | tr -d '\r' | sed -n 's/^ *key: //p' | sort)
+have=$(MSYS_NO_PATHCONV=1 aws ssm describe-parameters --region "$region" --output text --query 'Parameters[].Name' \
+  --parameter-filters Key=Path,Option=Recursive,Values=/orderly/eks | tr -d '\r' | tr '\t' '\n' | sort)
+missing=$(comm -23 <(printf '%s\n' "$wanted") <(printf '%s\n' "$have"))
+if [ -n "$missing" ]; then
+  echo "FAIL: 파라미터 스토어($region)에 비밀값이 없다. scripts/eks-secrets.ps1 을 먼저 돌린다 (deploy/README.md \"EKS 비밀값\")" >&2
+  echo "$missing" >&2
   exit 1
 fi
 
@@ -90,7 +108,7 @@ deadline=$(( $(date +%s) + TIMEOUT_SECONDS ))
 while :; do
   all_ok=true
   line=""
-  for app in commerce-saga-root strimzi commerce-saga; do
+  for app in commerce-saga-root strimzi external-secrets commerce-saga; do
     s=$(kubectl -n argocd get application "$app" -o jsonpath='{.status.sync.status} {.status.health.status}' 2> /dev/null || true)
     line="$line $app=[${s:-없음}]"
     [ "$s" = "Synced Healthy" ] || all_ok=false

@@ -131,7 +131,7 @@ release 는 main CI 와 동시에 돌고 main CI 는 다음 머지에 취소됐�
 - **앱은 읽기만 한다.** Secret(`authJwtKey.secretName`, 기본 `auth-jwt-key`)의 `private.pem`(RSA 2048, PKCS#8 PEM)을 `/etc/auth-jwt` 에 읽기 전용으로 마운트하고 `AUTH_JWT_PRIVATE_KEY_LOCATION=file:/etc/auth-jwt/private.pem`, `kid` 는 `AUTH_JWT_KEY_ID` 로 받는다. 키를 만드는 일은 앱 밖이다
 - **로컬 k8s(kind·docker-desktop + Argo CD)는 hook Job 이 한 번 만든다**(`templates/auth-jwt-key.yaml`). Helm hook `pre-install,pre-upgrade` 이고 Argo CD 는 이를 PreSync 로 돌린다(Argo CD 문서 "Helm Hooks"). Secret 이 있으면 건드리지 않고, 없을 때만 만든다(동시 실행으로 AlreadyExists 면 성공). 권한은 그 namespace 의 secrets get·create 뿐
 - **Secret 은 차트 매니페스트에 넣지 않는다.** 차트에 두면 Argo CD 가 sync 마다 덮어쓰거나 prune 해 키가 바뀐다. Job 이 만든 Secret 에는 Argo CD 추적 표시가 없어 Argo CD 가 관리하지 않는다(일부러). Helm `lookup` + `randAlphaNum` 같은 방식은 Argo CD 가 `helm template` 으로 렌더해 lookup 이 늘 비므로 쓸 수 없다
-- **EKS 등은 외부 비밀 저장소가 같은 이름의 Secret 을 채운다**(External Secrets 등). 그때는 `authJwtKey.generate=false` 로 Job 을 끈다. 앱 쪽 설정은 같다
+- **EKS 등은 외부 비밀 저장소가 같은 이름의 Secret 을 채운다**(External Secrets 등). 그때는 Job 을 끈다. 앱 쪽 설정은 같다. 실제로는 [ADR 0065](0065-eks-external-secrets.md) 로 했다
 - **Secret 을 지우면** 다음 sync 의 Job 이 새 키를 만들고, auth-service 가 다시 뜰 때(재배포·재시작) 새 키로 서명한다. 그 전 access token 은 검증되지 않아 401 → 화면은 refresh 로 새 토큰을 받는다. 키를 바꾸면서 옛 토큰을 살리려면 ADR 0008 의 `auth.jwt.retired-keys` 를 쓴다
 - auth-service 를 `RollingUpdate`(`maxUnavailable: 0`, `maxSurge: 1`)로 바꿨다. 옛·새 Pod 가 같은 키라 함께 응답해도 된다. replicas 도 늘릴 수 있다
 - Job 이미지: `alpine/openssl:3.5.8`(키 생성, initContainer) + `alpine/kubectl:1.36.1`(Secret 생성). 둘 다 sh 가 있는 alpine 기반, amd64·arm64. bitnami 이미지는 2025년 배포 정책 변경으로 쓰지 않는다. 비 root(65534)·읽기 전용 루트·capability 없음, 키는 메모리 emptyDir 에만 둔다

@@ -271,7 +271,7 @@ ArgoCD 버전이 아니다. **ArgoCD 가 지금 sync 하는 Git 커밋 해시**�
 | `values.yaml` | 기본 변수. `repoURL`·`revision`(자식이 볼 저장소·커밋), `imageTag`, `namespace`, Strimzi·Envoy Gateway 버전, `commerceValues`(앱 차트로 넘길 값) |
 | `values-eks.yaml` | EKS 에서만 덮을 값. `commerceValues` 안에 GHCR 주소, LoadBalancer, StorageClass, 쿠키·시드 사용자 설정 |
 | `templates/repositories.yaml` | 외부 Helm 저장소(quay.io/strimzi-helm, docker.io/envoyproxy)를 ArgoCD 에 등록하는 Secret. 이게 있어야 아래 두 차트를 받는다 (wave -3) |
-| `templates/platform.yaml` | Application **strimzi**(Kafka 오퍼레이터), **envoy-gateway**(Gateway API 구현). 외부 차트를 설치 (wave -2) |
+| `templates/platform.yaml` | Application **strimzi**(Kafka 오퍼레이터), **envoy-gateway**(Gateway API 구현, kind), **external-secrets**(비밀값, EKS). 외부 차트를 설치 (wave -2) |
 | `templates/commerce-saga.yaml` | Application **commerce-saga**. 같은 저장소·같은 커밋의 `deploy/helm/commerce-saga` 를 설치. `commerceValues` + `image.tag` 를 값으로 넘김 (wave 0) |
 
 `templates/` 에 있는 건 Pod 이미지가 아니라 **"무엇을 설치할지" 적은 목록**이다. 모니터링·Kafka·DB 같은 실제 리소스는 앱 차트(`deploy/helm/commerce-saga/templates/`)에 있다.
@@ -407,7 +407,7 @@ GitOps 바깥에 남는 것:
 
 - **부트스트랩**: ArgoCD 설치와 root apply 는 처음 한 번 손으로 한다(`scripts/eks-argocd.sh`). 어느 GitOps 구성이든 보통 이렇다
 - **클러스터 자체**: EKS 생성, EBS CSI 애드온, 노드그룹은 Git 밖(eksctl·콘솔·Terraform)
-- **비밀값**: 지금 DB 비밀번호 등은 차트 안의 로컬 개발용 값이다. 운영 수준이라면 Sealed Secrets 나 External Secrets(AWS Secrets Manager)로 Git 에 평문 없이 관리해야 한다
+- **비밀값**: EKS 는 AWS 파라미터 스토어에 두고 External Secrets 가 Secret 으로 가져온다([ADR 0065](adr/0065-eks-external-secrets.md)). 로컬·kind 는 차트 안의 개발용 값이다
 
 ## 상태 보는 곳
 
