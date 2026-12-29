@@ -30,6 +30,7 @@ function useHomeParams(): URLSearchParams {
 /** 상품 검색창. 검색어는 홈 URL(?q=)로 넘기고, 고른 카테고리는 유지한다 */
 function HeaderSearch() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const params = useHomeParams();
   const q = params.get("q") ?? "";
   return (
@@ -47,9 +48,10 @@ function HeaderSearch() {
       <label htmlFor="header-q" className="sr-only">
         상품 검색어
       </label>
-      {/* URL 의 검색어가 바뀌면(초기화·카테고리 이동) 입력을 다시 채운다 */}
+      {/* 검색어·카테고리·화면이 바뀌면 지금 적용된 검색어로 다시 채운다(쓰고 검색하지 않은 글자는 버린다).
+          필터·정렬만 바뀔 때는 쓰던 글자와 포커스를 지킨다 */}
       <Input
-        key={q}
+        key={JSON.stringify([pathname, params.get("category"), q])}
         id="header-q"
         name="q"
         type="search"
