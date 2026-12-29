@@ -1,7 +1,6 @@
 package com.klmin.commerce.authservice.auth.domain;
 
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
-
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Objects;
@@ -16,8 +15,16 @@ import java.util.regex.Pattern;
  * @param nickname 화면에 보일 이름
  * @param email 코드로 인증한 이메일. 이메일 인증 전에 가입한 회원은 없다(null, ADR 0044)
  */
-public record User(UserId id, String loginId, String passwordHash, Nickname nickname, VerifiedEmail email, Set<Role> roles, UserStatus status,
-                   Instant createdAt, Instant updatedAt) {
+public record User(
+        UserId id,
+        String loginId,
+        String passwordHash,
+        Nickname nickname,
+        VerifiedEmail email,
+        Set<Role> roles,
+        UserStatus status,
+        Instant createdAt,
+        Instant updatedAt) {
 
     private static final Pattern LOGIN_ID = Pattern.compile("[a-z0-9_]{4,30}");
 
@@ -42,7 +49,16 @@ public record User(UserId id, String loginId, String passwordHash, Nickname nick
         if (!LOGIN_ID.matcher(normalized).matches()) {
             throw new DomainValidationException("아이디는 영문 소문자·숫자·밑줄 4~30자입니다.");
         }
-        return new User(id, normalized, passwordHash, nickname, null, EnumSet.of(Role.USER), UserStatus.ACTIVE, now, now);
+        return new User(
+                id, normalized, passwordHash, nickname, null, EnumSet.of(Role.USER), UserStatus.ACTIVE, now, now);
+    }
+
+    /** 설정으로 만드는 첫 최고 관리자 (ADR 0066). 아이디 규칙은 가입과 같다 */
+    public static User registerSuperAdmin(
+            UserId id, String loginId, String passwordHash, Nickname nickname, Instant now) {
+        User user = register(id, loginId, passwordHash, nickname, now);
+        return new User(
+                id, user.loginId, passwordHash, nickname, null, EnumSet.allOf(Role.class), user.status, now, now);
     }
 
     /** 소셜 로그인으로 가입한 새 회원. 아이디·비밀번호 대신 인증한 이메일이 늘 있다 */

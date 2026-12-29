@@ -4,13 +4,13 @@ import com.klmin.commerce.authservice.auth.application.DuplicateEmailException;
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
 import com.klmin.commerce.authservice.auth.application.port.out.UserPort;
 import com.klmin.commerce.authservice.auth.domain.EmailAddress;
+import com.klmin.commerce.authservice.auth.domain.Role;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
+import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
-
-import java.util.Optional;
 
 @Component
 class UserPersistenceAdapter implements UserPort {
@@ -29,7 +29,9 @@ class UserPersistenceAdapter implements UserPort {
         try {
             return repository.saveAndFlush(UserJpaEntity.from(user)).toDomain();
         } catch (DataIntegrityViolationException e) {
-            throw EMAIL_UNIQUE.equalsIgnoreCase(constraintOf(e)) ? new DuplicateEmailException() : new DuplicateLoginIdException();
+            throw EMAIL_UNIQUE.equalsIgnoreCase(constraintOf(e))
+                    ? new DuplicateEmailException()
+                    : new DuplicateLoginIdException();
         }
     }
 
@@ -50,6 +52,11 @@ class UserPersistenceAdapter implements UserPort {
     @Override
     public Optional<User> findById(UserId id) {
         return repository.findById(id.value()).map(UserJpaEntity::toDomain);
+    }
+
+    @Override
+    public boolean existsByRole(Role role) {
+        return repository.existsByRole(role);
     }
 
     @Override

@@ -353,6 +353,9 @@ jobs:
           sa=$(helm template t deploy/helm/commerce-saga -s templates/services.yaml --set services.auth-service.serviceAccount=true)
           [ "$(echo "$sa" | grep -c 'serviceAccountName: ')" = 1 ]
           echo "$sa" | grep -q 'serviceAccountName: auth-service'
+          # 첫 관리자 비밀번호 Secret 은 없어도 Pod 가 뜬다 (ADR 0066)
+          echo "$sa" | grep -A3 'name: AUTH_BOOTSTRAP_ADMIN_PASSWORD' | grep -q 'optional: true'
+          [ "$(echo "$sa" | grep -c 'name: AUTH_BOOTSTRAP_ADMIN_PASSWORD')" = 1 ]
           # EBS 볼륨은 root 소유로 붙는다. kind 디스크에서는 드러나지 않아 렌더링으로 본다
           helm template t deploy/helm/commerce-saga -s templates/redis.yaml | grep -q 'fsGroup: 1000'
           # 상품 이미지를 S3 에 두면 RustFS 도, 그 계정 Secret 을 읽는 곳도 없다

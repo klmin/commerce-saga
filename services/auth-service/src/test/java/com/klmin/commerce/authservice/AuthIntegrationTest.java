@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.klmin.commerce.authservice.auth.application.DuplicateLoginIdException;
+import com.klmin.commerce.authservice.auth.application.port.in.BootstrapAdminUseCase;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpCommand;
 import com.klmin.commerce.authservice.auth.application.port.in.SignUpUseCase;
 import com.klmin.commerce.authservice.auth.application.port.out.BackChannelLogoutRetryPort;
@@ -42,6 +43,9 @@ class AuthIntegrationTest {
 
     @Autowired
     SignUpUseCase signUp;
+
+    @Autowired
+    BootstrapAdminUseCase bootstrapAdmin;
 
     @Autowired
     JdbcClient jdbc;
@@ -146,6 +150,45 @@ class AuthIntegrationTest {
                 .param(userId)
                 .query(String.class)
                 .list();
+    }
+
+    @Test
+    void 여러_인스턴스가_동시에_첫_관리자를_만들어도_하나만_남는다() throws Exception {
+        jdbc.sql("delete from user_roles where role = 'SUPER_ADMIN'").update();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var attempts = java.util.stream.IntStream.range(0, 4)
+                    .mapToObj(i -> pool.submit(() -> {
+                        start.await();
+                        try {
+                            return bootstrapAdmin.createIfAbsent(loginId, "password1");
+                        } catch (DuplicateLoginIdException e) {
+                            return false;
+                        }
+                    }))
+                    .toList();
+            start.countDown();
+            int created = 0;
+            for (var attempt : attempts) {
+                created += attempt.get() ? 1 : 0;
+            }
+            assertThat(created).isEqualTo(1);
+        }
+        List<UUID> admins = jdbc.sql("select user_id from user_roles where role = 'SUPER_ADMIN'")
+                .query(UUID.class)
+                .list();
+        try {
+            assertThat(admins).hasSize(1);
+            assertThat(roles(admins.getFirst())).containsExactlyInAnyOrder("USER", "ADMIN", "SUPER_ADMIN");
+            assertThat(jdbc.sql("select count(*) from outbox where aggregateid = ?")
+                            .param(admins.getFirst().toString())
+                            .query(Long.class)
+                            .single())
+                    .isEqualTo(1);
+        } finally {
+            jdbc.sql("delete from user_roles where role = 'SUPER_ADMIN'").update();
+            runSeed();
+        }
     }
 
     @Test

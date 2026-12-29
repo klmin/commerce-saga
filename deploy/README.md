@@ -348,6 +348,6 @@ Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · produ
 
 - **레지스트리는 GHCR**: 저장소와 같은 곳, Actions 의 기본 `GITHUB_TOKEN` 으로 push. AWS IAM·OIDC 설정이 없다. public 패키지라 pull secret 도 없다
 - **태그는 main 이 아니라 배포 브랜치에 커밋한다**: main 은 PR 로만 바뀌어(ruleset) 봇 커밋이 어렵다. 대신 release 워크플로가 이미지가 다 올라간 뒤에만 `release/eks` 에 release 커밋(main 커밋 + 이미지별 태그 `release-tags.yaml`)을 얹는다. Git 의 `release/eks` 가 곧 "지금 배포된 것"이다. 처음(K-4)에는 태그 = ArgoCD 가 sync 하는 커밋 해시 하나였는데, 서비스 하나만 바뀌어도 전부 롤링돼서 이미지별 태그로 바꿨다 (ADR 0014 "바뀐 서비스만 배포")
-- **개발용 시드 사용자 없음**: `AUTH_FLYWAY_LOCATIONS=classpath:db/migration`. 공개된 admin 비밀번호로 누구나 관리자(결제 장애 주입)가 되지 않게. 사용자는 회원가입, 관리자 역할은 DB 에서 따로 준다
+- **개발용 시드 사용자 없음**: `AUTH_FLYWAY_LOCATIONS=classpath:db/migration`. 공개된 admin 비밀번호로 누구나 관리자(결제 장애 주입)가 되지 않게. 사용자는 회원가입, 첫 관리자는 Secret `auth-bootstrap-admin`(키 `password`)이 있으면 `AUTH_BOOTSTRAP_ADMIN_LOGIN_ID`(기본 `admin`)로 저절로 만들어진다 ([ADR 0066](../docs/adr/0066-super-admin.md))
 - **입구는 CloudFront + 프라이빗 ALB**(`edge.type: alb`): EC2 와 같은 구성으로 화면은 S3 에서 내고(nginx Pod 없음) 서버 경로만 클러스터로 들어온다. ALB 를 인터넷에 열지 않아 CloudFront 를 거치지 않는 길이 없다. ALB 는 HTTPS 로 받는다: HTTP 로 받으면 `X-Forwarded-Proto` 가 http 가 돼 로그인 뒤 http 주소로 돌아간다. 인증서 ARN 은 계정마다 달라 Git 에 두지 않고 root 의 parameter 로 넣는다. Envoy Gateway 는 kind·로컬에서만 쓴다
 - DB·Redis·Kafka 는 kind 와 같이 클러스터 안 단일 인스턴스(EBS PVC). 운영이면 RDS(logical replication)·ElastiCache·MSK 로 바꿀 자리
