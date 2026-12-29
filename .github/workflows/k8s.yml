@@ -193,7 +193,8 @@ jobs:
       - name: 분산 트레이싱·로그 (시나리오 11)
         run: bash scripts/smoke-tracing.sh
 
-      # 다시 띄우면(Recreate: 옛 Pod 가 먼저 정상 종료) 시나리오 11 의 로그·trace 를 버킷의 loki/·tempo/ 로 올린다
+      # 다시 띄우면(Recreate: 옛 Pod 가 먼저 정상 종료) 시나리오 11 의 로그를 버킷의 loki/ 로 올린다.
+      # trace 는 30초쯤 모아 tempo/ 로 올리므로(다시 띄워도 PVC 에서 이어서) 생길 때까지 본다
       - name: Loki·Tempo S3 저장 (ADR 0040)
         run: |
           set -euo pipefail
@@ -201,9 +202,13 @@ jobs:
             kubectl -n commerce rollout restart deployment/$d
             kubectl -n commerce rollout status deployment/$d --timeout=180s
           done
-          keys=$(kubectl -n commerce run obs-s3-check --rm -i --restart=Never --quiet --image=amazon/aws-cli:2.43.7 \
-            --env=AWS_ACCESS_KEY_ID=rustfs-local --env=AWS_SECRET_ACCESS_KEY=rustfs-local-secret --env=AWS_DEFAULT_REGION=us-east-1 \
-            --command -- aws --endpoint-url http://rustfs:9000 s3api list-objects-v2 --bucket observability --query 'Contents[].Key' --output text | tr '\t' '\n')
+          for i in $(seq 10); do
+            keys=$(kubectl -n commerce run "obs-s3-check-$i" --rm -i --restart=Never --quiet --image=amazon/aws-cli:2.43.7 \
+              --env=AWS_ACCESS_KEY_ID=rustfs-local --env=AWS_SECRET_ACCESS_KEY=rustfs-local-secret --env=AWS_DEFAULT_REGION=us-east-1 \
+              --command -- aws --endpoint-url http://rustfs:9000 s3api list-objects-v2 --bucket observability --query 'Contents[].Key' --output text | tr '\t' '\n')
+            grep -q '^tempo/single-tenant/.*/meta.json$' <<< "$keys" && break
+            sleep 10
+          done
           printf '%s\n' "$keys" | sed -E 's#^((loki|tempo)/[^/]+).*#\1#' | sort | uniq -c
           grep -q '^loki/fake/' <<< "$keys"
           grep -q '^loki/index/index_' <<< "$keys"

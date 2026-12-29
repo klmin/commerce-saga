@@ -4,7 +4,7 @@
 #   scripts/smoke-obs-s3.sh
 #
 # - 버킷이 없으면 만들고(obs-bucket-init), 있으면 그대로 쓴다. 버킷 이름은 OBS_BUCKET 으로 바꾼다
-# - 정상 종료하면 로그·trace 가 버킷의 loki/·tempo/ 아래로 올라간다
+# - 로그는 정상 종료하면, trace 는 받고 30초쯤 뒤 버킷의 loki/·tempo/ 아래로 올라간다
 # - 로컬 볼륨(WAL)까지 지우고 다시 띄워도 S3 에서 같은 로그·trace 를 찾는다
 # - 같은 버킷의 다른 키(화면 파일)는 건드리지 않는다
 # 다른 compose 와 겹치지 않게 프로젝트 이름과 포트를 따로 쓴다. 키는 로컬 RustFS 전용 값이다
@@ -76,14 +76,21 @@ curl -sf -o /dev/null -H 'Content-Type: application/json' "http://$(addr tempo 4
   \"scopeSpans\":[{\"spans\":[{\"traceId\":\"$trace_id\",\"spanId\":\"$(openssl rand -hex 8)\",\"name\":\"obs-s3\",\"kind\":1,
   \"startTimeUnixNano\":\"$now\",\"endTimeUnixNano\":\"$((now + 1000000))\"}]}]}]}"
 
-echo "정상 종료하면 S3 로 올린다"
+echo "Tempo 는 실행 중에 S3 로 올린다"
+found_block=false
+for _ in $(seq 45); do
+  if keys | grep -q "^${prefix}tempo/single-tenant/.*/meta.json$"; then found_block=true; break; fi
+  sleep 2
+done
+check "${prefix}tempo/ 아래 block" "true" "$found_block"
+
+echo "정상 종료하면 Loki 도 올린다"
 compose stop loki tempo > /dev/null
 for svc in loki tempo; do
   check "$svc 정상 종료 (강제 종료면 137)" "0" "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -aq "$svc")")"
 done
 check "${prefix}loki/ 아래 chunk" "true" "$(keys | grep -q "^${prefix}loki/fake/" && echo true || echo false)"
 check "${prefix}loki/ 아래 인덱스" "true" "$(keys | grep -q "^${prefix}loki/index/index_" && echo true || echo false)"
-check "${prefix}tempo/ 아래 block" "true" "$(keys | grep -q "^${prefix}tempo/single-tenant/.*/meta.json$" && echo true || echo false)"
 check "그 밖의 키는 화면 파일뿐" "web/index.html" "$(keys | grep -v -e "^${prefix}loki/" -e "^${prefix}tempo/" | paste -sd, -)"
 
 echo "볼륨(WAL)까지 지우고 다시 띄워도 S3 에서 찾는다"

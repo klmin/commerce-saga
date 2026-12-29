@@ -53,7 +53,11 @@ Loki(로그)·Tempo(trace)는 모든 환경이 로컬 확인용 설정 하나를
 ### 4. 아직 안 올라간 데이터는 볼륨의 WAL 에
 
 S3 에 올리기 전(최근 수십 분~2시간)의 데이터는 로컬 WAL 에 있다. WAL 을 볼륨(Loki `/loki`, Tempo `/var/tempo`)에 두어
-컨테이너를 다시 만들어도 남고 다시 뜨면 이어서 올린다. 정상 종료할 때는 남은 것을 올린다(Loki `wal.flush_on_shutdown`, Tempo `flush_all_on_shutdown`).
+컨테이너를 다시 만들어도 남고 다시 뜨면 이어서 올린다. 정상 종료할 때는 남은 것을 올린다(Loki `wal.flush_on_shutdown`).
+
+> 2026-12-29 Tempo 3.1 로 올리면서 바뀐 것: Tempo 는 받은 trace 를 30초쯤 뒤 S3 에 올린다. 종료할 때는 올리지 않고(`flush_all_on_shutdown` 이 없어짐)
+> 볼륨에 남겼다가 다시 뜨면 이어서 읽고 올린다. 보존은 compactor 대신 `backend_scheduler`·`backend_worker` 가 `TEMPO_RETENTION` 으로 지킨다.
+> 2.x 가 쓴 block 은 그대로 읽지만, 3.x 에서 2.x 로 되돌리는 것은 Tempo 가 지원하지 않는다.
 
 ### 5. 설정: 도구마다 두 벌, 값은 환경변수
 

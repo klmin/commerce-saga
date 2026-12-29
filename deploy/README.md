@@ -58,7 +58,7 @@ compose 로 띄운 서비스와 포트가 겹치므로 둘 중 하나만 띄운�
 ### Loki·Tempo 를 S3 에 ([ADR 0040](../docs/adr/0040-observability-s3-storage.md))
 
 기본은 emptyDir 이라 loki·tempo Pod 가 바뀌면 로그·trace 가 사라진다. `observability.storage.bucket` 을 주면 그 버킷의 `<prefix>loki/`·`<prefix>tempo/` 아래에 두고,
-아직 안 올린 WAL 은 PVC(`loki-wal`·`tempo-wal`, `walStorage`)에 둔다. 보존은 compactor(로그 `observability.loki.retention` 14일, trace `observability.tempo.retention` 7일).
+아직 안 올린 WAL 은 PVC(`loki-wal`·`tempo-wal`, `walStorage`)에 둔다. 보존은 Loki compactor 와 Tempo backend worker(로그 `observability.loki.retention` 14일, trace `observability.tempo.retention` 7일).
 
 EKS 에서 이미 있는 버킷(예: `tfd-dev`)을 쓰려면:
 

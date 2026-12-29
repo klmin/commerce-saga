@@ -249,9 +249,9 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 2. deploy-ec2 를 다시 돌린다. `deploy.sh` 가 `OBS_BUCKET` 을 보고 `infra/docker-compose.obs-s3.yml`·`deploy/ec2/docker-compose.ec2-obs-s3.yml` 을 붙여
    Loki·Tempo 를 다시 만든다(그 전까지 디스크에 있던 로그·trace 는 옮기지 않는다)
 3. 확인: Grafana 에서 로그·trace 가 보이고, 몇 시간 뒤 `aws s3 ls s3://tfd-dev/loki/`·`aws s3 ls s3://tfd-dev/tempo/` 에 객체가 생긴다
-   (Loki chunk 는 최대 2시간, Tempo block 은 수십 분 모았다가 올린다. 정상 종료할 때는 바로 올린다)
+   (Loki chunk 는 최대 2시간 모았다가 올리고 정상 종료할 때는 바로 올린다. Tempo block 은 30초쯤 뒤 올린다)
 
-- 보존은 Loki·Tempo compactor 가 지킨다(로그 14일, trace 7일). 버킷의 수명 주기·버킷 정책은 건드리지 않는다(버킷에 하나뿐인 설정이라 다른 규칙을 덮는다)
+- 보존은 Loki compactor 와 Tempo backend worker 가 지킨다(로그 14일, trace 7일). 버킷의 수명 주기·버킷 정책은 건드리지 않는다(버킷에 하나뿐인 설정이라 다른 규칙을 덮는다)
 - 되돌리기: `observability_bucket` 을 비우고 apply → 다시 배포. 버킷의 `loki/`·`tempo/` 는 그대로 남으니 필요 없으면 지운다
 
 ## 토스 테스트 결제 ([ADR 0043](../../docs/adr/0043-toss-payments-test-integration.md))
