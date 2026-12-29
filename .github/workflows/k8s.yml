@@ -342,6 +342,8 @@ jobs:
           sa=$(helm template t deploy/helm/commerce-saga -s templates/services.yaml --set services.auth-service.serviceAccount=true)
           [ "$(echo "$sa" | grep -c 'serviceAccountName: ')" = 1 ]
           echo "$sa" | grep -q 'serviceAccountName: auth-service'
+          # EBS 볼륨은 root 소유로 붙는다. kind 디스크에서는 드러나지 않아 렌더링으로 본다
+          helm template t deploy/helm/commerce-saga -s templates/redis.yaml | grep -q 'fsGroup: 1000'
           # 상품 이미지를 S3 에 두면 RustFS 도, 그 계정 Secret 을 읽는 곳도 없다
           s3=$(helm template t deploy/helm/commerce-saga --set productImages.bucket=b --set productImages.region=ap-northeast-2 --set rustfs.enabled=false)
           echo "$s3" | grep -A1 'name: PRODUCT_IMAGES_BUCKET' | grep -q 'value: "b"'
