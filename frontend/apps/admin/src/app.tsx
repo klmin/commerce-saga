@@ -13,6 +13,8 @@ import { ErrorAlertHost } from "@commerce/ui/error-alert";
 import { Page } from "@commerce/ui/page";
 import { createBrowserRouter, Link, NavLink, Outlet, ScrollRestoration } from "react-router";
 
+import { isSuperAdmin } from "@/api/admins";
+import { AdminsPage } from "@/pages/admins-page";
 import { CouponsPage } from "@/pages/coupons-page";
 import { HomePage } from "@/pages/home-page";
 import { ErrorPage, NotFoundPage } from "@/pages/not-found-page";
@@ -81,6 +83,16 @@ function SiteHeader() {
                 리뷰 관리
               </NavLink>
             </Button>
+            {isSuperAdmin(me.data) && (
+              <Button variant="ghost" size="sm" asChild>
+                <NavLink
+                  to="/admins"
+                  className="text-zinc-300 hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
+                >
+                  관리자 권한
+                </NavLink>
+              </Button>
+            )}
             <span className="hidden px-2 text-sm text-zinc-400 sm:inline" title={me.data.userId}>
               {displayName(me.data)}
             </span>
@@ -156,6 +168,7 @@ export const router = createBrowserRouter(
         { path: "coupons", element: <CouponsPage /> },
         { path: "posts", element: <PostsPage /> },
         { path: "reviews", element: <ReviewsPage /> },
+        { path: "admins", element: <AdminsPage /> },
         { path: "*", element: <NotFoundPage /> },
       ],
     },

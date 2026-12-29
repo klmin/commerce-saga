@@ -26,6 +26,20 @@ class UserTest {
     }
 
     @Test
+    void 관리자_권한은_주고_뺄_수_있지만_최고_관리자에게서는_뺄_수_없다() {
+        User member = User.register(ID, "alice", "hash", NICKNAME, NOW);
+        User admin = member.grantAdmin(NOW);
+        assertThat(admin.roles()).containsExactlyInAnyOrder(Role.USER, Role.ADMIN);
+        assertThat(admin.revokeAdmin(NOW).roles()).containsExactly(Role.USER);
+        assertThat(member.revokeAdmin(NOW)).isEqualTo(member);
+
+        User owner = new User(
+                ID, "owner", "hash", NICKNAME, null, java.util.Set.of(Role.values()), UserStatus.ACTIVE, NOW, NOW);
+        assertThatThrownBy(() -> owner.revokeAdmin(NOW)).isInstanceOf(DomainValidationException.class);
+        assertThat(owner.grantAdmin(NOW)).isEqualTo(owner);
+    }
+
+    @Test
     void 회원_id_는_비어_있을_수_없다() {
         assertThatThrownBy(() -> User.register(null, "alice", "hash", NICKNAME, NOW))
                 .isInstanceOf(NullPointerException.class);

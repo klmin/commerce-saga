@@ -64,8 +64,8 @@ class AuthIntegrationTest {
     private static final UUID ADMIN = UUID.fromString("01900000-0000-7000-8001-000000000100");
 
     @Test
-    void 개발용_시드_관리자는_ADMIN_이고_같은_id_의_다른_사용자에게는_역할을_주지_않는다() {
-        assertThat(roles(ADMIN)).containsExactlyInAnyOrder("USER", "ADMIN");
+    void 개발용_시드_관리자는_최고_관리자이고_같은_id_의_다른_사용자에게는_역할을_주지_않는다() {
+        assertThat(roles(ADMIN)).containsExactlyInAnyOrder("USER", "ADMIN", "SUPER_ADMIN");
         try {
             // 관리자 id 를 다른 아이디의 일반 사용자가 가진 DB 를 만든다
             jdbc.sql("delete from user_roles where user_id = ?").param(ADMIN).update();
@@ -112,7 +112,7 @@ class AuthIntegrationTest {
             jdbc.sql("delete from users where id = ?").param(mallory).update();
             runSeed();
         }
-        assertThat(roles(ADMIN)).containsExactlyInAnyOrder("USER", "ADMIN");
+        assertThat(roles(ADMIN)).containsExactlyInAnyOrder("USER", "ADMIN", "SUPER_ADMIN");
     }
 
     @Test

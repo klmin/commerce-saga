@@ -85,6 +85,25 @@ public record User(
         return new User(id, loginId, newHash, nickname, email, roles, status, createdAt, now);
     }
 
+    public User grantAdmin(Instant now) {
+        return withRoles(EnumSet.of(Role.ADMIN), Set.of(), now);
+    }
+
+    /** 최고 관리자는 늘 관리자이기도 하다. 그래서 자기 권한을 빼거나 관리자가 한 명도 남지 않는 일이 없다 (ADR 0067) */
+    public User revokeAdmin(Instant now) {
+        if (roles.contains(Role.SUPER_ADMIN)) {
+            throw new DomainValidationException("최고 관리자의 권한은 뺄 수 없습니다.");
+        }
+        return withRoles(Set.of(), EnumSet.of(Role.ADMIN), now);
+    }
+
+    private User withRoles(Set<Role> added, Set<Role> removed, Instant now) {
+        Set<Role> changed = EnumSet.copyOf(roles);
+        changed.addAll(added);
+        changed.removeAll(removed);
+        return new User(id, loginId, passwordHash, nickname, email, changed, status, createdAt, now);
+    }
+
     public boolean hasPassword() {
         return passwordHash != null;
     }

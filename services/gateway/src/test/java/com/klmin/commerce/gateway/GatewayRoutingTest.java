@@ -306,6 +306,26 @@ class GatewayRoutingTest {
                     .isEqualTo(200);
             assertThat(LAST_REQUEST.get()).contains("path=" + path);
         }
+
+        // 관리자 권한 주기·빼기는 SUPER_ADMIN 만 (ADR 0067)
+        for (String path : List.of("/admin/users/roles", "/admin/users/roles/changes")) {
+            assertThat(get("/api" + path, null).statusCode()).isEqualTo(401);
+            assertThat(get(
+                                    "/api" + path,
+                                    token(KEY, "01900000-0000-7000-8001-000000000009", List.of("ADMIN", "USER"), 300))
+                            .statusCode())
+                    .isEqualTo(403);
+            assertThat(get(
+                                    "/api" + path,
+                                    token(
+                                            KEY,
+                                            "01900000-0000-7000-8001-000000000100",
+                                            List.of("ADMIN", "SUPER_ADMIN", "USER"),
+                                            300))
+                            .statusCode())
+                    .isEqualTo(200);
+            assertThat(LAST_REQUEST.get()).contains("path=" + path);
+        }
     }
 
     @Test
