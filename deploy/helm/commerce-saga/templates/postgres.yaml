@@ -1,6 +1,11 @@
 # Postgres 하나에 서비스마다 DB·계정을 나눈다 (compose 와 같은 구성). Debezium(K-2) 을 위해 wal_level=logical.
 # 처음 뜰 때 docker-entrypoint-initdb.d 가 files/01-create-service-databases.sql 을 실행한다
 # (infra/postgres/init 의 사본. CI 가 두 파일이 같은지 검사한다)
+#
+# 비밀값을 외부에서 받으면(externalSecrets) 00-service-roles.sql 이 먼저 계정을 그 비밀번호로 만든다. 01 은 이미 있는 계정을
+# 건너뛰므로 거기 적힌 개발용 비밀번호는 쓰이지 않는다. 배포할 때마다 다시 적용해 바뀐 비밀번호도 DB 에 들어간다
+{{- $external := .Values.externalSecrets.enabled }}
+{{- if not $external }}
 apiVersion: v1
 kind: Secret
 metadata:
@@ -9,6 +14,7 @@ metadata:
 type: Opaque
 stringData:
   POSTGRES_PASSWORD: {{ .Values.postgres.superuserPassword | quote }}
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -16,6 +22,16 @@ metadata:
   name: {{ .Release.Name }}-postgres-init
   labels: {{- include "commerce.labels" (dict "name" "postgres" "root" .) | nindent 4 }}
 data:
+  {{- if $external }}
+  00-service-roles.sql: |
+    {{- range $name, $svc := .Values.services }}
+    {{- with $svc.db }}
+    \getenv {{ . }}_password {{ upper . }}_DB_PASSWORD
+    select 'create role {{ . }}_svc' where not exists (select from pg_roles where rolname = '{{ . }}_svc')\gexec
+    alter role {{ . }}_svc with login password :'{{ . }}_password';
+    {{- end }}
+    {{- end }}
+  {{- end }}
   01-create-service-databases.sql: |
 {{ .Files.Get "files/01-create-service-databases.sql" | indent 4 }}
 ---
@@ -58,11 +74,30 @@ spec:
                 secretKeyRef:
                   name: {{ .Release.Name }}-postgres
                   key: POSTGRES_PASSWORD
+            {{- if $external }}
+            {{- include "commerce.dbPasswordEnv" . | nindent 12 }}
+            {{- end }}
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           ports:
             - name: postgres
               containerPort: 5432
+          {{- if $external }}
+          # POSTGRES_PASSWORD 는 빈 볼륨에서만 쓰인다 → 이미 있는 볼륨에도 뜰 때마다 postgres 비밀번호를 Secret 과 맞춘다.
+          # 컨테이너 안의 127.0.0.1 은 이미지 기본 설정(trust)이라 예전 비밀번호가 필요 없다. 첫 초기화 중의 임시 서버는 TCP 를 열지 않는다
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    until pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
+                    psql -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d postgres <<'SQL'
+                    \getenv password POSTGRES_PASSWORD
+                    alter role postgres password :'password';
+                    SQL
+          {{- end }}
           readinessProbe:
             exec:
               command: ["pg_isready", "-U", "postgres"]
@@ -117,13 +152,17 @@ spec:
             - -c
             - >-
               until pg_isready -h postgres -p 5432 -U postgres; do sleep 2; done;
-              psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d postgres -f /sql/01-create-service-databases.sql
+              psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d postgres
+              {{- if $external }} -f /sql/00-service-roles.sql{{ end }} -f /sql/01-create-service-databases.sql
           env:
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ .Release.Name }}-postgres
                   key: POSTGRES_PASSWORD
+            {{- if $external }}
+            {{- include "commerce.dbPasswordEnv" . | nindent 12 }}
+            {{- end }}
           resources:
             requests: { cpu: 10m, memory: 32Mi }
             limits: { memory: 128Mi }

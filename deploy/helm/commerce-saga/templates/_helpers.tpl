@@ -18,6 +18,17 @@ app.kubernetes.io/part-of: commerce-saga
 app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- end -}}
 
+{{/* 서비스 DB 계정마다 <DB>_DB_PASSWORD (Postgres 가 외부에서 받은 비밀번호로 계정을 만들 때, templates/postgres.yaml) */}}
+{{- define "commerce.dbPasswordEnv" -}}
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.db }}
+- name: {{ upper $svc.db }}_DB_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ $name }}-db, key: password }
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "commerce.kafkaBootstrap" -}}
 {{ .Release.Name }}-kafka-bootstrap:9092
 {{- end -}}

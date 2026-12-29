@@ -8,10 +8,11 @@ auth-service 서명 키 Secret(ADR 0014 "auth-service 서명 키")과 Gateway �
   Job 이 만든 Secret 에는 Argo CD 추적 표시가 없어 Argo CD 가 관리하지 않는다 → 지우지도 바꾸지도 않는다.
   서명 키 Secret 을 지우면 다음 sync 에서 새 키가 생기고 그 전 access token 은 무효다(refresh 로 다시 받는다).
   클라이언트 인증 키 Secret 을 지우면 새 키가 생기고 Gateway 만 다시 띄우면 된다(auth-service 는 모르는 kid 면 JWKS 를 다시 읽는다)
-- EKS 등에서 외부 비밀 저장소(External Secrets 등)가 같은 이름의 Secret 을 채우면 authJwtKey.generate·gatewayClientKey.generate=false
+- externalSecrets.enabled(EKS)면 External Secrets 가 같은 이름의 Secret 을 채우므로 이 Job 을 만들지 않는다 (ADR 0065)
 */ -}}
-{{- $jwt := and .Values.authJwtKey.enabled .Values.authJwtKey.generate }}
-{{- $client := .Values.gatewayClientKey.generate }}
+{{- $external := .Values.externalSecrets.enabled }}
+{{- $jwt := and .Values.authJwtKey.enabled .Values.authJwtKey.generate (not $external) }}
+{{- $client := and .Values.gatewayClientKey.generate (not $external) }}
 {{- if or $jwt $client }}
 {{- $k := .Values.authJwtKey }}
 {{- $name := "auth-jwt-key-init" }}

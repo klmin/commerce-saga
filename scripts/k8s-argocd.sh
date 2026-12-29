@@ -41,9 +41,18 @@ helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-hel
   --set 'configs.params.server\.insecure=true' > /dev/null
 
 echo "== root Application (revision $REVISION, image.tag $TAG, namespace $NAMESPACE)"
+root=$(mktemp)
+trap 'rm -f "$root"' EXIT
 sed -e "s|targetRevision: main|targetRevision: $REVISION|" -e "s|value: main|value: $REVISION|" \
   -e "s|value: dev|value: $TAG|" -e "s|value: commerce|value: $NAMESPACE|" \
-  deploy/argocd/root.yaml | kubectl apply -f -
+  deploy/argocd/root.yaml > "$root"
+# ROOT_VALUES: apps 차트에 더 덮을 값(JSON 파일). CI 는 EKS 처럼 External Secrets 를 켠다 (ADR 0065)
+if [ -n "${ROOT_VALUES:-}" ]; then
+  kubectl patch --local -f "$root" --type json -o yaml \
+    -p "[{\"op\":\"add\",\"path\":\"/spec/source/helm/valuesObject\",\"value\":$(jq -c . "$ROOT_VALUES")}]" | kubectl apply -f -
+else
+  kubectl apply -f "$root"
+fi
 
 app_state() { # name -> "<sync> <health>"
   kubectl -n argocd get application "$1" -o jsonpath='{.status.sync.status} {.status.health.status}' 2> /dev/null || true
@@ -62,11 +71,13 @@ this_deploy_applied() {
   fi
 }
 
+apps=(commerce-saga-root strimzi envoy-gateway commerce-saga)
+[ -z "${ROOT_VALUES:-}" ] || apps+=(external-secrets)
 deadline=$(( $(date +%s) + TIMEOUT_SECONDS ))
 while :; do
   all_ok=true
   line=""
-  for app in commerce-saga-root strimzi envoy-gateway commerce-saga; do
+  for app in "${apps[@]}"; do
     s=$(app_state "$app")
     line="$line $app=[${s:-없음}]"
     [ "$s" = "Synced Healthy" ] || all_ok=false

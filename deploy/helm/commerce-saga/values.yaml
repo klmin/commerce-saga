@@ -22,6 +22,17 @@ common:
     # (templates/services.yaml). edge 없이 띄우면(scripts/k8s-deploy.sh) 브라우저 로그인은 쓰지 않으므로 내부 주소
     AUTH_ISSUER: http://auth-service:8086
 
+# 비밀값(DB 비밀번호, 서명 키)을 클러스터 밖 저장소에서 가져온다 (ADR 0065). 끄면(로컬·kind) 아래의 개발용 값과 hook Job 이 만든 키를 쓴다.
+# 켜면 External Secrets Operator 가 먼저 있어야 하고, 같은 이름의 Secret 을 ExternalSecret 이 만든다 (templates/external-secrets.yaml)
+externalSecrets:
+  enabled: false
+  # 저장소 안의 앞 경로. <path>/db/<db>-password, <path>/auth-jwt-key 처럼 이어진다
+  path: /orderly/eks
+  # 저장소에서 다시 읽는 간격
+  refreshInterval: 1h
+  # SecretStore 의 spec.provider 그대로 (예: aws: { service: ParameterStore, region: ap-northeast-2 })
+  provider: {}
+
 postgres:
   image: postgres:18.7-alpine
   # 슈퍼유저. 서비스는 각자 계정으로 자기 DB 에만 붙는다(files/01-create-service-databases.sql)
@@ -204,7 +215,7 @@ services:
 authJwtKey:
   # false 면 Secret 을 쓰지 않고 띄울 때마다 임시 키다(ADR 0008). 그때는 auth-service strategy 를 Recreate 로 (위 주석)
   enabled: true
-  # 외부 비밀 저장소(EKS 의 External Secrets 등)가 같은 이름의 Secret 을 채우면 false
+  # Secret 을 직접 만들어 두면 false (externalSecrets 를 켜면 이 값과 상관없이 Job 이 없다)
   generate: true
   secretName: auth-jwt-key
   # hook Job 이미지. initContainer 가 openssl 로 만들고 본 컨테이너가 kubectl 로 Secret 을 만든다 (둘 다 alpine 기반, sh 포함, amd64·arm64)
@@ -217,7 +228,7 @@ authJwtKey:
 # 서명 키와 같은 hook Job 이 없을 때만 한 번 만들고 Argo CD 가 관리하지 않는다. 지우면 다음 sync 때 새 키 → Gateway 만 다시 띄우면 된다
 # (auth-service 는 모르는 kid 를 보면 JWKS 를 다시 읽는다)
 gatewayClientKey:
-  # 외부 비밀 저장소가 같은 이름의 Secret 을 채우면 false
+  # Secret 을 직접 만들어 두면 false (externalSecrets 를 켜면 이 값과 상관없이 Job 이 없다)
   generate: true
   secretName: gateway-client-key
 
