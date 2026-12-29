@@ -11,7 +11,7 @@ import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { ErrorAlertHost } from "@commerce/ui/error-alert";
 import { Page } from "@commerce/ui/page";
-import { createBrowserRouter, Link, NavLink, Outlet } from "react-router";
+import { createBrowserRouter, Link, NavLink, Outlet, ScrollRestoration } from "react-router";
 
 import { CouponsPage } from "@/pages/coupons-page";
 import { HomePage } from "@/pages/home-page";
@@ -112,7 +112,8 @@ function NotAdmin() {
 
 /**
  * 모든 화면은 ADMIN 역할로 로그인해야 한다(지금 사용자를 /api/me 로 확인, 없으면 로그인 시작).
- * 확인 전에는 화면 틀도 그리지 않는다(SessionReady): 로그인 화면으로 넘어갈 때 헤더·푸터가 잠깐 보이지 않게
+ * 확인 전에는 화면 틀도 그리지 않는다(SessionReady): 로그인 화면으로 넘어갈 때 헤더·푸터가 잠깐 보이지 않게.
+ * 새 화면은 맨 위부터, 뒤로·앞으로 가면 보던 자리부터 보인다. 화면 아래쪽 목록만 바꾸는 링크는 preventScrollReset 을 붙인다
  */
 function Layout() {
   return (
@@ -131,6 +132,7 @@ function Layout() {
         </footer>
       </div>
       <ErrorAlertHost />
+      <ScrollRestoration />
     </SessionReady>
   );
 }
