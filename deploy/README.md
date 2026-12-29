@@ -30,12 +30,12 @@ compose 로 띄운 서비스와 포트가 겹치므로 둘 중 하나만 띄운�
 
 - **Kafka 버전**: Strimzi 1.3.1 이 지원하는 마지막 버전 4.3.2. 서비스의 클라이언트는 4.4.0(compose 브로커와 같음)이고 4.3 브로커와 호환된다
 - **오퍼레이터는 Strimzi 하나**. Postgres·Redis 는 차트 안의 일반 StatefulSet·Deployment 로 둔다(compose 와 같은 단일 인스턴스). 운영이면 관리형 DB 나 오퍼레이터(CloudNativePG 등)로 바꿀 자리
-- **설정은 application.yml 의 환경변수를 채우기만** 한다. 서비스마다 자기 DB 계정 Secret 만 받는다(다른 서비스 DB 비밀번호를 갖지 않음). 비밀번호는 모두 로컬 개발용 값
+- **설정은 application.yml 의 환경변수를 채우기만** 한다. 서비스마다 자기 DB 계정 Secret 만 받는다(다른 서비스 DB 비밀번호를 갖지 않음). 비밀번호는 로컬 개발용 값이고, EKS 는 파라미터 스토어에서 가져온다("EKS 비밀값")
 - **Postgres 초기화 SQL** 은 `infra/postgres/init` 의 사본(`helm/commerce-saga/files`). Helm 은 차트 밖 파일을 읽지 못한다. CI 가 두 파일이 같은지 검사한다
 - **relay**: K-1 은 스케줄러 relay 로 시작했고, K-2 부터 배포 기준인 Debezium(ADR 0004)이 기본이다(아래)
 - **trace**: K-1 은 클러스터에 Tempo 가 없어 `TRACING_SAMPLING_PROBABILITY=0` 으로 시작했고, 지금은 차트가 관측성을 같이 올려 서비스가 trace·로그를 alloy 로 보낸다(아래 "관측성". 끄면 `observability.enabled=false`)
-- **auth-service 서명 키**: Secret `auth-jwt-key`(`private.pem` PKCS#8, `kid`)를 읽기만 한다. 로컬 k8s 는 차트의 hook Job(Helm `pre-install,pre-upgrade` = Argo CD PreSync)이 없을 때만 한 번 만들고 그 뒤로는 그대로 둔다. Secret 은 차트에 없어 Argo CD 가 관리하지 않는다(일부러, sync 로 덮어쓰거나 지우지 않게). EKS 는 외부 비밀 저장소(External Secrets 등)가 같은 이름의 Secret 을 채우고 `authJwtKey.generate=false`. 모든 Pod 가 같은 키라 `RollingUpdate`(`maxUnavailable: 0`)로 무중단 배포한다. Secret 을 지우면 다음 sync 때 새 키 → 그 전 access token 무효(refresh 로 복구). 확인: `kubectl -n commerce get secret auth-jwt-key -o jsonpath={.data.kid} | base64 -d` (ADR 0014 "auth-service 서명 키")
-- **Gateway 클라이언트 인증 키**(후속 21-1, ADR 0033. 예전엔 OAuth 클라이언트 시크릿을 두 앱이 나눠 가졌다): Secret `gateway-client-key`(`private.pem` PKCS#8, `kid`)를 Gateway 만 마운트해 SAS 토큰 요청의 client_assertion 에 서명한다. auth-service 는 공개키를 `http://gateway:8000/bff/jwks` 에서 읽으므로 비밀값을 갖지 않는다. 서명 키와 같은 hook Job 이 없을 때만 만들고 Argo CD 가 관리하지 않는다. 외부 비밀 저장소가 채우면 `gatewayClientKey.generate=false`. 개발용 키 파일은 끄므로(`GATEWAY_CLIENT_DEV_KEY_FILE=""`) Secret 이 없으면 Gateway 가 기동 실패한다. Secret 을 지우면 새 키가 생기고 Gateway 만 다시 띄우면 된다(auth-service 는 모르는 kid 면 JWKS 를 다시 읽는다)
+- **auth-service 서명 키**: Secret `auth-jwt-key`(`private.pem` PKCS#8, `kid`)를 읽기만 한다. 로컬 k8s 는 차트의 hook Job(Helm `pre-install,pre-upgrade` = Argo CD PreSync)이 없을 때만 한 번 만들고 그 뒤로는 그대로 둔다. Secret 은 차트에 없어 Argo CD 가 관리하지 않는다(일부러, sync 로 덮어쓰거나 지우지 않게). EKS 는 Job 없이 External Secrets 가 같은 이름의 Secret 을 만든다("EKS 비밀값"). 모든 Pod 가 같은 키라 `RollingUpdate`(`maxUnavailable: 0`)로 무중단 배포한다. Secret 을 지우면 다음 sync 때 새 키 → 그 전 access token 무효(refresh 로 복구). 확인: `kubectl -n commerce get secret auth-jwt-key -o jsonpath={.data.kid} | base64 -d` (ADR 0014 "auth-service 서명 키")
+- **Gateway 클라이언트 인증 키**(후속 21-1, ADR 0033. 예전엔 OAuth 클라이언트 시크릿을 두 앱이 나눠 가졌다): Secret `gateway-client-key`(`private.pem` PKCS#8, `kid`)를 Gateway 만 마운트해 SAS 토큰 요청의 client_assertion 에 서명한다. auth-service 는 공개키를 `http://gateway:8000/bff/jwks` 에서 읽으므로 비밀값을 갖지 않는다. 서명 키와 같은 hook Job 이 없을 때만 만들고 Argo CD 가 관리하지 않는다. EKS 는 External Secrets 가 만든다. 개발용 키 파일은 끄므로(`GATEWAY_CLIENT_DEV_KEY_FILE=""`) Secret 이 없으면 Gateway 가 기동 실패한다. Secret 을 지우면 새 키가 생기고 Gateway 만 다시 띄우면 된다(auth-service 는 모르는 kid 면 JWKS 를 다시 읽는다)
 - **Pod 종료**: 서비스·화면은 `preStop` 5초 대기(`sleep` 핸들러, k8s 1.30+) 뒤 SIGTERM, 유예 40초(`gracefulTermination`). 종료가 시작되면 Endpoints 에서 빠지는 것과 SIGTERM 이 동시라, 대기가 없으면 Gateway·Envoy 가 옛 주소를 지우기 전에 앱이 연결을 닫아 롤아웃 중 요청이 실패한다(Gateway 는 연결 타임아웃 30초 뒤 500). Spring 은 graceful shutdown(기본)으로 처리 중인 요청을 끝낸다
 - **이미지**: kind 노드에 직접 넣는다(`kind load docker-image`). 레지스트리에 올리면 `image.registry` 만 채운다
 
@@ -123,6 +123,39 @@ EKS 는 상품 이미지(`products/`)와 Loki·Tempo(`eks-loki/`·`eks-tempo/`)�
 
 버킷은 클러스터를 지워도 남는다. 다만 상품 DB 는 클러스터 안에 있어 새 클러스터에는 시드 상품만 있고, 전에 올린 이미지는 파일로만 남는다
 
+## EKS 비밀값 (파라미터 스토어, [ADR 0065](../docs/adr/0065-eks-external-secrets.md))
+
+EKS 의 비밀값(DB 비밀번호 9개, 로그인 서명 키, Gateway 클라이언트 키, 첫 관리자 비밀번호)은 Git 에 없다. AWS 파라미터 스토어의 `/orderly/eks/` 아래에 두면 External Secrets Operator(ESO)가 읽어 차트가 쓰는 Secret 을 만든다. 일반 설정은 그대로 `values-eks.yaml` 에 둔다. 로컬·kind 는 이 기능을 끄고 차트의 개발용 값을 쓴다. **ArgoCD 로 앱을 올리기 전에** 아래를 한 번 한다. 파라미터는 클러스터를 지워도 남아 다음 클러스터가 그대로 읽는다
+
+| 파라미터 (`/orderly/eks/` 아래) | Secret | 값 |
+|---|---|---|
+| `db/postgres-password` | `commerce-postgres` | 무작위 |
+| `db/<db>-password` (auth·coupon·inventory·notification·order·payment·point·product) | `<서비스>-db` | 무작위 |
+| `auth-jwt-key`, `gateway-client-key` | 같은 이름 | RSA 2048 PKCS#8. `kid` 는 키의 해시로 정한다 |
+| `auth/bootstrap-admin-password` | `auth-bootstrap-admin` (키 `password`) | 직접 정한다 |
+
+1. **값 넣기** (Windows PowerShell, 저장소 폴더에서). 표준 등급 SecureString 이라 무료다. 없는 것만 만들고 이미 있으면 건드리지 않는다. 값은 화면에 나오지 않고, 관리자 비밀번호만 두 번 묻는다. aws·helm·Git 이 있어야 한다
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\eks-secrets.ps1 -AwsProfile personal
+   ```
+2. **역할** `orderly-external-secrets`: 신뢰 대상은 EKS Pod Identity(`pods.eks.amazonaws.com`, `sts:AssumeRole`·`sts:TagSession`), 권한은 이 경로 읽기만
+   ```json
+   {"Version": "2012-10-17", "Statement": [
+     {"Effect": "Allow", "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:<리전>:<계정>:parameter/orderly/eks/*"}]}
+   ```
+   KMS 권한은 따로 없어도 된다. 기본 키(`aws/ssm`)는 계정 안의 주체가 파라미터 스토어를 거쳐 푸는 것을 허용한다. 직접 만든 KMS 키로 바꾸면 그 키의 `kms:Decrypt` 를 더한다
+3. **연결**: 네임스페이스 `commerce`, ServiceAccount `external-secrets`. 없으면 `scripts/eks-argocd.sh` 가 먼저 멈춘다
+   ```bash
+   aws eks create-pod-identity-association --cluster-name <클러스터> --namespace commerce \
+     --service-account external-secrets --role-arn arn:aws:iam::<계정>:role/orderly-external-secrets
+   ```
+
+- **확인**: `kubectl -n commerce get externalsecret` 이 모두 `SecretSynced`. 아니면 `kubectl -n commerce describe externalsecret <이름>` 에 이유가 있다(권한이 없거나 파라미터가 없음)
+- **서비스 DB 비밀번호 바꾸기**: 파라미터를 바꾸고(`aws ssm put-parameter --overwrite`) → `kubectl -n commerce annotate externalsecret --all force-sync=$(date +%s) --overwrite` → ArgoCD 에서 commerce-saga 를 Sync(초기화 Job 이 DB 계정에 새 비밀번호를 넣는다) → 그 서비스와 Kafka Connect 를 다시 띄운다
+- **`db/postgres-password` 는 DB 를 처음 만들 때만 들어간다.** 나중에 바꾸면 초기화 Job 이 접속하지 못하므로, 파라미터보다 먼저 DB 에서 `alter role postgres password` 를 한다
+- **서명 키 바꾸기**: 파라미터를 바꾸고 force-sync 한 뒤 auth-service(또는 gateway)를 다시 띄운다. 서명 키를 바꾸면 그 전 access token 은 무효다(refresh 로 다시 받는다)
+
 ## EKS 이메일 인증 (SES, [ADR 0044](../docs/adr/0044-social-login-email-verification.md))
 
 EKS 는 가입 이메일 인증을 켜고 SES 로 보낸다(EC2 운영은 Resend). 비밀 키가 없다: auth-service 의 ServiceAccount 에 IAM 역할을 연결한다(EKS Pod Identity). **ArgoCD 로 앱을 올리기 전에** 한다. 역할은 Pod 가 만들어질 때 붙으므로 나중에 연결했으면 `kubectl -n commerce rollout restart deploy/auth-service`
@@ -135,6 +168,7 @@ EKS 는 가입 이메일 인증을 켜고 SES 로 보낸다(EC2 운영은 Resend
       "Resource": "arn:aws:ses:<리전>:<계정>:identity/*",
       "Condition": {"StringEquals": {"ses:FromAddress": "no-reply@klmin.dev"}}}]}
    ```
+   SES identity 에 기본 구성 세트(default configuration set)가 붙어 있으면 그 세트의 권한도 있어야 한다(없으면 발송이 403). Resource 를 배열로 바꿔 `arn:aws:ses:<리전>:<계정>:configuration-set/<이름>` 을 더한다.
    Resource 를 `identity/klmin.dev` 로 좁히면 샌드박스에서 받는 주소의 identity 때문에 거부될 수 있어 `*` 로 두고, 보내는 주소는 Condition 으로 막는다
 3. 연결 (`eks-pod-identity-agent` add-on 이 있어야 한다)
    ```bash
@@ -148,8 +182,9 @@ EKS 는 가입 이메일 인증을 켜고 SES 로 보낸다(EC2 운영은 Resend
 
 | Application | 무엇 | wave |
 |---|---|---|
-| `commerce-saga-root` | `deploy/argocd/apps` 차트. 아래 셋과 OCI Helm 저장소 Secret 을 만든다 | |
+| `commerce-saga-root` | `deploy/argocd/apps` 차트. 아래 Application 들과 OCI Helm 저장소 Secret 을 만든다 | |
 | `strimzi` | Strimzi 오퍼레이터(OCI `quay.io/strimzi-helm`) | -2 |
+| `external-secrets` | External Secrets Operator. EKS 만 (`values-eks.yaml`) | -2 |
 | `envoy-gateway` | Envoy Gateway(OCI `docker.io/envoyproxy/gateway-helm`, Gateway API CRD 포함) | -2 |
 | `commerce-saga` | `deploy/helm/commerce-saga` 를 같은 커밋에서, `edge.enabled=true` | 0 |
 
@@ -187,7 +222,7 @@ flowchart LR
   subgraph EKS["EKS 클러스터 · ns argocd"]
     root["root Application<br/>eks/root.yaml + values-eks.yaml<br/>자동 sync · prune · selfHeal"]
     w3["wave -3: Helm 저장소 등록 (OCI)"]
-    w2["wave -2: strimzi 오퍼레이터"]
+    w2["wave -2: strimzi · external-secrets 오퍼레이터"]
     w0["wave 0: commerce-saga 차트<br/>태그가 바뀐 Deployment 만 롤링"]
     root --> w3 --> w2 --> w0
   end
@@ -287,7 +322,7 @@ flowchart TB
    2-3. release/eks 에 release 커밋 (그 main 커밋 + release-tags.yaml: 이미지별 태그)
 3. 클러스터 안 ArgoCD 의 root Application 이 release/eks 를 감시하다 끌어간다 (pull, 자동 sync·prune·selfHeal)
    wave -3  Helm 저장소 등록 (OCI)
-   wave -2  Strimzi 오퍼레이터
+   wave -2  Strimzi·External Secrets 오퍼레이터
    wave  0  commerce-saga 차트 → 태그가 바뀐 Deployment 만 RollingUpdate (readiness 통과한 Pod 에만 트래픽)
    노드는 GHCR 에서 우리 이미지를, 공개 레지스트리에서 인프라 이미지를 받는다
 4. 결과: ArgoCD Notifications → Discord (배포 완료 · sync 실패 · Degraded)
@@ -336,6 +371,7 @@ Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · produ
    - **ACM 인증서** `*.klmin.dev` 두 장: 클러스터 리전(ALB)과 `us-east-1`(CloudFront). DNS 검증 레코드는 같다
    - **서브넷**: 프라이빗 서브넷 2개(가용 영역 2개)에 태그 `kubernetes.io/role/internal-elb=1`. ALB 가 들어간다
    - **AWS Load Balancer Controller 역할**: [정책 v3.8.0](https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v3.8.0/docs/install/iam_policy.json)을 가진 역할을 만들어 ServiceAccount `kube-system/aws-load-balancer-controller` 에 Pod Identity 로 연결한다. 컨트롤러는 스크립트가 설치한다
+   - **비밀값**: 위 "EKS 비밀값" 의 파라미터·역할·연결. 빠지면 스크립트가 먼저 멈추고 무엇이 없는지 알려 준다
 4. `aws eks update-kubeconfig --name <클러스터> --region <리전>` 후 `EDGE_CERTIFICATE_ARN=<인증서 ARN> scripts/eks-argocd.sh`
    - sync 결과를 Discord 로 받으려면: `read -rs ARGOCD_DISCORD_WEBHOOK && export ARGOCD_DISCORD_WEBHOOK && scripts/eks-argocd.sh` (이미 설치된 클러스터에 다시 돌려도 된다)
 5. **앞단**: [eks/cdn/README.md](eks/cdn/README.md) 순서로 CloudFront 를 만들고 화면 파일을 올린 뒤 `app-eks`·`admin-eks`·`auth-eks.klmin.dev` CNAME 을 CloudFront 로 건다

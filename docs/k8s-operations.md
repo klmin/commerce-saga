@@ -15,7 +15,7 @@
 | PodDisruptionBudget | 노드 교체·업그레이드(drain) 때 한꺼번에 내려가지 않게 | 없음 | replicas 2 이상인 것마다 `minAvailable: 1` |
 | 정상 종료 | 롤링 업데이트 때 처리 중인 요청·메시지를 끝내고 내려가기 | Spring Boot 기본(graceful shutdown) | `preStop` sleep 몇 초(엔드포인트에서 빠지는 시간)를 더하고, `terminationGracePeriodSeconds` 를 처리 시간보다 길게 |
 | 자동 확장 | 부하에 맞춰 파드 수 조절 | 없음 | HPA(CPU 또는 요청 수). Kafka 컨슈머는 파티션 수(지금 3)보다 많아도 노는 파드만 생긴다 |
-| 비밀값 | 저장소에 두지 않는다 | 로컬 개발용 값이 values 에 있음 | External Secrets Operator + AWS Secrets Manager 같은 외부 저장소에서 넣는다 |
+| 비밀값 | 저장소에 두지 않는다 | EKS 는 파라미터 스토어 + External Secrets([ADR 0065](adr/0065-eks-external-secrets.md)), kind 는 로컬 개발용 값 | 자동 교체가 필요하면 Secrets Manager |
 | 경보 | 문제를 사람이 알아야 고친다 | Prometheus 규칙만 있음 | Alertmanager → 메신저(Slack·Discord), critical 은 당직 호출(PagerDuty 등) |
 
 ## 2. 백엔드 서비스 (order·inventory·point·payment·notification)

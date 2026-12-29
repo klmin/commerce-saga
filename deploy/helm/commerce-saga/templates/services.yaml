@@ -11,7 +11,7 @@
 {{- $jwtKey := and (eq $name "auth-service") $root.Values.authJwtKey.enabled }}
 {{- $clientKey := eq $name "gateway" }}
 {{- $labels := include "commerce.labels" (dict "name" $name "root" $root) }}
-{{- if $svc.db }}
+{{- if and $svc.db (not $root.Values.externalSecrets.enabled) }}
 ---
 apiVersion: v1
 kind: Secret
