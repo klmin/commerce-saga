@@ -16,11 +16,17 @@ distributor:
 storage:
   trace:
     backend: local
-    wal:
-      path: /tmp/tempo/wal
     local:
-      path: /tmp/tempo/blocks
+      path: /var/tempo/blocks
 
-compactor:
+# 보존 기간. Tempo 3 에서 compactor 대신 scheduler 와 worker 가 나눠 하므로 같은 값을 준다
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 24h
+backend_worker:
+  # 종료할 때 합치던 block 을 기다리는 시간(기본 30초). compose 가 강제 종료하는 10초보다 짧게. 못 끝낸 것은 다음에 다시 합친다
+  finish_on_shutdown_timeout: 5s
   compaction:
     block_retention: 24h

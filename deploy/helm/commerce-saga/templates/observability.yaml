@@ -258,7 +258,7 @@ spec:
             periodSeconds: 5
           volumeMounts:
             - { name: config, mountPath: /etc/tempo }
-            - { name: data, mountPath: {{ ternary "/var/tempo" "/tmp/tempo" $s3 }} }
+            - { name: data, mountPath: /var/tempo }
           resources: {{- toYaml $o.tempo.resources | nindent 12 }}
       volumes:
         - name: config
