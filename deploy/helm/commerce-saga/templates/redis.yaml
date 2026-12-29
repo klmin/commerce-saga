@@ -28,6 +28,10 @@ spec:
     metadata:
       labels: {{- include "commerce.labels" (dict "name" "redis" "root" .) | nindent 8 }}
     spec:
+      securityContext:
+        # 이미지가 gid 1000(redis) 으로 돈다. PVC 에 쓸 수 있게. 이미지가 스스로 소유자를 바꾸지만 모르는 파일이 있으면 건너뛰는데,
+        # 새 EBS 볼륨(ext4)에는 lost+found 가 있어 root 소유로 남는다 (Can't open or create append-only dir)
+        fsGroup: 1000
       containers:
         - name: redis
           image: {{ .Values.redis.image }}
