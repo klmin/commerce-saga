@@ -66,7 +66,7 @@ have=$(MSYS_NO_PATHCONV=1 aws ssm describe-parameters --region "$region" --outpu
 missing=$(comm -23 <(printf '%s\n' "$wanted") <(printf '%s\n' "$have"))
 if [ -n "$missing" ]; then
   echo "FAIL: 파라미터 스토어($region)에 비밀값이 없다. scripts/eks-secrets.ps1 을 먼저 돌린다 (deploy/README.md \"EKS 비밀값\")" >&2
-  printf '  %s\n' $missing >&2
+  echo "$missing" >&2
   exit 1
 fi
 

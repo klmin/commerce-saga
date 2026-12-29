@@ -152,6 +152,11 @@ EKS 의 비밀값(DB 비밀번호 9개, 로그인 서명 키, Gateway 클라이�
    ```
 
 - **확인**: `kubectl -n commerce get externalsecret` 이 모두 `SecretSynced`. 아니면 `kubectl -n commerce describe externalsecret <이름>` 에 이유가 있다(권한이 없거나 파라미터가 없음)
+- **순서**: ExternalSecret 이 모두 준비된 뒤에 앱 Pod 가 뜬다(ArgoCD sync wave). 첫 관리자 비밀번호처럼 Pod 가 뜰 때 한 번만 읽는 값을 나중에 바꿨거나 손으로 다시 만들었으면 다시 띄운다
+  ```bash
+  kubectl -n commerce get externalsecret auth-bootstrap-admin   # READY 가 True
+  kubectl -n commerce rollout restart deploy/auth-service
+  ```
 - **서비스 DB 비밀번호 바꾸기**: 파라미터를 바꾸고(`aws ssm put-parameter --overwrite`) → `kubectl -n commerce annotate externalsecret --all force-sync=$(date +%s) --overwrite` → ArgoCD 에서 commerce-saga 를 Sync(초기화 Job 이 DB 계정에 새 비밀번호를 넣는다) → 그 서비스와 Kafka Connect 를 다시 띄운다
 - **`db/postgres-password` 는 DB 를 처음 만들 때만 들어간다.** 나중에 바꾸면 초기화 Job 이 접속하지 못하므로, 파라미터보다 먼저 DB 에서 `alter role postgres password` 를 한다
 - **서명 키 바꾸기**: 파라미터를 바꾸고 force-sync 한 뒤 auth-service(또는 gateway)를 다시 띄운다. 서명 키를 바꾸면 그 전 access token 은 무효다(refresh 로 다시 받는다)

@@ -6,7 +6,7 @@ name: k8s
 on:
   push:
     branches: [main]
-    paths: ['deploy/**', 'services/**', 'libs/**', 'build-logic/**', 'frontend/**', 'infra/postgres/**', 'infra/alloy/**', 'infra/tempo/**', 'infra/loki/**', 'infra/obs-s3/**', 'infra/prometheus/**', 'infra/grafana/**', 'infra/alertmanager/**', 'scripts/k8s-*.sh', 'scripts/smoke-tracing.sh', 'scripts/smoke-bff-login.sh', 'scripts/lib/bff.sh', 'scripts/lib/payment.sh', 'scripts/lib/json.sh', '.github/workflows/k8s.yml']
+    paths: ['deploy/**', 'services/**', 'libs/**', 'build-logic/**', 'frontend/**', 'infra/postgres/**', 'infra/alloy/**', 'infra/tempo/**', 'infra/loki/**', 'infra/obs-s3/**', 'infra/prometheus/**', 'infra/grafana/**', 'infra/alertmanager/**', 'scripts/k8s-*.sh', 'scripts/eks-*', 'scripts/tests/eks-*', 'scripts/smoke-tracing.sh', 'scripts/smoke-bff-login.sh', 'scripts/lib/bff.sh', 'scripts/lib/payment.sh', 'scripts/lib/json.sh', '.github/workflows/k8s.yml']
   # PR 은 ci.yml 이 바뀐 경로를 보고 부른다 (경로는 ci.yml 의 changes 와 같게)
   workflow_call:
   # argocd 잡은 PR 에서 배포 설정이 바뀔 때만 돈다 → main 에 들어간 결과는 매일 한 번 다시 본다
@@ -45,7 +45,7 @@ jobs:
           if [ -z "$PR" ]; then echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate --jq '.[].filename')
           # 파이프 + grep -q 는 일치하면 바로 끝나 앞쪽이 SIGPIPE 로 실패하고 pipefail 에 걸린다 → here-string
-          if grep -qE '^(deploy/|scripts/k8s-|\.github/workflows/k8s\.yml$)' <<< "$files"; then
+          if grep -qE '^(deploy/|scripts/(tests/)?eks-|scripts/k8s-|\.github/workflows/k8s\.yml$)' <<< "$files"; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"
@@ -302,6 +302,25 @@ jobs:
           done
           kubectl -n commerce logs -l app.kubernetes.io/name=alloy --prefix --tail=30 || true
 
+  # EKS 비밀값을 넣는 스크립트 (ADR 0065). 쓰는 사람과 같은 Windows PowerShell 5.1 로 돌린다. aws 와 입력은 가짜, helm·openssl 은 진짜
+  eks-secrets:
+    needs: [changes, pr-results]
+    if: ${{ !cancelled() && needs.changes.outputs.deploy == 'true' && !contains(fromJSON(needs.pr-results.outputs.passed || '[]'), 'k8s / eks-secrets') }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
+      - name: eks-secrets.ps1 테스트
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          ./scripts/tests/eks-secrets-test.ps1
+
   # 후속 3 K-3: 같은 구성을 ArgoCD(GitOps)로. root Application 하나만 apply 하면 ArgoCD 가 이 PR 의 커밋을 GitHub 에서 가져와
   # Strimzi·Envoy Gateway·commerce-saga 를 sync 한다. 외부 입구는 edge(Gateway API) 하나이고 화면만 연다
   #
@@ -423,7 +442,31 @@ jobs:
       - name: ArgoCD 로 배포 (이미지 → kind, root Application → sync)
         env:
           ARGOCD_NOTIFY: 'true'
-        run: bash scripts/k8s-argocd.sh
+          ROOT_VALUES: ${{ runner.temp }}/root-values.json
+        # 비밀값은 EKS 처럼 External Secrets 로 (ADR 0065). 파라미터 스토어 자리에 가짜 저장소를 넣는다. 로컬 개발용 값은 kind 잡이 본다
+        run: |
+          set -euo pipefail
+          scripts/tests/eks-secrets-fake.sh | jq '{externalSecrets: {enabled: true}, commerceValues: .}' > "$ROOT_VALUES"
+          bash scripts/k8s-argocd.sh
+
+      - name: 비밀값 (External Secrets, ADR 0065)
+        run: |
+          set -euo pipefail
+          kubectl -n commerce get externalsecret
+          kubectl -n commerce wait externalsecret --all --for=condition=Ready --timeout=1m
+          # Secret 이 다 생긴 뒤에 앱이 뜬다: Pod 는 관리자 비밀번호(auth-bootstrap-admin)를 뜰 때 한 번만 읽는다
+          last=$(kubectl -n commerce get secret -o json | jq -r '[.items[] | select(.metadata.ownerReferences[0].kind == "ExternalSecret") | .metadata.creationTimestamp] | max')
+          first=$(kubectl -n commerce get deployment,statefulset -l app.kubernetes.io/part-of=commerce-saga -o json | jq -r '[.items[].metadata.creationTimestamp] | min')
+          echo "마지막 Secret $last, 첫 워크로드 $first"
+          [[ ! "$first" < "$last" ]]
+          # DB 는 새 비밀번호만 받는다. 저장소에 적힌 개발용 비밀번호로는 들어가지 못한다
+          login() { kubectl -n commerce exec statefulset/postgres -- env PGPASSWORD="$2" psql -h postgres -U "$1" -d "$3" -tAc 'select 1'; }
+          for db in auth coupon inventory notification order payment point product; do
+            password=$(kubectl -n commerce get secret "$db-service-db" -o jsonpath='{.data.password}' | base64 -d)
+            [ "$(login "${db}_svc" "$password" "${db}_db")" = 1 ]
+            if login "${db}_svc" "${db}_svc" "${db}_db" > /dev/null 2>&1; then echo "${db}_svc 가 개발용 비밀번호로 접속됨" >&2; exit 1; fi
+          done
+          if login postgres postgres postgres > /dev/null 2>&1; then echo "postgres 가 개발용 비밀번호로 접속됨" >&2; exit 1; fi
 
       # commerce-saga 가 Synced·Healthy 가 되면 on-deployed 가 한 번 온다. 본문이 JSON 으로 파싱되고 제목·revision 이 맞는지
       - name: 알림 확인 (ArgoCD → 수신 Pod)
