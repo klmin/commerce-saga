@@ -132,7 +132,7 @@ EKS 의 비밀값(DB 비밀번호 9개, 로그인 서명 키, Gateway 클라이�
 | `db/postgres-password` | `commerce-postgres` | 무작위 |
 | `db/<db>-password` (auth·coupon·inventory·notification·order·payment·point·product) | `<서비스>-db` | 무작위 |
 | `auth-jwt-key`, `gateway-client-key` | 같은 이름 | RSA 2048 PKCS#8. `kid` 는 키의 해시로 정한다 |
-| `auth/bootstrap-admin-password` | `auth-bootstrap-admin` (키 `password`) | 직접 정한다. auth-service 가 읽어 첫 관리자를 만든다(ADR 0066, [PR 410](https://github.com/klmin/commerce-saga/pull/410)) |
+| `auth/bootstrap-admin-password` | `auth-bootstrap-admin` (키 `password`) | 직접 정한다. auth-service 가 읽어 첫 관리자를 만든다([ADR 0066](../docs/adr/0066-super-admin.md)) |
 
 1. **값 넣기** (Windows PowerShell, 저장소 폴더에서). 표준 등급 SecureString 이라 무료다. 없는 것만 만들고 이미 있으면 건드리지 않는다. 값은 화면에 나오지 않고, 관리자 비밀번호만 두 번 묻는다. aws·helm·Git 이 있어야 한다
    ```powershell
