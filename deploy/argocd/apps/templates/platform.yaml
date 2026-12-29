@@ -45,6 +45,7 @@ spec:
         scopedNamespace: {{ .Values.namespace }}
         scopedRBAC: true
         processPushSecret: false
+        processClusterPushSecret: false
         rbac:
           serviceAccountTokenCreate: false
           servicebindings:
