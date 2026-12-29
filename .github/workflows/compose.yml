@@ -92,9 +92,15 @@ jobs:
         run: BASE_URL=http://localhost AUTH_URL=http://auth.localhost bash scripts/smoke-bearer-revocation.sh
 
       # 실제 Redis 를 멈추고 되살린다: 재시작 뒤 세션 유지, 멈춘 동안 503·쿠키 그대로·비로그인 검색 200, 복구 뒤 같은 쿠키로 200,
-      # 멈춘 동안 로그인 503, 로그인 실패 횟수 유지 (시나리오 27, ADR 0036)
+      # 멈춘 동안 로그인 503, 로그인 실패 횟수 유지 (시나리오 27, ADR 0036).
+      # 마지막에 Redis 컨테이너를 새로 만든다. 옛 IP 는 다른 컨테이너가 차지하게 해 반드시 IP 가 바뀌게 한다
       - name: Redis 장애 (시나리오 27)
-        run: REDIS_STOP="$COMPOSE stop redis" REDIS_START="$COMPOSE start redis" BASE_URL=http://localhost bash scripts/smoke-redis-outage.sh
+        run: |
+          export REDIS_STOP="$COMPOSE stop redis" REDIS_START="$COMPOSE start redis" BASE_URL=http://localhost
+          net=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$($COMPOSE ps -q redis)")
+          export REDIS_RECREATE="$COMPOSE rm -sf redis && docker run -d --name redis-old-ip --network $net alpine:3.25.1 sleep 600 && $COMPOSE up -d --no-deps --wait redis"
+          bash scripts/smoke-redis-outage.sh
+          docker rm -f redis-old-ip
 
       - name: 상태·로그
         if: always()
