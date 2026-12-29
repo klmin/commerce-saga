@@ -23,6 +23,9 @@ metadata:
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS": 443}]'
     alb.ingress.kubernetes.io/certificate-arn: {{ required "edge.type=alb 면 edge.alb.certificateArn 이 필요하다" .Values.edge.alb.certificateArn }}
+    # X-Forwarded-For 를 그대로 넘긴다. 맨 오른쪽이 CloudFront 가 붙인 사용자 IP 다. ALB 가 자기가 본 주소(CloudFront)를 덧붙이면
+    # 그것이 클라이언트로 보여 여러 사용자가 IP 별 제한을 나눠 쓴다 (ClientIpResolver). CloudFront 만 부르므로 믿을 수 있다
+    alb.ingress.kubernetes.io/load-balancer-attributes: routing.http.xff_header_processing.mode=preserve
     alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
 spec:
   ingressClassName: alb

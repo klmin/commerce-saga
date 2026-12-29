@@ -3,6 +3,12 @@ mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{}" }
   }
+  mock_resource "aws_cloudfront_function" {
+    defaults = { arn = "arn:aws:cloudfront::000000000000:function/ci" }
+  }
+  mock_resource "aws_cloudfront_distribution" {
+    defaults = { arn = "arn:aws:cloudfront::000000000000:distribution/CI" }
+  }
   mock_data "aws_lb" {
     defaults = {
       arn      = "arn:aws:elasticloadbalancing:ap-northeast-2:000000000000:loadbalancer/app/orderly-eks/0123456789abcdef"
@@ -44,6 +50,27 @@ run "screens_from_s3_and_api_from_private_alb" {
   assert {
     condition     = aws_cloudfront_distribution.this.aliases == toset(["app-eks.klmin.dev", "admin-eks.klmin.dev", "auth-eks.klmin.dev"])
     error_message = "배포 하나가 세 도메인을 받는다"
+  }
+}
+
+run "first_alb" {
+  command = apply
+}
+
+run "new_alb_replaces_vpc_origin" {
+  command = apply
+
+  override_data {
+    target = data.aws_lb.edge
+    values = {
+      arn      = "arn:aws:elasticloadbalancing:ap-northeast-2:000000000000:loadbalancer/app/orderly-eks/fedcba9876543210"
+      dns_name = "internal-orderly-eks-new.ap-northeast-2.elb.amazonaws.com"
+    }
+  }
+
+  assert {
+    condition     = aws_cloudfront_vpc_origin.alb.id != run.first_alb.vpc_origin_id
+    error_message = "ALB 가 바뀌면 VPC 오리진을 새로 만든다"
   }
 }
 

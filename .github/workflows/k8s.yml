@@ -329,6 +329,7 @@ jobs:
           alb=$(helm template t deploy/helm/commerce-saga --set edge.enabled=true --set edge.type=alb --set screens.enabled=false \
             --set edge.alb.certificateArn=arn:aws:acm:ap-northeast-2:000000000000:certificate/ci)
           grep -q 'scheme: internal' <<< "$alb"
+          grep -q 'xff_header_processing.mode=preserve' <<< "$alb"
           grep -q 'path: /api, pathType: Prefix' <<< "$alb"
           [ "$(grep -cE '^kind: (Gateway|HTTPRoute|EnvoyProxy)$|path: /,' <<< "$alb")" = 0 ]
           [ "$(helm template r deploy/argocd/apps -f deploy/argocd/apps/values-eks.yaml | grep -c 'name: envoy-gateway')" = 0 ]

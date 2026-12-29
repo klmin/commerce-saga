@@ -112,6 +112,11 @@ resource "aws_cloudfront_origin_access_control" "screens" {
   signing_protocol                  = "sigv4"
 }
 
+# 배포에 붙어 있는 VPC 오리진은 고칠 수 없다 → ALB 가 바뀌면 고치지 않고 새로 만든다
+resource "terraform_data" "alb_arn" {
+  input = data.aws_lb.edge.arn
+}
+
 # 프라이빗 ALB 로 가는 길. 클러스터를 새로 만들어 ALB 가 바뀌면 새 오리진을 먼저 붙이고 옛것을 지운다
 resource "aws_cloudfront_vpc_origin" "alb" {
   vpc_origin_endpoint_config {
@@ -129,6 +134,7 @@ resource "aws_cloudfront_vpc_origin" "alb" {
 
   lifecycle {
     create_before_destroy = true
+    replace_triggered_by  = [terraform_data.alb_arn]
   }
 }
 
