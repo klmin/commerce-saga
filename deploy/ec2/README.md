@@ -161,7 +161,7 @@ flowchart LR
    gh variable set SCREENS_BUCKET --body "$(terraform output -raw screens_bucket)"
    ```
 4. Actions → **deploy-ec2** → Run workflow (ref 비움 = release/eks 최신). 첫 배포는 이미지 13개를 받고 전부 띄워 10~15분
-5. 세 도메인 DNS 를 `terraform output cloudfront_domains` 로 걸고 접속: `shop.`(사용자), `admin.`(관리자), `auth.`(로그인). EKS 와 같이 개발용 시드 사용자는 없다(가입해서 쓴다)
+5. 세 도메인 DNS 를 `terraform output cloudfront_domains` 로 걸고 접속: `shop.`(사용자), `admin.`(관리자), `auth.`(로그인). EKS 와 같이 개발용 시드 사용자는 없다(가입해서 쓴다). 다른 회원에게 관리자 권한을 줄 최고 관리자는 이미 있는 관리자 한 명을 SQL 로 정한다 ([ADR 0066](../../docs/adr/0066-super-admin.md))
 
 그 뒤로는 **main 머지만 하면 된다**: release 가 바뀐 이미지만 GHCR 에 올리고 → deploy-ec2 가 바뀐 서비스만 바꾸고 화면을 S3 에 올린다.
 

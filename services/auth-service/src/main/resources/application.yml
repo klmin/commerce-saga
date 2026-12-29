@@ -133,6 +133,12 @@ auth:
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock: ${AUTH_LOGIN_LOCK:15m}
     account-max-failures: ${AUTH_LOGIN_ACCOUNT_MAX_FAILURES:30}
+  # 첫 최고 관리자 (ADR 0066). 비밀번호를 주고 SUPER_ADMIN 이 한 명도 없을 때만 만든다. 비면 아무것도 하지 않는다
+  bootstrap-admin:
+    login-id: ${AUTH_BOOTSTRAP_ADMIN_LOGIN_ID:admin}
+    password: ${AUTH_BOOTSTRAP_ADMIN_PASSWORD:}
+    # 만들지 못했을 때(커넥터가 아직 준비 안 됨 등) 다시 시도하는 간격
+    retry-interval: 10s
   # 가입할 때 이메일 6자리 코드 인증 (ADR 0044 3절). 메일을 보낼 수 없는 환경은 끈다(그러면 이메일 없이 가입한다)
   email-verification:
     enabled: ${AUTH_EMAIL_VERIFICATION_ENABLED:true}
