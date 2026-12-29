@@ -102,7 +102,7 @@ public class AuthorizationServerConfig {
     /**
      * 관리자 API {@code /admin/**} (ADR 0049). 다른 서비스처럼 Gateway 가 넘긴 access token 의 ADMIN 역할만 받는다.
      * SSO 로그인 세션은 쓰지 않는다: 세션 쿠키로는 열리지 않는다.
-     * 리뷰 옆에 보일 닉네임(ADR 0051)만 로그인 없이 읽는다
+     * 권한 주기·빼기는 SUPER_ADMIN 만(ADR 0067), 리뷰 옆에 보일 닉네임(ADR 0051)은 로그인 없이 읽는다
      */
     @Bean
     @Order(0)
@@ -118,6 +118,8 @@ public class AuthorizationServerConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.GET, NICKNAMES)
                         .permitAll()
+                        .requestMatchers("/admin/users/roles/**")
+                        .hasRole("SUPER_ADMIN")
                         .anyRequest()
                         .hasRole("ADMIN"))
                 .oauth2ResourceServer(rs -> rs.jwt(jwt ->

@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #413 | 관리자 화면에서 최고 관리자가 관리자 권한을 주고 빼고 기록을 봄 ([ADR 0067](adr/0067-admin-role-management.md)) |
 | #411 | EKS 를 명령 하나로 켜고 끈다: Terraform `deploy/eks/base`·`infra`·`cdn`, 스크립트 `scripts/eks.ps1` ([ADR 0068](adr/0068-eks-terraform-lifecycle.md)) |
 | #410 | 최고 관리자 역할 `SUPER_ADMIN`, 새 환경에서는 설정의 비밀번호로 첫 최고 관리자를 저절로 만듦 ([ADR 0066](adr/0066-super-admin.md)) |
 | #402 | 상품 상세에서 받은 쿠폰이 사라지지 않고 "받음"으로 남는다 ([ADR 0028](adr/0028-coupon-saga-step.md)) |

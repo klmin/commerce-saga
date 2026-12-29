@@ -48,7 +48,7 @@ import reactor.core.publisher.Mono;
  * 경로 규칙:
  * <ul>
  *   <li>{@code GET /api/stocks/**}, {@code GET /api/products/**}, {@code GET /api/search/**}, {@code POST /api/visits}: 로그인 없이</li>
- *   <li>{@code /api/admin/**}: ADMIN 역할(세션은 ID 토큰의 roles, Bearer 는 access token 의 roles)</li>
+ *   <li>{@code /api/admin/**}: ADMIN 역할(세션은 ID 토큰의 roles, Bearer 는 access token 의 roles). 그 아래 {@code users/roles/**} 는 SUPER_ADMIN</li>
  *   <li>그 밖의 {@code /api/**}: 로그인. 없으면 리다이렉트가 아니라 <b>401</b>(SPA 가 로그인 시작 주소로 화면을 옮긴다)</li>
  * </ul>
  * <b>CSRF</b>: 쿠키가 실린 상태 변경 요청만 검사한다(Bearer 만 쓰는 요청은 브라우저가 자동으로 싣는 자격 증명이 없다).
@@ -123,6 +123,9 @@ class GatewaySecurityConfig {
                         // 사용자 화면의 방문 기록 (ADR 0048)
                         .pathMatchers(HttpMethod.POST, VisitsController.PATH)
                         .permitAll()
+                        // 관리자 권한 주기·빼기 (ADR 0067)
+                        .pathMatchers("/api/admin/users/roles/**")
+                        .hasRole("SUPER_ADMIN")
                         .pathMatchers("/api/admin/**")
                         .hasRole("ADMIN")
                         .pathMatchers("/api/**")
