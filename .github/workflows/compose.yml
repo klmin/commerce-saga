@@ -14,7 +14,18 @@ permissions:
   contents: read
 
 jobs:
+  # main push: 머지된 PR 이 같은 내용으로 이미 통과한 잡은 다시 돌지 않는다. 다시 실행(Re-run all)·매일·수동 실행은 늘 돈다
+  pr-results:
+    if: github.event_name == 'push' && github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-results.yml
+
   stack:
+    needs: pr-results
+    if: ${{ !cancelled() && !contains(fromJSON(needs.pr-results.outputs.passed || '[]'), 'compose / stack') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

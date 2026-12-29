@@ -19,8 +19,17 @@ permissions:
   pull-requests: read
 
 jobs:
+  # main push: 머지된 PR 이 같은 내용으로 이미 통과한 잡은 다시 돌지 않는다. 다시 실행(Re-run all)·매일·수동 실행은 늘 돈다
+  pr-results:
+    if: github.event_name == 'push' && github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-results.yml
+
   # PR 에서 배포 설정(차트·ArgoCD·배포 스크립트)이 바뀌었는지. 서비스 코드만 바뀐 PR 은 kind 잡이 같은 차트로 확인하므로
-  # argocd 잡(GitOps 경로: ArgoCD 가 저장소에서 가져와 sync)은 건너뛴다. main push·매일·수동 실행에서는 항상 돈다
+  # argocd 잡(GitOps 경로: ArgoCD 가 저장소에서 가져와 sync)은 건너뛴다. main push(PR 에서 이미 통과했으면 제외)·매일·수동 실행에서는 돈다
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -43,6 +52,8 @@ jobs:
           fi
 
   kind:
+    needs: pr-results
+    if: ${{ !cancelled() && !contains(fromJSON(needs.pr-results.outputs.passed || '[]'), 'k8s / kind') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -298,8 +309,8 @@ jobs:
   # 기본 checkout(PR 이면 main 과 합친 merge 커밋)으로 빌드하면 PR 이 main 보다 뒤처졌을 때 새 이미지가 옛 차트로 떠서 깨진다.
   # main 과 합친 결과는 kind 잡이 merge 커밋으로 본다
   argocd:
-    needs: changes
-    if: needs.changes.outputs.deploy == 'true'
+    needs: [changes, pr-results]
+    if: ${{ !cancelled() && needs.changes.outputs.deploy == 'true' && !contains(fromJSON(needs.pr-results.outputs.passed || '[]'), 'k8s / argocd') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
