@@ -30,3 +30,10 @@ dependencies {
 
     testImplementation("org.testcontainers:testcontainers-postgresql")
 }
+
+// 로컬 개발: 개발용 시드 사용자를 켠다. 앱의 기본은 시드 없음 (application.yml)
+val flywayLocations = providers.environmentVariable("AUTH_FLYWAY_LOCATIONS")
+    .orElse("classpath:db/migration,classpath:db/dev-seed")
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    environment("AUTH_FLYWAY_LOCATIONS", flywayLocations.get())
+}

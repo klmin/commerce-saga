@@ -71,6 +71,8 @@ services:
       # 서명 키: 없으면 만들어 저장 (ADR 0008 의 로컬 개발용 키 파일)
       AUTH_JWT_DEV_KEY_FILE: /keys/auth-jwt-dev.pem
       AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth_db
+      # 개발용 시드 사용자(user1~4, admin)를 켠다. 앱의 기본은 시드 없음, EC2 는 docker-compose.ec2.yml 이 다시 뺀다
+      AUTH_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/dev-seed
       REDIS_HOST: redis
       REDIS_PORT: 6379
       # 가입 인증 코드 메일은 Mailpit 으로 (http://localhost:8025, ADR 0044)

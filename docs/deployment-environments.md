@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|
 | 어디서 도나 | 내 PC (JVM) | 내 PC (Docker 컨테이너) | kind 클러스터 (내 PC) | kind 클러스터 (내 PC, CI) | AWS EKS |
 | 누가 띄우나 | `./gradlew bootRun` | `docker compose up` | `scripts/k8s-deploy.sh` → `helm upgrade --install` | `scripts/k8s-argocd.sh` → ArgoCD | `scripts/eks-argocd.sh`(처음 한 번) → ArgoCD |
-| 무엇을 읽나 | `application.yml` + 환경변수 | `infra/docker-compose.yml` + `infra/.env` | 차트 `deploy/helm/commerce-saga` + `values.yaml` | Git 의 `deploy/argocd/apps` → 앱 차트 | Git `release/eks` 의 `deploy/argocd/apps` + `values-eks.yaml` → 앱 차트 |
+| 무엇을 읽나 | `application.yml` + 환경변수 | `infra/docker-compose.yml` + `infra/.env` | 차트 `deploy/helm/commerce-saga` + `values.yaml` + `values-kind.yaml` | Git 의 `deploy/argocd/apps` + `values-kind.yaml` → 앱 차트 | Git `release/eks` 의 `deploy/argocd/apps` + `values-eks.yaml` → 앱 차트 |
 | 배포 방향 | - | - | **push** (사람·스크립트가 밀어 넣음) | **pull** (ArgoCD 가 Git 을 끌어옴) | **pull** |
 | 이미지 | 없음 (jar 를 바로 실행) | 인프라는 공식 이미지 | 로컬 빌드 → `kind load` 로 노드에 직접 | 로컬 빌드 → `kind load` | GHCR `ghcr.io/klmin/commerce-saga/<이름>:<커밋 해시>` |
 | GitOps | X | X | X | O (이미지만 예외) | O |
@@ -104,7 +104,7 @@ scripts/k8s-deploy.sh
   ├─ ./gradlew bootJar → docker build (백엔드 서비스 10개 + 화면 web·admin + connect)
   ├─ kind load docker-image commerce-saga/<이름>:dev-<시각>   ← 노드에 이미지 직접
   ├─ helm upgrade --install strimzi oci://quay.io/strimzi-helm/...   ← Kafka 오퍼레이터
-  └─ helm upgrade --install commerce deploy/helm/commerce-saga --set image.tag=dev-<시각>
+  └─ helm upgrade --install commerce deploy/helm/commerce-saga -f .../values-kind.yaml --set image.tag=dev-<시각>
        └─ Helm 이 차트를 렌더링 → 매니페스트를 k8s API 에 적용 → k8s 가 Pod 생성
 ```
 
@@ -270,6 +270,7 @@ ArgoCD 버전이 아니다. **ArgoCD 가 지금 sync 하는 Git 커밋 해시**�
 | `Chart.yaml` | 이 폴더가 Helm 차트라는 표시(이름 `commerce-saga-apps`, 버전). 내용은 간단해도 이게 있어야 ArgoCD 가 Helm 으로 렌더링한다 |
 | `values.yaml` | 기본 변수. `repoURL`·`revision`(자식이 볼 저장소·커밋), `imageTag`, `namespace`, Strimzi·Envoy Gateway 버전, `commerceValues`(앱 차트로 넘길 값) |
 | `values-eks.yaml` | EKS 에서만 덮을 값. `commerceValues` 안에 GHCR 주소, LoadBalancer, StorageClass, 쿠키·시드 사용자 설정 |
+| `values-kind.yaml` | kind(`root.yaml`)에서만 덮을 값. 개발용 시드 사용자를 켠다 |
 | `templates/repositories.yaml` | 외부 Helm 저장소(quay.io/strimzi-helm, docker.io/envoyproxy)를 ArgoCD 에 등록하는 Secret. 이게 있어야 아래 두 차트를 받는다 (wave -3) |
 | `templates/platform.yaml` | Application **strimzi**(Kafka 오퍼레이터), **envoy-gateway**(Gateway API 구현, kind), **external-secrets**(비밀값, EKS). 외부 차트를 설치 (wave -2) |
 | `templates/commerce-saga.yaml` | Application **commerce-saga**. 같은 저장소·같은 커밋의 `deploy/helm/commerce-saga` 를 설치. `commerceValues` + `image.tag` 를 값으로 넘김 (wave 0) |
