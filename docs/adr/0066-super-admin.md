@@ -19,10 +19,12 @@
    - 인스턴스 여럿이 동시에 만들면 아이디 유니크 제약이 하나만 남긴다
 3. **될 때까지 10초마다 다시 한다.** 새 환경에서는 Debezium 커넥터가 서비스보다 늦게 준비되고, 그 전에는 outbox 가 쓰기를 거절한다. 시작할 때 한 번만 하면 실패하거나, 실패를 이유로 서비스가 계속 재시작된다
 4. 쿠버네티스는 Secret `auth-bootstrap-admin` 의 `password` 를 읽는다. 없어도 Pod 는 뜬다(`optional`). 아이디는 비밀이 아니라 `values-eks.yaml` 에 둔다(`orderly_owner`. `admin` 은 공격자가 먼저 넣어 보는 이름이라 쓰지 않는다)
+5. **EC2 운영도 같은 방법으로 만든다.** `deploy.sh` 가 SecureString 파라미터의 비밀번호를 auth-service 에만 넘긴다([deploy/ec2/README.md](../../deploy/ec2/README.md)). 넣지 않으면 만들지 않고, 자동으로 승격하지도 않는다. 배포하는 환경의 절차가 하나가 되고 운영 DB 에 직접 접속하지 않아도 된다
+6. **첫 최고 관리자의 아이디로는 가입할 수 없다.** 비밀번호를 넣기 전에 남이 차지하면 만들지 못하고, 운영자를 흉내 낼 수도 있다. 저장소가 공개라 아이디는 누구나 안다. 응답은 이미 있는 아이디와 같다
 
-## 이미 운영 중인 환경 (EC2)
+## 이미 관리자가 있는 환경
 
-비밀번호를 넣지 않으므로 바뀌는 것이 없고, 자동으로 승격하지도 않는다. 이 버전을 배포한 뒤 `auth_db` 에서 관리자 한 명을 정한다(옛 버전은 이 역할을 모른다). `<아이디>` 를 바꿔 넣고, 1건이 바뀌었는지 본다. 그 사람은 다시 로그인한다.
+그 관리자를 최고 관리자로 올리려면 `auth_db` 에서 직접 정한다. 승격한 사람은 다시 로그인한다. `<아이디>` 를 바꿔 넣고, 1건이 바뀌었는지 본다.
 
 ```sql
 insert into user_roles (user_id, role) select u.id, 'SUPER_ADMIN' from users u join user_roles r on r.user_id = u.id and r.role = 'ADMIN' where u.login_id = '<아이디>' on conflict do nothing;

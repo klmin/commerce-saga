@@ -56,6 +56,7 @@ class AuthServiceTest {
                 events,
                 emailVerification(false),
                 POLICY,
+                "Orderly_Owner",
                 clock);
     }
 
@@ -77,6 +78,15 @@ class AuthServiceTest {
                 .isInstanceOf(DuplicateLoginIdException.class);
         assertThatThrownBy(() -> service.signUp(new SignUpCommand("bobby", "short", null, null)))
                 .isInstanceOf(DomainValidationException.class);
+    }
+
+    @Test
+    void 첫_최고_관리자의_아이디로는_만들기_전에도_가입하지_못한다() {
+        assertThatThrownBy(() -> service.signUp(new SignUpCommand("orderly_OWNER", "password1", null, null)))
+                .isInstanceOf(DuplicateLoginIdException.class);
+
+        assertThat(users.byId).isEmpty();
+        assertThat(events.log).isEmpty();
     }
 
     @Test
@@ -225,7 +235,8 @@ class AuthServiceTest {
                 throw redisDown;
             }
         };
-        AuthService down = new AuthService(users, hasher, unavailable, events, emailVerification(false), POLICY, clock);
+        AuthService down = new AuthService(
+                users, hasher, unavailable, events, emailVerification(false), POLICY, "Orderly_Owner", clock);
 
         assertThatThrownBy(() -> down.authenticate(new AuthenticateCommand("erin", "password1", "203.0.113.1")))
                 .isSameAs(redisDown);
@@ -294,6 +305,7 @@ class AuthServiceTest {
                 events,
                 emailVerification(true),
                 POLICY,
+                "Orderly_Owner",
                 clock);
     }
 
