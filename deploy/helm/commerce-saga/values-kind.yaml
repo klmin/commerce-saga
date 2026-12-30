@@ -1,0 +1,7 @@
+# kind(로컬·CI)에서만 덮는 값. scripts/k8s-deploy.sh 가 -f 로 붙인다.
+# ArgoCD 로 올리는 kind 는 deploy/argocd/apps/values-kind.yaml 이 같은 값을 준다
+services:
+  auth-service:
+    env:
+      # 개발용 시드 사용자(user1~4, admin). 비밀번호가 저장소에 공개라 밖에 열리는 클러스터에서는 켜지 않는다
+      AUTH_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/dev-seed

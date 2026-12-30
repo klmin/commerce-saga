@@ -61,6 +61,7 @@ helm upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator
 
 echo "== commerce-saga 차트"
 helm upgrade --install "$RELEASE" deploy/helm/commerce-saga -n "$NAMESPACE" \
+  -f deploy/helm/commerce-saga/values-kind.yaml \
   --set image.tag="$TAG" "$@" > /dev/null
 
 kubectl -n "$NAMESPACE" wait kafka/"$RELEASE" --for=condition=Ready --timeout=10m

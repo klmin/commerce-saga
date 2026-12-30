@@ -170,7 +170,9 @@ scripts/dlt.sh list inventory.command.DLT                  # 처리 못 한 메�
 
 - JDK 25 는 Gradle 툴체인이 자동으로 받는다
 - 시드 데이터(로컬 개발용)
-  - 로그인: `user1`~`user4`, `admin`(관리자), 비밀번호 `local-dev-pass`. 운영은 `AUTH_FLYWAY_LOCATIONS=classpath:db/migration` 으로 시드를 뺀다
+  - 로그인: `user1`~`user4`, `admin`(관리자), 비밀번호 `local-dev-pass`. auth-service 의 기본은 시드 없음이고 로컬·CI 만 `AUTH_FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/dev-seed` 로 켠다
+    - `bootRun`·compose 전체 실행·kind 스크립트는 켜져 있다. `java -jar` 나 IDE 로 직접 띄울 때는 위 환경 변수를 준다
+    - 시드를 넣은 DB 를 이 값 없이 띄우면 Flyway 가 `Detected applied migration not resolved locally: dev seed users.` 로 시작을 거부한다. 환경 변수를 켜고 다시 띄운다
   - 포인트: user1~3 10,000P, user4 0P, 새로 가입하면 1,000P (auth.events → point-service)와 신규가입 쿠폰 한 장(3만 원 이상 3,000원 할인, auth.events → coupon-service)
   - 상품 55개(카테고리별, 상품 사진 포함): 1~3 재고 100, 4 재고 1, 5 품절, 6~55 재고 50
 - 기존 환경에 후속 9 를 올렸다면 `scripts/resend-product-cdc.sh` 로 상품 행을 다시 보내야 검색에 카테고리·이미지가 나온다

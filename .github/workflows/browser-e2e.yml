@@ -64,6 +64,8 @@ jobs:
         env:
           # 시나리오마다 새로 가입하는데 모두 같은 IP 라, 한 시간 20번 제한(ADR 0044)을 올린다
           AUTH_EMAIL_MAX_SENDS_PER_CLIENT: "200"
+          # 시나리오가 쓰는 개발용 시드 사용자(user1~4, admin)를 켠다. auth-service 의 기본은 시드 없음
+          AUTH_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/dev-seed
         run: |
           mkdir -p logs
           for svc in auth-service product-service search-service coupon-service inventory-service point-service payment-service order-service notification-service gateway; do

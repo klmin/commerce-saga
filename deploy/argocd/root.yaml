@@ -14,6 +14,9 @@ spec:
     targetRevision: main
     path: deploy/argocd/apps
     helm:
+      # kind 에서만 켜는 값 (개발용 시드 사용자)
+      valueFiles:
+        - values-kind.yaml
       parameters:
         - name: revision
           value: main

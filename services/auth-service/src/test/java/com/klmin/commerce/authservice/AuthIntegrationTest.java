@@ -33,6 +33,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "auth.cookie.secure=false",
             "outbox.relay.fixed-delay=1h",
             "auth.jwt.dev-key-file=",
+            // 기본은 시드 없음. 여기서는 시드를 확인하므로 켠다
+            "spring.flyway.locations=classpath:db/migration,classpath:db/dev-seed",
             // 이메일 인증은 EmailVerificationIntegrationTest 에서 본다
             "auth.email-verification.enabled=false",
             "auth.oauth.backchannel-logout.retry.enabled=false"

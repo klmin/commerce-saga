@@ -142,6 +142,8 @@ jobs:
               --env-file "$env_file" config --format json | jq -r "$relay")" = true ]
             [ "$ports" = '{"auth-service":["*:8086-8087"],"gateway":["*:8000-8001"],"grafana":["127.0.0.1:3030"]}' ]
             jq -e '.services["auth-service"].environment.SERVER_REQUEST_HEADER_FORWARDED_USEPREFIX == "false"' <<< "$config" > /dev/null
+            # 비밀번호가 공개된 개발용 시드 사용자를 서버에 넣지 않는다
+            jq -e '.services["auth-service"].environment.AUTH_FLYWAY_LOCATIONS == "classpath:db/migration"' <<< "$config" > /dev/null
             # 아무나 로그인되는 가짜 소셜 회사(mock-oidc)의 설정이 서버로 가지 않는다 (ADR 0044)
             jq -e '(.services | has("mock-oidc") | not) and ([.services[].environment // {} | tostring | test("mock-(oidc|google|kakao|naver)")] | any | not)' <<< "$config" > /dev/null
           done
