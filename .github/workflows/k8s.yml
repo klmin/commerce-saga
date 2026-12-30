@@ -53,7 +53,12 @@ jobs:
 
   kind:
     needs: pr-results
-    if: ${{ !cancelled() && !contains(fromJSON(needs.pr-results.outputs.passed || '[]'), 'k8s / kind') }}
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mem: [256Mi, 2Gi]
+        n: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -124,11 +129,26 @@ jobs:
       # 스모크 시나리오 9i 가 429 를 볼 수 있게 사용자별 rate limit 을 낮춘다 (e2e 워크플로와 같은 값)
       # Loki·Tempo 는 차트 안 RustFS 의 observability 버킷에 (ADR 0040, 버킷은 initContainer 가 만든다). 기본(emptyDir)은 argocd 잡이 본다
       # 수집기 Alloy 는 EKS 처럼 두 개 (ADR 0041): 시나리오 11 의 trace 가 trace id 로 나눠 보내는 길을 지나고, 아래에서 수집 대상이 겹치지 않는지 본다
+      - name: 메모리 기록 시작
+        run: |
+          cat > /tmp/sample.sh <<'EOF'
+          while sleep 0.5; do
+            for d in $(find /sys/fs/cgroup -type d -name 'cri-containerd-*.scope' 2>/dev/null); do
+              p=$(head -1 $d/cgroup.procs 2>/dev/null); [ -n "$p" ] || continue
+              grep -qa rustfs /proc/$p/cmdline 2>/dev/null || continue
+              echo "$(date -u +%T.%N | cut -c1-12) pid=$p cur=$(($(cat $d/memory.current)/1048576)) peak=$(($(cat $d/memory.peak)/1048576)) $(awk '$1~/^(anon|file|shmem|file_mapped|file_dirty|kernel|slab)$/{printf "%s=%d ",$1,$2/1048576}' $d/memory.stat) $(tr '\n' ' ' < $d/memory.events) thr=$(cat $d/pids.current)"
+            done
+          done
+          EOF
+          docker cp /tmp/sample.sh commerce-saga-control-plane:/sample.sh
+          docker exec -d commerce-saga-control-plane bash -c 'bash /sample.sh > /sample.log 2>/sample.err'
+
       - name: 배포 (이미지 빌드 → kind → Strimzi → 차트)
         run: |
           bash scripts/k8s-deploy.sh \
             --set services.gateway.env.GATEWAY_USER_RATE=5 \
             --set services.gateway.env.GATEWAY_USER_BURST=10 \
+            --set rustfs.resources.limits.memory=${{ matrix.mem }} \
             --set observability.storage.bucket=observability \
             --set observability.storage.endpoint=rustfs:9000 \
             --set observability.storage.insecure=true \
@@ -282,6 +302,16 @@ jobs:
           kafka kafka-consumer-groups.sh --describe --all-groups
           echo "===== 검색 색인"
           kubectl -n commerce exec elasticsearch-0 -- curl -s 'http://localhost:9200/products/_search?size=100&_source=name,in_stock,stock_version,product_version' || true
+
+      - name: 메모리 기록
+        if: always()
+        run: |
+          kubectl -n commerce describe pod rustfs-0 || true
+          kubectl -n commerce get pod rustfs-0 -o jsonpath='{.status.containerStatuses}' || true
+          echo; echo "===== previous"; kubectl -n commerce logs rustfs-0 --previous --tail=200 || true
+          echo "===== current"; kubectl -n commerce logs rustfs-0 --tail=100 || true
+          echo "===== dmesg"; sudo dmesg -T | grep -iE 'oom|killed process' | tail -40 || true
+          echo "===== samples"; docker exec commerce-saga-control-plane cat /sample.err /sample.log || true
 
       - name: 상태·로그
         if: always()
