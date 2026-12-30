@@ -71,7 +71,8 @@ productImages:
 # 계정은 로컬 개발용 값. 운영은 외부 비밀 저장소가 같은 이름의 Secret 을 채우고 accessKey·secretKey 를 비운다(credentialsSecret 만)
 rustfs:
   enabled: true
-  image: rustfs/rustfs:1.0.0
+  # compose(infra/docker-compose.yml)와 같은 버전으로 둔다. 1.0.0 은 동시 PUT 에서 메모리가 계속 늘어 아래 한도(256Mi)에서 OOMKilled 된다
+  image: rustfs/rustfs:1.0.7
   storage: 1Gi
   credentialsSecret: rustfs-credentials
   accessKey: rustfs-local
