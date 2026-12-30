@@ -158,7 +158,7 @@ export function SessionGate({
  * 로그아웃: Gateway 에 폼 POST(/logout, 루트 절대 경로). Gateway 가 BFF 세션을 지우고 SAS OIDC 로그아웃(SSO 전체)을 거쳐
  * return_to(이 화면의 홈)로 돌려보낸다 (설계 문서 7-3). CSRF 토큰은 쿠키 XSRF-TOKEN 을 제출할 때 읽어 넣는다
  */
-export function LogoutForm() {
+export function LogoutForm({ label = "로그아웃" }: { label?: string }) {
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     const input = event.currentTarget.elements.namedItem("_csrf");
     if (input instanceof HTMLInputElement) {
@@ -170,7 +170,7 @@ export function LogoutForm() {
       <input type="hidden" name="_csrf" defaultValue="" />
       <input type="hidden" name="return_to" value={basePath()} />
       <Button type="submit" variant="outline" size="sm">
-        로그아웃
+        {label}
       </Button>
     </form>
   );

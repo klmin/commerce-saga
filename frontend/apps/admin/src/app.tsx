@@ -6,7 +6,7 @@ import {
   SessionReady,
   useMe,
 } from "@commerce/bff/session";
-import { displayName } from "@commerce/bff/me";
+import { displayName, type Me } from "@commerce/bff/me";
 import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { ErrorAlertHost } from "@commerce/ui/error-alert";
@@ -32,6 +32,8 @@ import { StatsPage } from "@/pages/stats-page";
 
 export const queryClient = createQueryClient();
 
+const isAdmin = (me: Me) => me.roles.includes("ADMIN");
+
 function SiteHeader() {
   const me = useMe();
   return (
@@ -41,7 +43,7 @@ function SiteHeader() {
         <Link to="/" aria-label="Orderly 관리자 홈">
           <Brand label="관리자" labelClassName="bg-primary text-primary-foreground" />
         </Link>
-        {me.data && (
+        {me.data && isAdmin(me.data) && (
           <nav className="flex flex-wrap items-center justify-end gap-x-1 gap-y-2">
             <Button variant="ghost" size="sm" asChild>
               <NavLink
@@ -107,16 +109,26 @@ function SiteHeader() {
   );
 }
 
-/** 관리자가 아니면 화면이 없다. 권한 검사는 Gateway(/api/admin/** = ADMIN)·서비스가 토큰으로 한다 */
+/**
+ * 관리자가 아니면 화면이 없다. 다른 화면으로 저절로 보내지 않고, 갈 곳을 고르게 한다.
+ * 로그아웃하면 이 화면의 홈으로 돌아와 로그인 화면이 열린다. 권한 검사는 Gateway(/api/admin/** = ADMIN)·서비스가 토큰으로 한다
+ */
 function NotAdmin() {
+  const me = useMe().data;
   return (
     <Page>
       <h1 className="text-xl font-semibold">관리자만 볼 수 있는 화면입니다</h1>
       <p className="text-sm text-muted-foreground">
-        관리자 역할이 있는 계정으로 다시 로그인하세요.
+        {me && `지금 ${displayName(me)}으로 로그인했습니다. `}관리자 역할이 있는 계정으로 다시
+        로그인하세요.
       </p>
-      <div className="self-start">
-        <LogoutForm />
+      <div className="flex flex-wrap gap-2">
+        {me?.shopUrl && (
+          <Button size="sm" asChild>
+            <a href={me.shopUrl}>쇼핑몰로 가기</a>
+          </Button>
+        )}
+        <LogoutForm label="다른 계정으로 로그인" />
       </div>
     </Page>
   );
@@ -133,7 +145,7 @@ function Layout() {
       <div className="flex min-h-svh flex-col bg-muted/30">
         <SiteHeader />
         <div className="flex flex-1 flex-col">
-          <SessionGate allow={(me) => me.roles.includes("ADMIN")} denied={<NotAdmin />}>
+          <SessionGate allow={isAdmin} denied={<NotAdmin />}>
             <Outlet />
           </SessionGate>
         </div>
