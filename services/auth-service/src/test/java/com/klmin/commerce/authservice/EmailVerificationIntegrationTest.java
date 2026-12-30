@@ -97,6 +97,18 @@ class EmailVerificationIntegrationTest {
             "e" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     private final String email = loginId + "@example.com";
 
+    /** 비밀번호가 저장소에 공개된 시드 계정은 설정을 켠 로컬·CI 에만 있다. 이 테스트는 Flyway 위치를 정하지 않아 기본값으로 뜬다 */
+    @Test
+    void 기본_설정으로_뜨면_개발용_시드_계정과_최고_관리자가_없다() {
+        assertThat(jdbc.sql("""
+                        select count(*) from users
+                        where login_id in ('user1', 'user2', 'user3', 'user4', 'admin')""").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from user_roles where role in ('ADMIN', 'SUPER_ADMIN')")
+                        .query(Long.class)
+                        .single())
+                .isZero();
+    }
+
     private record Session(Cookie cookie, String csrf) {}
 
     private Session open() throws Exception {

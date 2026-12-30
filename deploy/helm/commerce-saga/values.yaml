@@ -147,8 +147,8 @@ services:
     db: auth
     outbox: true
     env:
-      # 개발용 시드 사용자(user1~4, admin)를 넣는다. 운영이면 classpath:db/migration 만
-      AUTH_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/dev-seed
+      # 개발용 시드 사용자(user1~4, admin)를 넣지 않는다. kind 만 켠다 (values-kind.yaml)
+      AUTH_FLYWAY_LOCATIONS: classpath:db/migration
       # 로그인 실패를 셀 클라이언트 IP: X-Forwarded-For 를 믿을 앞단 = Envoy(edge) Pod 대역 (ADR 0032)
       AUTH_TRUSTED_PROXIES: 10.0.0.0/8,127.0.0.1,::1
       # 메일을 보낼 곳이 없어 이메일 없이 가입한다. EKS 는 SES 로 켠다 (values-eks.yaml, ADR 0044)

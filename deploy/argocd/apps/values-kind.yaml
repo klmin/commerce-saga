@@ -1,0 +1,7 @@
+# kind(로컬·CI)에서만 덮는 값. deploy/argocd/root.yaml 이 읽는다 (EKS 는 values-eks.yaml)
+commerceValues:
+  services:
+    auth-service:
+      env:
+        # 개발용 시드 사용자(user1~4, admin). deploy/helm/commerce-saga/values-kind.yaml 과 같은 값
+        AUTH_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/dev-seed

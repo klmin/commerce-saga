@@ -34,6 +34,8 @@ jobs:
       matrix:
         relay: [scheduler, debezium]
     env:
+      # 시나리오가 쓰는 개발용 시드 사용자(user1~4, admin)를 켠다. auth-service 의 기본은 시드 없음
+      AUTH_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/dev-seed
       # 서비스 application.yml 의 outbox.relay.enabled. debezium 모드는 스케줄러를 끄고 outbox 를 넣고 바로 지운다
       OUTBOX_RELAY_ENABLED: ${{ matrix.relay == 'scheduler' }}
       # order-service 단계 타임아웃(ADR 0007)을 짧게 둔다. 시나리오 2·4 가 재전송·포기·보상까지 몇십 초 안에 보이도록.
