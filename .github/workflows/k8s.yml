@@ -291,6 +291,14 @@ jobs:
           # slot 생성·스냅샷 시각이 남게 probe 접근 로그와 주기적인 오프셋 커밋 로그는 뺀다
           kubectl -n commerce logs -l strimzi.io/kind=KafkaConnect --tail=-1 | grep -vE '"GET /health|Committing offsets for' | tail -200 || true
           kubectl -n commerce get events --sort-by=.lastTimestamp | tail -40 || true
+          # 재시작한 컨테이너는 종료 사유(OOMKilled·Error)와 직전 로그까지. 지금 Ready 여도 그 사이의 요청은 실패했다
+          kubectl -n commerce get pods -o json \
+            | jq -r '.items[] | .metadata.name as $p | .status.containerStatuses[]? | select(.restartCount > 0)
+                | [$p, .name, .restartCount, (.lastState.terminated | .reason, .exitCode, .finishedAt)] | map(. // "-") | @tsv' \
+            | while IFS=$'\t' read -r p c n reason code at; do
+                echo "===== $p/$c restarts=$n last=$reason($code) $at"
+                kubectl -n commerce logs "$p" -c "$c" --previous --tail=60 < /dev/null || true
+              done || true
           for d in auth-service product-service search-service coupon-service order-service inventory-service point-service payment-service notification-service gateway web admin auth; do
             echo "===== $d"
             # Kafka 클라이언트가 찍는 설정 값(탭 + "이름 = 값")이 앞쪽 로그를 밀어내지 않게 뺀다 (스택 트레이스는 남는다)
