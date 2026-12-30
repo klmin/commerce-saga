@@ -1,14 +1,12 @@
 import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router";
 
+import { leave } from "@/lib/base";
 import { isSignedIn } from "@/lib/devices";
 import { signInError } from "@/lib/messages";
 
 import { AuthForm } from "./auth-form";
 import { Field, PasswordField } from "./fields";
-
-/** 화면 밖으로 이동 (기록을 남기지 않아 뒤로 가기로 로그인 화면에 돌아오지 않는다). 렌더마다 새로 만들지 않게 밖에 둔다 */
-const leave = (url: string) => window.location.replace(url);
 
 /**
  * SAS 의 로그인 화면 (formLogin loginPage). 로그인 처리는 auth-service 의 POST login.

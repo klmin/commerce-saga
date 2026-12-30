@@ -34,7 +34,7 @@ export function linkError(error: string | null): string | null {
 /** 가입 오류. 어느 칸의 문제인지 알면 그 칸 아래에, 모르면(form) 폼 위에 보인다 */
 export type RegisterErrors = Partial<Record<"loginId" | "email" | "emailCode" | "form", string>>;
 
-/** 가입 실패면 register?error=duplicate|email|code|invalid. email 은 코드를 맞힌 뒤에만 온다 (ADR 0044) */
+/** 가입이 거절된 이유. 폼으로 보낸 가입은 register?error=duplicate|email|code|invalid 로 돌아온다. email 은 코드를 맞힌 뒤에만 온다 (ADR 0044) */
 export function registerErrors(error: string | null): RegisterErrors {
   switch (error) {
     case null:

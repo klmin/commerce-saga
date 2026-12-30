@@ -87,7 +87,7 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
 
 **로그아웃**: SCG 세션 ② 삭제 → OIDC RP-initiated logout 으로 SAS 의 세션 ① 과 이 기기(세션 ①)에서 받은 인가 기록 정리(5-6 전에는 그 사용자의 인가 기록 전부. 다른 기기는 로그인 기기 화면에서) → 화면으로. "이 화면만 로그아웃"이 아니라 SSO 전체 로그아웃이 기본.
 
-**가입**: 인증 화면 `/register` → **폼 POST** `/signup`(auth-service, `_csrf` 포함) → 회원 + `UserRegistered` outbox(지금 그대로, point 가 포인트 계정 생성) → 바로 로그인 처리(세션 ①) → 저장된 authorize 요청이 있으면 ⑤ 부터 이어서 화면으로, 없으면 사용자 화면으로. 중복 아이디 등 실패는 `/register?error=…` 로 돌아온다.
+**가입**: 인증 화면 `/register` → `POST /signup`(auth-service, fetch JSON + CSRF 헤더. 거절돼도 입력이 남는다. 폼 POST 는 스크립트용으로 남김) → 회원 + `UserRegistered` outbox(지금 그대로, point 가 포인트 계정 생성) → 바로 로그인 처리(세션 ①) → 저장된 authorize 요청이 있으면 ⑤ 부터 이어서 화면으로, 없으면 사용자 화면으로. JSON 응답은 이어서 갈 주소(`redirectTo`)이고 화면이 그리로 옮긴다. 중복 아이디 등 실패는 `type` 으로 구분한 409·400(폼 POST 는 `/register?error=…`).
 
 ## 5. 토큰 내용
 
@@ -162,7 +162,7 @@ Redis 세션이 **둘**이다. 접두어를 나눠 섞이지 않게 한다. Redi
 |---|---|---|
 | `/oauth2/**`, `/.well-known/**`, `/userinfo`, `/connect/logout` | auth-service | SAS 표준 엔드포인트 |
 | `/login` | auth-service | 로그인 폼 POST 처리 |
-| `/signup` | auth-service | 가입 폼 POST 처리 |
+| `/signup` | auth-service | 가입 처리 (화면은 JSON, 스크립트는 폼) |
 | `/csrf` | auth-service | 인증 화면이 CSRF 토큰을 받음 |
 | `/sessions`, `/sessions/**` | auth-service | 로그인 기기 API (SSO 세션 쿠키로, 5-6) |
 | `/account/**` | auth-service | 계정 API: 가입 인증 코드 메일, 비밀번호 재설정, 내 계정(닉네임·이메일·로그인 수단) (ADR 0044) |
@@ -328,7 +328,7 @@ k8s 는 Envoy `HTTPRoute` 에서 같은 규칙: 경로 매칭 + `URLRewrite`(`Re
 ## 8. 보안 체크
 
 - SCG 가 쿠키 세션이 되므로 **CSRF**: `CookieServerCsrfTokenRepository`(`XSRF-TOKEN` 쿠키 → SPA 가 `X-XSRF-TOKEN` 헤더). GET 은 상태를 바꾸지 않는다
-- 인증 화면 → SAS 로그인·가입은 `GET csrf` 로 받은 토큰을 넣은 폼 POST(4절). auth-service 의 CSRF 토큰은 세션 ① 에 두고 쿠키로 내보내지 않는다(SCG `XSRF-TOKEN` 과 겹침 방지). 로그인 실패 제한(아이디 + 클라이언트 IP 15분 5회, 아이디 전체 30회, ADR 0032)은 지금 로직을 SAS 인증 단계로 옮긴다
+- 인증 화면 → SAS 로그인은 `GET csrf` 로 받은 토큰을 넣은 폼 POST, 가입은 같은 토큰을 헤더에 넣은 fetch(4절). auth-service 의 CSRF 토큰은 세션 ① 에 두고 쿠키로 내보내지 않는다(SCG `XSRF-TOKEN` 과 겹침 방지). 로그인 실패 제한(아이디 + 클라이언트 IP 15분 5회, 아이디 전체 30회, ADR 0032)은 지금 로직을 SAS 인증 단계로 옮긴다
 - redirect URI·로그아웃 후 주소는 등록된 정확한 값만(와일드카드 없음). `state`·PKCE 사용. `return_to` 는 같은 출처 경로만(7-3)
 - 앞단 프록시는 들어온 `X-Forwarded-Prefix` 를 지우고 `X-Forwarded-Host`·`-Proto`·`-For` 를 덮어쓴다. SCG·auth-service 는 앞단을 거쳐서만 닿는다(7-3)
 - 세션 쿠키: `HttpOnly`, 이름 분리(`GW_SESSION`·`AUTH_SESSION`), 운영은 `Secure`(로컬·compose 는 http 라 끔, 7-3), 호스트별 분리
