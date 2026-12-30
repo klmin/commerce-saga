@@ -223,6 +223,28 @@ class EmailVerificationIntegrationTest {
     }
 
     @Test
+    void 화면의_JSON_가입은_틀린_코드와_가입된_이메일을_type_으로_알린다() throws Exception {
+        users.save(user(loginId, email));
+        Session session = open();
+        requestCode(session, email);
+        String code = lastCode(email);
+
+        assertThat(problemOf(session, code.equals("000000") ? "111111" : "000000"))
+                .isEqualTo("urn:commerce-saga:problem:invalid-email-code");
+        assertThat(problemOf(session, code)).isEqualTo("urn:commerce-saga:problem:duplicate-email");
+    }
+
+    private String problemOf(Session session, String code) throws Exception {
+        MvcResult result = postJson(
+                session,
+                "/signup",
+                Map.of("loginId", "x" + loginId, "password", "password1", "email", email, "emailCode", code));
+        return json.readTree(result.getResponse().getContentAsString())
+                .get("type")
+                .asString();
+    }
+
+    @Test
     void 바로_다시_보내면_429_와_Retry_After_형식이_아니면_400_CSRF_가_없으면_403() throws Exception {
         Session session = open();
         requestCode(session, email);

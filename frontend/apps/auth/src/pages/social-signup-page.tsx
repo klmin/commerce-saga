@@ -2,6 +2,7 @@ import { Button } from "@commerce/ui/button";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
+import { leave } from "@/lib/base";
 import type { CsrfToken } from "@/lib/csrf";
 import { sendSocialCode } from "@/lib/email-code";
 import { providerName } from "@/lib/social-providers";
@@ -18,9 +19,6 @@ import {
 import { AuthForm } from "./auth-form";
 import { EmailCodeFields } from "./email-code-fields";
 import { Field } from "./fields";
-
-/** 화면 밖으로 이동. 뒤로 가기로 끝난 가입 화면에 돌아오지 않는다 */
-const leave = (url: string) => window.location.replace(url);
 
 type Step = "loading" | "expired" | "email" | "join" | "link";
 

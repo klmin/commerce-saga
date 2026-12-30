@@ -11,7 +11,7 @@ function renderAt(path: string, goTo: (url: string) => void = vi.fn()) {
   const router = createMemoryRouter(
     [
       { path: "/signin", element: <SignInPage goTo={goTo} /> },
-      { path: "/register", element: <RegisterPage /> },
+      { path: "/register", element: <RegisterPage goTo={goTo} /> },
       { path: "/password-reset", element: <PasswordResetPage /> },
     ],
     { initialEntries: [path] },
@@ -151,18 +151,105 @@ describe("로그인 화면", () => {
 });
 
 describe("회원가입 화면", () => {
-  it("상대 경로 signup 으로 폼 POST, 중복 아이디 문구", async () => {
+  /** 입력을 모두 채우고 가입을 누른다. 응답은 signup 에만 준다 */
+  async function fillAndSubmit(response: Response) {
+    const password = await screen.findByLabelText("비밀번호");
+    fireEvent.change(screen.getByLabelText("아이디"), { target: { value: "alice" } });
+    fireEvent.change(password, { target: { value: "password1" } });
+    fireEvent.change(await screen.findByLabelText("이메일"), {
+      target: { value: "me@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("인증 코드"), { target: { value: "123456" } });
+    fetchMock.mockResolvedValueOnce(response);
+    fireEvent.click(screen.getByRole("button", { name: "가입하고 로그인" }));
+  }
+
+  function rejected(type: string, status: number) {
+    return new Response(JSON.stringify({ type: `urn:commerce-saga:problem:${type}` }), {
+      status,
+      headers: { "Content-Type": "application/problem+json" },
+    });
+  }
+
+  it("상대 경로 signup 으로 보내고, 성공하면 이어서 갈 주소로 간다", async () => {
+    csrfOk({ emailVerification: true });
+    const goTo = vi.fn();
+    renderAt("/register", goTo);
+    await fillAndSubmit(Response.json({ redirectTo: "/oauth2/authorize?x=1" }));
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith("/oauth2/authorize?x=1"));
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "signup",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ "X-CSRF-TOKEN": "t-1" }) as unknown,
+        body: JSON.stringify({
+          loginId: "alice",
+          password: "password1",
+          email: "me@example.com",
+          emailCode: "123456",
+        }),
+      }),
+    );
+    // 화면을 떠나는 동안 다시 누르지 못한다
+    expect(screen.getByRole("button", { name: "가입하는 중" })).toBeDisabled();
+  });
+
+  it.each([
+    ["duplicate-login-id", 409, "아이디", /이미 사용 중인 아이디/],
+    ["duplicate-email", 409, "이메일", /이미 가입된 이메일/],
+    ["invalid-email-code", 400, "인증 코드", /맞지 않거나 만료/],
+  ])(
+    "거절되면(%s) 그 칸에 이유를 보이고 입력은 모두 남는다",
+    async (type, status, label, message) => {
+      csrfOk({ emailVerification: true });
+      const goTo = vi.fn();
+      renderAt("/register", goTo);
+      await fillAndSubmit(rejected(type, status));
+      await waitFor(() =>
+        expect(screen.getByLabelText(label)).toHaveAccessibleDescription(message),
+      );
+      expect(screen.getByLabelText("아이디")).toHaveValue("alice");
+      expect(screen.getByLabelText("비밀번호")).toHaveValue("password1");
+      expect(screen.getByLabelText("이메일")).toHaveValue("me@example.com");
+      expect(screen.getByLabelText("인증 코드")).toHaveValue("123456");
+      expect(screen.getByRole("button", { name: "가입하고 로그인" })).toBeEnabled();
+      expect(goTo).not.toHaveBeenCalled();
+    },
+  );
+
+  it("옛 서버가 가입 화면(HTML)으로 돌려보내면 이동하지 않고 다시 하라고 안내한다", async () => {
+    csrfOk({ emailVerification: true });
+    const goTo = vi.fn();
+    renderAt("/register", goTo);
+    await fillAndSubmit(new Response("<!doctype html>", { status: 200 }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("가입하지 못했습니다");
+    expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it("아이디 형식을 입력하는 동안 알리고, 짧은 것은 칸을 떠날 때 알린다", async () => {
     csrfOk();
-    const { container } = renderAt("/register?error=duplicate");
-    expect(await screen.findByRole("alert")).toHaveTextContent("이미 사용 중인 아이디입니다");
-    expect(container.querySelector("form")!.getAttribute("action")).toBe("signup");
-    expect(screen.getByLabelText("아이디")).toHaveAttribute("name", "loginId");
-    expect(screen.getByRole("link", { name: "로그인" })).toHaveAttribute("href", "/signin");
-    // 이메일 인증을 끈 환경이면 칸이 없다
+    renderAt("/register");
+    const loginId = await screen.findByLabelText("아이디");
+    fireEvent.change(loginId, { target: { value: "Al" } });
+    expect(loginId).toHaveAccessibleDescription(/만 쓸 수 있습니다/);
+    fireEvent.change(loginId, { target: { value: "al" } });
+    expect(loginId).toHaveAccessibleDescription(/4~30자/);
+    fireEvent.blur(loginId);
+    expect(loginId).toHaveAccessibleDescription("4자 이상 입력해 주세요.");
+    fireEvent.change(loginId, { target: { value: "a".repeat(31) } });
+    expect(loginId).toHaveAccessibleDescription("30자까지 쓸 수 있습니다.");
+    fireEvent.change(loginId, { target: { value: "alice_1" } });
+    expect(loginId).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("이메일 인증을 끈 환경이면 이메일 칸이 없다", async () => {
+    csrfOk();
+    renderAt("/register");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "가입하고 로그인" })).toBeEnabled(),
     );
     expect(screen.queryByLabelText("이메일")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "로그인" })).toHaveAttribute("href", "/signin");
   });
 
   it("이메일로 코드를 받고, 다시 보내기까지 기다리게 한다 (ADR 0044)", async () => {
@@ -217,27 +304,15 @@ describe("회원가입 화면", () => {
     expect(screen.getByRole("button", { name: /다시 보내기 \(\d+초\)/ })).toBeDisabled();
   });
 
-  it("코드가 틀려 돌아오면 아이디·이메일을 되살리고, 오류 없이 열면 지운다", async () => {
+  it("코드를 새로 받으면 앞 코드의 오류를 지운다", async () => {
     csrfOk({ emailVerification: true });
-    sessionStorage.setItem(
-      "register-draft",
-      JSON.stringify({ loginId: "alice", email: "me@example.com" }),
-    );
-    const first = renderAt("/register?error=code");
-    expect(await screen.findByLabelText("이메일")).toHaveValue("me@example.com");
-    expect(screen.getByLabelText("아이디")).toHaveValue("alice");
-    expect(screen.getByRole("alert")).toHaveTextContent("인증 코드가 맞지 않거나 만료");
-    expect(screen.getByLabelText("인증 코드")).toHaveAccessibleDescription(/맞지 않거나 만료/);
-    // 코드를 새로 받으면 앞 코드의 오류를 지운다
+    renderAt("/register");
+    await fillAndSubmit(rejected("invalid-email-code", 400));
+    expect(await screen.findByRole("alert")).toHaveTextContent("인증 코드가 맞지 않거나 만료");
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }));
     fireEvent.click(screen.getByRole("button", { name: "코드 받기" }));
     expect(await screen.findByRole("status")).toHaveTextContent("코드를 보냈습니다");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    first.unmount();
-
-    renderAt("/register");
-    expect(await screen.findByLabelText("이메일")).toHaveValue("");
-    expect(sessionStorage.getItem("register-draft")).toBeNull();
   });
 });
 

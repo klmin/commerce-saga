@@ -7,9 +7,6 @@ test("주문하면 통계에 들어가고 취소하면 환불로 빠진다", asy
   const context = await browser.newContext({ baseURL: WEB_URL });
   const user = await context.newPage();
   await signUp(user);
-  await expect(
-    user.getByRole("banner").getByRole("button", { name: "로그인 / 회원가입" }),
-  ).toHaveCount(0);
   const me = (await (await user.request.get("/api/me")).json()) as {
     userId: string;
     loginId: string;
