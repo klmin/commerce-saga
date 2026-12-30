@@ -89,7 +89,7 @@ commerceValues:
         # 누구나 결제 장애를 주입할 수 있다. 사용자는 회원가입으로, 첫 관리자는 아래 아이디로 만든다
         AUTH_FLYWAY_LOCATIONS: classpath:db/migration
         # 첫 최고 관리자의 아이디. 비밀번호는 Secret auth-bootstrap-admin 에만 둔다 (ADR 0066)
-        AUTH_BOOTSTRAP_ADMIN_LOGIN_ID: admin
+        AUTH_BOOTSTRAP_ADMIN_LOGIN_ID: orderly_owner
         # 시나리오 스크립트용 공개 클라이언트(scripts)도 등록하지 않는다 (시드 사용자가 없고 쓸 곳이 없다, 후속 5-3c)
         AUTH_SCRIPTS_CLIENT_ENABLED: "false"
         # EKS Pod IP 는 VPC 대역. 앞단 ALB 만 auth-service 에 닿는다 (ADR 0032)

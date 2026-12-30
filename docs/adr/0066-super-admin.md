@@ -18,7 +18,7 @@
    - 아이디·비밀번호 규칙, 해시, 가입 이벤트(포인트 계정)는 가입과 같다. 이메일은 코드로 확인한 것만 저장하므로 비우고, 로그인한 뒤 내 계정에서 등록한다
    - 인스턴스 여럿이 동시에 만들면 아이디 유니크 제약이 하나만 남긴다
 3. **될 때까지 10초마다 다시 한다.** 새 환경에서는 Debezium 커넥터가 서비스보다 늦게 준비되고, 그 전에는 outbox 가 쓰기를 거절한다. 시작할 때 한 번만 하면 실패하거나, 실패를 이유로 서비스가 계속 재시작된다
-4. 쿠버네티스는 Secret `auth-bootstrap-admin` 의 `password` 를 읽는다. 없어도 Pod 는 뜬다(`optional`). 아이디는 비밀이 아니라 `values-eks.yaml` 에 둔다
+4. 쿠버네티스는 Secret `auth-bootstrap-admin` 의 `password` 를 읽는다. 없어도 Pod 는 뜬다(`optional`). 아이디는 비밀이 아니라 `values-eks.yaml` 에 둔다(`orderly_owner`. `admin` 은 공격자가 먼저 넣어 보는 이름이라 쓰지 않는다)
 
 ## 이미 운영 중인 환경 (EC2)
 
@@ -27,6 +27,11 @@
 ```sql
 insert into user_roles (user_id, role) select u.id, 'SUPER_ADMIN' from users u join user_roles r on r.user_id = u.id and r.role = 'ADMIN' where u.login_id = '<아이디>' on conflict do nothing;
 ```
+
+## 고려한 다른 안
+
+- **Flyway 마이그레이션으로 계정 넣기**: 저장소가 공개라 비밀번호 해시가 드러나고, 모든 환경이 같은 비밀번호를 쓰게 된다. 머지한 마이그레이션은 고칠 수 없어 나중에 지우지도 못한다. 가입 이벤트도 나가지 않아 포인트 계정이 생기지 않는다
+- **Flyway 로 역할만 주기**: 한 번만 실행되므로 그때 그 회원이 없으면 아무 일도 하지 않고 끝난다
 
 ## 남는 한계
 
