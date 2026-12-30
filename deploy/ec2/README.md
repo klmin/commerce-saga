@@ -305,6 +305,24 @@ observability_bucket = "tfd-dev"   # terraform.tfvars
 
 - 끄기: 사이트 설정의 그 줄을 지우고(Terraform 은 `discord_alerts = false`) 다시 배포
 
+## 첫 최고 관리자 ([ADR 0066](../../docs/adr/0066-super-admin.md))
+
+최고 관리자(`SUPER_ADMIN`)가 한 명도 없으면 auth-service 가 `orderly_owner` 를 만든다. 비밀번호를 넣지 않으면 만들지 않는다. 어느 쪽이든 이 아이디로는 가입할 수 없다.
+
+1. 비밀번호를 정한다: 8~64자, 영문·숫자와 `_ . ~ + / = -` 만(compose 가 `$`·따옴표·`#` 을 해석한다)
+2. Systems Manager → Parameter Store(EC2 와 같은 리전)에 SecureString `/commerce-saga/ec2/bootstrap-admin-password` 로 넣는다. KMS 키는 기본값(`alias/aws/ssm`)
+3. 인스턴스가 그 값을 읽게 하고 사이트 설정에 이름을 적는다
+   - **Terraform 으로 만든 환경**: `bootstrap_admin = true` → `terraform apply`
+   - **콘솔로 만든 환경**(실제 사이트): 인스턴스 역할의 `ssm:GetParameter` 정책 `Resource` 에 `arn:aws:ssm:<리전>:<계정>:parameter/commerce-saga/ec2/bootstrap-admin-password` 를 더하고, **그 다음에** 사이트 설정 파라미터(`app_parameter`) 끝에 한 줄을 더한다
+     ```
+     BOOTSTRAP_ADMIN_PASSWORD_PARAM=/commerce-saga/ec2/bootstrap-admin-password
+     ```
+4. deploy-ec2 를 다시 돌린다. 로그에 `첫 최고 관리자: orderly_owner` 가 나온다. 파라미터를 못 읽거나 형식이 다르면 컨테이너를 바꾸기 전에 멈춘다(값은 출력하지 않는다)
+5. 관리자 화면에 `orderly_owner` 로 로그인하고, 내 계정에서 이메일을 등록한다(비밀번호를 잊었을 때 필요하다)
+
+- 만들어졌으면 사이트 설정의 그 줄과 파라미터를 지워도 된다. 계정은 DB 에 남는다. 비밀번호는 화면에서 바꾼다
+- auth-service 로그에 "아이디 orderly_owner 가 이미 있어" 가 나오면 이 아이디가 막히기 전에 누가 가입한 것이다. `docker-compose.ec2.yml` 의 `AUTH_BOOTSTRAP_ADMIN_LOGIN_ID` 를 바꿔 다시 배포한다
+
 ## 이메일 인증·소셜 로그인 ([ADR 0044](../../docs/adr/0044-social-login-email-verification.md))
 
 기본은 꺼짐: 이메일 없이 가입하고 비밀번호 찾기·소셜 버튼·내 계정 메뉴가 없다. 이메일 인증을 켠 뒤 소셜 회사를 하나씩 더할 수 있다(소셜 가입은 이메일 인증으로 끝난다).

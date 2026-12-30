@@ -29,6 +29,9 @@ alb_cloudfront_only = true
 # 경보를 Discord 로 (ADR 0013). 웹훅 주소는 여기 두지 않는다: outputs discord_webhook_param 의 SecureString 파라미터에 넣는다
 # discord_alerts = true
 
+# 첫 최고 관리자 orderly_owner 를 저절로 만들기 (ADR 0066). 비밀번호는 여기 두지 않는다: outputs bootstrap_admin_password_param 의 SecureString 파라미터에 넣는다
+# bootstrap_admin = true
+
 # 계정에 GitHub OIDC 공급자가 이미 있으면
 # create_github_oidc_provider = false
 

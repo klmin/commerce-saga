@@ -45,6 +45,9 @@ services:
       <<: *otel
       SHUTDOWN_DRAIN_WAIT: 15s
       AUTH_FLYWAY_LOCATIONS: classpath:db/migration
+      # 첫 최고 관리자 (ADR 0066). 비밀번호는 deploy.sh 가 SecureString 에서 읽은 secret.env. 비면 만들지 않는다
+      AUTH_BOOTSTRAP_ADMIN_LOGIN_ID: orderly_owner
+      AUTH_BOOTSTRAP_ADMIN_PASSWORD: ${AUTH_BOOTSTRAP_ADMIN_PASSWORD:-}
       AUTH_COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # infra/docker-compose.app.yml 의 값 + CloudFront 원본 주소(사이트 설정, ADR 0039). 로그인 잠금이 실제 사용자 IP 로 센다.
       # 연결 주소는 ALB(VPC 10.0.0.0/8) 또는 Docker 게이트웨이(172.16.0.0/12)라 둘 다 이 목록에 있다
