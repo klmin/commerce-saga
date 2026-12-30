@@ -258,3 +258,21 @@ resource "aws_iam_role_policy" "app_discord_webhook" {
   role   = aws_iam_role.app.id
   policy = data.aws_iam_policy_document.app_discord_webhook[0].json
 }
+
+# 첫 최고 관리자의 비밀번호 (ADR 0066). 켰을 때만 그 파라미터 하나를 읽는다
+data "aws_iam_policy_document" "app_bootstrap_admin" {
+  count = var.bootstrap_admin ? 1 : 0
+
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.bootstrap_admin_password_param}"]
+  }
+}
+
+resource "aws_iam_role_policy" "app_bootstrap_admin" {
+  count = var.bootstrap_admin ? 1 : 0
+
+  name   = "read-bootstrap-admin-password"
+  role   = aws_iam_role.app.id
+  policy = data.aws_iam_policy_document.app_bootstrap_admin[0].json
+}

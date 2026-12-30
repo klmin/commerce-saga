@@ -20,15 +20,15 @@ import com.klmin.commerce.authservice.auth.domain.Nickname;
 import com.klmin.commerce.authservice.auth.domain.PasswordPolicy;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 회원가입, SAS 로그인 폼의 자격 확인(실패 제한), 토큰 클레임 (ADR 0017). 토큰 발급·갱신·로그아웃은 SAS 가 한다.
@@ -43,16 +43,25 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
     private final UserEventPort userEvents;
     private final EmailVerificationService emailVerification;
     private final AuthPolicy policy;
+    private final String bootstrapAdminLoginId;
     private final Clock clock;
 
-    public AuthService(UserPort users, PasswordHasher passwordHasher, LoginAttemptPort loginAttempts,
-                       UserEventPort userEvents, EmailVerificationService emailVerification, AuthPolicy policy, Clock clock) {
+    public AuthService(
+            UserPort users,
+            PasswordHasher passwordHasher,
+            LoginAttemptPort loginAttempts,
+            UserEventPort userEvents,
+            EmailVerificationService emailVerification,
+            AuthPolicy policy,
+            @Value("${auth.bootstrap-admin.login-id}") String bootstrapAdminLoginId,
+            Clock clock) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.loginAttempts = loginAttempts;
         this.userEvents = userEvents;
         this.emailVerification = emailVerification;
         this.policy = policy;
+        this.bootstrapAdminLoginId = User.normalizeLoginId(bootstrapAdminLoginId);
         this.clock = clock;
     }
 
@@ -61,14 +70,21 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
     public UUID signUp(SignUpCommand command) {
         PasswordPolicy.validate(command.password());
         // id 는 앱이 만든다(UUIDv7, ADR 0018). DB 시퀀스가 없어 저장 전에 정해진다
-        User user = User.register(UserId.of(UuidCreator.getTimeOrderedEpoch()), command.loginId(),
-                passwordHasher.hash(command.password()), Nickname.random(ThreadLocalRandom.current()), clock.instant());
-        if (users.findByLoginId(user.loginId()).isPresent()) {
+        User user = User.register(
+                UserId.of(UuidCreator.getTimeOrderedEpoch()),
+                command.loginId(),
+                passwordHasher.hash(command.password()),
+                Nickname.random(ThreadLocalRandom.current()),
+                clock.instant());
+        // 첫 최고 관리자의 아이디는 아직 만들기 전에도 남이 차지하지 못한다 (ADR 0066)
+        if (user.loginId().equals(bootstrapAdminLoginId)
+                || users.findByLoginId(user.loginId()).isPresent()) {
             throw new DuplicateLoginIdException();
         }
         // 코드는 한 번만 쓸 수 있으므로 다른 입력을 모두 확인한 뒤에 쓴다(아이디가 겹치면 같은 코드로 다시 가입할 수 있게)
         if (emailVerification.enabled()) {
-            user = user.withEmail(emailVerification.verify(EmailCodePurpose.SIGNUP, command.email(), command.emailCode()));
+            user = user.withEmail(
+                    emailVerification.verify(EmailCodePurpose.SIGNUP, command.email(), command.emailCode()));
             // 코드를 맞힌 뒤 = 그 메일함 주인에게만 이미 가입된 이메일이라고 알린다 (ADR 0044 3절)
             if (users.findByEmail(user.email().address()).isPresent()) {
                 throw new DuplicateEmailException();
@@ -98,12 +114,15 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
 
     @Override
     public AuthenticatedUserResult currentClaims(UUID userId) {
-        return claimsOf(users.findById(UserId.of(userId)).filter(User::isActive)
-                .orElseThrow(InvalidCredentialsException::new));
+        return claimsOf(
+                users.findById(UserId.of(userId)).filter(User::isActive).orElseThrow(InvalidCredentialsException::new));
     }
 
     static AuthenticatedUserResult claimsOf(User user) {
-        return new AuthenticatedUserResult(user.id().value(), user.loginId(), user.nickname().value(),
+        return new AuthenticatedUserResult(
+                user.id().value(),
+                user.loginId(),
+                user.nickname().value(),
                 user.roles().stream().map(Enum::name).collect(Collectors.toSet()));
     }
 
@@ -111,7 +130,8 @@ public class AuthService implements SignUpUseCase, AuthenticateUseCase, TokenCla
         String loginId = User.normalizeLoginId(rawLoginId);
         String account = accountKey(loginId);
         String client = clientKey(loginId, clientIp);
-        Optional<Duration> locked = loginAttempts.lockedFor(account, policy.accountMaxFailures())
+        Optional<Duration> locked = loginAttempts
+                .lockedFor(account, policy.accountMaxFailures())
                 .or(() -> loginAttempts.lockedFor(client, policy.loginMaxFailures()));
         if (locked.isPresent()) {
             throw new LoginLockedException(locked.get());

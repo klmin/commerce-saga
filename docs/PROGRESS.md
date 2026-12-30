@@ -95,6 +95,8 @@
 
 | PR | 내용 |
 |---|---|
+| #416 | EC2 운영도 파라미터 스토어의 비밀번호로 첫 최고 관리자 `orderly_owner` 를 저절로 만들고, 그 아이디로는 가입할 수 없다 ([ADR 0066](adr/0066-super-admin.md)) |
+| #415 | EKS 첫 최고 관리자의 아이디를 `admin` 에서 `orderly_owner` 로 바꿈 ([ADR 0066](adr/0066-super-admin.md)) |
 | #413 | 관리자 화면에서 최고 관리자가 관리자 권한을 주고 빼고 기록을 봄 ([ADR 0067](adr/0067-admin-role-management.md)) |
 | #411 | EKS 를 명령 하나로 켜고 끈다: Terraform `deploy/eks/base`·`infra`·`cdn`, 스크립트 `scripts/eks.ps1` ([ADR 0068](adr/0068-eks-terraform-lifecycle.md)) |
 | #410 | 최고 관리자 역할 `SUPER_ADMIN`, 새 환경에서는 설정의 비밀번호로 첫 최고 관리자를 저절로 만듦 ([ADR 0066](adr/0066-super-admin.md)) |

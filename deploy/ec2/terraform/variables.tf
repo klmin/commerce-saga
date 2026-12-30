@@ -141,6 +141,12 @@ variable "discord_alerts" {
   default     = false
 }
 
+variable "bootstrap_admin" {
+  description = "최고 관리자가 없으면 orderly_owner 를 저절로 만든다. 비밀번호는 outputs bootstrap_admin_password_param 의 SecureString 파라미터에 넣는다 (ADR 0066)"
+  type        = bool
+  default     = false
+}
+
 variable "alb_cloudfront_only" {
   description = "ALB 가 우리 CloudFront 를 거친 요청만 받는다(들어오는 대역 = CloudFront 접두사 목록, 비밀 헤더가 없으면 403). 앞단 헤더 정리를 CloudFront 가 하므로 true 여야 plan 이 된다 (ADR 0039·0042)"
   type        = bool
