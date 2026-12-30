@@ -68,6 +68,26 @@ test("가입하면 바로 로그인되고 가입 축하 포인트 1,000P 가 생
   await signUpFresh(page);
 });
 
+test("가입이 거절되면 그 칸에 이유를 보이고 입력은 모두 남는다", async ({ page }) => {
+  await page.goto("/");
+  await openSignIn(page);
+  await page.getByRole("link", { name: "회원가입" }).click();
+  await expect(page.getByRole("heading", { name: "회원가입" })).toBeVisible();
+  const loginId = page.getByLabel("아이디");
+  await loginId.fill("User1");
+  await expect(loginId).toHaveAccessibleDescription(/만 쓸 수 있습니다/);
+
+  await loginId.fill("user1");
+  await page.getByLabel("비밀번호", { exact: true }).fill("e2e-password");
+  await page.getByLabel("이메일").fill("e2e-rejected@example.com");
+  await page.getByLabel("인증 코드").fill("123456");
+  await page.getByRole("button", { name: "가입하고 로그인" }).click();
+  await expect(loginId).toHaveAccessibleDescription("이미 사용 중인 아이디입니다.");
+  await expect(page.getByLabel("비밀번호", { exact: true })).toHaveValue("e2e-password");
+  await expect(page.getByLabel("이메일")).toHaveValue("e2e-rejected@example.com");
+  await expect(page.getByLabel("인증 코드")).toHaveValue("123456");
+});
+
 test("로그인 기기: 다른 브라우저를 로그아웃하면 그 브라우저의 SSO 세션과 Gateway 세션이 바로 끝난다 (후속 5-6, ADR 0034)", async ({
   page,
   browser,

@@ -10,10 +10,10 @@ import { LegalLinks } from "./legal-links";
 import { SocialButtons } from "./social-buttons";
 
 /**
- * 계정 화면의 폼. action 이 있으면 auth-service 로 그대로 보낸다 (설계 문서 4절). fetch 가 아니라 브라우저의 폼 POST 다: auth-service 가 주는 302
+ * 계정 화면의 폼. action 이 있으면(로그인) auth-service 로 그대로 보낸다 (설계 문서 4절). fetch 가 아니라 브라우저의 폼 POST 다: auth-service 가 주는 302
  * (저장된 인가 요청 → 인가 코드 → 화면)를 브라우저가 화면 이동으로 따라가야 로그인이 이어진다.
  * action 은 앞 `/` 없는 상대 경로라 `<base href>` 기준으로 맞는다(경로 방식이면 /auth/login). CSRF 토큰을 받기 전에는 보내지 않는다.
- * action 이 없으면 onSubmit 이 fetch 로 보낸다(화면 이동이 필요 없는 비밀번호 재설정)
+ * action 이 없으면 onSubmit 이 fetch 로 보낸다. 거절돼도 입력이 남는다(가입·비밀번호 재설정)
  */
 export function AuthForm({
   title,
@@ -28,7 +28,7 @@ export function AuthForm({
   footer,
 }: {
   title: string;
-  action?: "login" | "signup";
+  action?: "login";
   /** 함수가 null 을 주면 보내는 버튼이 없다 */
   submitLabel: string | ((csrf: CsrfToken | null) => string | null);
   error: string | null;

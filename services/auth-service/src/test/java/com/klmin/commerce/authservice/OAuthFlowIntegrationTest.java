@@ -455,6 +455,38 @@ class OAuthFlowIntegrationTest {
     }
 
     @Test
+    void 화면의_JSON_가입은_저장된_인가_요청의_주소를_주고_거절하면_이유를_type_으로_알린다() throws Exception {
+        Browser browser = new Browser();
+        browser.perform(authorize(new Pkce()));
+        String csrf = browser.csrfToken();
+
+        MvcResult duplicate = browser.perform(signUpJson(csrf, loginId));
+        assertThat(duplicate.getResponse().getStatus()).isEqualTo(409);
+        assertThat(duplicate.getResponse().getContentAsString())
+                .contains("\"type\":\"urn:commerce-saga:problem:duplicate-login-id\"");
+        assertThat(browser.perform(signUpJson(csrf, "Not Valid!")).getResponse().getStatus())
+                .isEqualTo(400);
+        assertThat(browser.perform(signUpJson("forged", "n" + loginId))
+                        .getResponse()
+                        .getStatus())
+                .isEqualTo(403);
+
+        // 거절된 뒤에도 같은 화면(같은 CSRF 토큰·저장된 인가 요청)에서 그대로 이어진다
+        String newLoginId = "n" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        MvcResult signedUp = browser.perform(signUpJson(csrf, newLoginId));
+        assertThat(signedUp.getResponse().getStatus()).isEqualTo(200);
+        assertThat(signedUp.getResponse().getContentAsString()).contains("\"redirectTo\":\"/oauth2/authorize?");
+        assertThat(browser.perform(get("/sessions")).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    private static MockHttpServletRequestBuilder signUpJson(String csrf, String loginId) {
+        return post("/signup")
+                .header("X-CSRF-TOKEN", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"loginId\":\"" + loginId + "\",\"password\":\"password1\"}");
+    }
+
+    @Test
     void Gateway_키가_아닌_키로_서명한_client_assertion_이나_시크릿으로는_토큰을_받을_수_없다() throws Exception {
         mvc.perform(post("/oauth2/token")
                         .with(ClientAssertions.forgedClientAssertion(CLIENT, ISSUER))
