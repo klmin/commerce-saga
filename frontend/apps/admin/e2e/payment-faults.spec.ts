@@ -65,8 +65,21 @@ test("관리자가 결제 거절을 주입하면 사용자 주문이 결제 단�
   await expect(page.getByLabel(/정상 승인/)).toBeChecked();
 });
 
-test("관리자가 아니면 관리자 화면을 볼 수 없다", async ({ page }) => {
+test("관리자가 아니면 메뉴 없이 안내만 보이고, 다른 계정으로 로그인할 수 있다", async ({
+  page,
+}) => {
   await login(page, "user1");
   await expect(page.getByRole("heading", { name: "관리자만 볼 수 있는 화면입니다" })).toBeVisible();
   await expect(page.getByText("결제 결과 바꾸기")).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("navigation")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "다른 계정으로 로그인" }).click();
+  await expect(page).toHaveURL(/\/signin/);
+});
+
+test("관리자가 아니면 안내에서 로그인된 채 쇼핑몰로 갈 수 있다", async ({ page }) => {
+  await login(page, "user1");
+  await page.getByRole("link", { name: "쇼핑몰로 가기" }).click();
+  await expect(page).toHaveURL(`${WEB_URL}/`);
+  await expect(page.getByRole("banner").getByRole("button", { name: "로그아웃" })).toBeVisible();
 });

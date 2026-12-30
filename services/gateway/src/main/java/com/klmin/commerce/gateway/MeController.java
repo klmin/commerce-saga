@@ -1,5 +1,6 @@
 package com.klmin.commerce.gateway;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +27,7 @@ class MeController {
 
     private final String devicesUrl;
     private final String accountUrl;
+    private final String shopUrl;
     private final CurrentNickname nicknames;
 
     MeController(BffProperties properties, CurrentNickname nicknames) {
@@ -34,6 +36,10 @@ class MeController {
         this.devicesUrl = properties.issuer() + "/sessions/login";
         // 내 계정 화면 (인증 화면 /my-account, ADR 0044)
         this.accountUrl = properties.accountPage() ? properties.issuer() + "/account/login" : null;
+        // 사용자 화면. 홈은 로그인하지 않아도 보여 스스로 로그인하지 않으므로, 로그인 시작 주소로 보내 SSO 로 로그인된 채 홈에 닿게 한다
+        this.shopUrl = URI.create(properties.webHome())
+                .resolve("/oauth2/authorization/" + BffLoginFlow.AUTO)
+                .toString();
     }
 
     @GetMapping("/api/me")
@@ -57,7 +63,8 @@ class MeController {
                         nickname.orElse(null),
                         roles,
                         devicesUrl,
-                        accountUrl));
+                        accountUrl,
+                        shopUrl));
     }
 
     /** 토큰의 sub 는 auth-service 가 정한 userId(UUID) 다. 아니면 이 Gateway 가 받을 토큰이 아니므로 401 */
@@ -74,6 +81,13 @@ class MeController {
         return authentication.getPrincipal() instanceof OidcUser user ? claim.apply(user) : null;
     }
 
-    /** nickname: 화면에 보일 이름. devicesUrl·accountUrl: 로그인 기기·내 계정 화면을 여는 주소(내 계정을 끈 환경은 null). 화면은 SAS 주소를 모르므로 Gateway 가 알려 준다 */
-    record Me(UUID userId, String loginId, String nickname, List<String> roles, String devicesUrl, String accountUrl) {}
+    /** nickname: 화면에 보일 이름. devicesUrl·accountUrl: 로그인 기기·내 계정 화면을 여는 주소(내 계정을 끈 환경은 null). shopUrl: 사용자 화면으로 가는 주소. 화면은 다른 화면의 주소를 모르므로 Gateway 가 알려 준다 */
+    record Me(
+            UUID userId,
+            String loginId,
+            String nickname,
+            List<String> roles,
+            String devicesUrl,
+            String accountUrl,
+            String shopUrl) {}
 }

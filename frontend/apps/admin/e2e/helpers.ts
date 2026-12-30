@@ -30,8 +30,10 @@ export async function login(page: Page, loginId: string, path = "/") {
   await page.getByLabel("아이디").fill(loginId);
   await page.getByLabel("비밀번호", { exact: true }).fill(DEV_PASSWORD);
   await page.getByRole("button", { name: "로그인" }).click();
-  // 헤더의 로그아웃 버튼 (관리자가 아니면 본문에도 하나 더 있다)
-  await expect(page.getByRole("banner").getByRole("button", { name: "로그아웃" })).toBeVisible();
+  // 관리자면 헤더의 로그아웃, 아니면 안내 화면의 "다른 계정으로 로그인"
+  await expect(
+    page.getByRole("button", { name: /^(로그아웃|다른 계정으로 로그인)$/ }),
+  ).toBeVisible();
 }
 
 /**

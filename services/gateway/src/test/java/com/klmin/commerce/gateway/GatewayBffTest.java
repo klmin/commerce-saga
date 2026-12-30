@@ -193,11 +193,12 @@ class GatewayBffTest {
         login("/", "localhost:5173");
         HttpResponse<String> me = get("/api/me", "localhost:5173");
         assertThat(me.statusCode()).isEqualTo(200);
-        // 로그인 기기·내 계정 화면 주소 = SAS 공개 주소 + /sessions/login·/account/login
+        // 로그인 기기·내 계정 화면 주소 = SAS 공개 주소 + /sessions/login·/account/login, 쇼핑몰 = 사용자 화면의 로그인 시작 주소
         assertThat(me.body())
                 .isEqualTo("{\"userId\":\"" + USER_ID
                         + "\",\"loginId\":\"klmin\",\"nickname\":\"느긋한고래4821\",\"roles\":[\"ADMIN\",\"USER\"],\"devicesUrl\":\""
-                        + ISSUER + "/sessions/login\",\"accountUrl\":\"" + ISSUER + "/account/login\"}");
+                        + ISSUER + "/sessions/login\",\"accountUrl\":\"" + ISSUER
+                        + "/account/login\",\"shopUrl\":\"http://localhost:5173/oauth2/authorization/auto\"}");
         // 서비스로 넘기지 않는다
         assertThat(LAST_API.get()).isNull();
     }
