@@ -133,7 +133,8 @@ auth:
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
     login-lock: ${AUTH_LOGIN_LOCK:15m}
     account-max-failures: ${AUTH_LOGIN_ACCOUNT_MAX_FAILURES:30}
-  # 첫 최고 관리자 (ADR 0066). 비밀번호를 주고 SUPER_ADMIN 이 한 명도 없을 때만 만든다. 비면 아무것도 하지 않는다
+  # 첫 최고 관리자 (ADR 0066). 비밀번호를 주고 SUPER_ADMIN 이 한 명도 없을 때만 만든다. 비면 아무것도 하지 않는다.
+  # 이 아이디로는 비밀번호가 비어 있어도 가입할 수 없다
   bootstrap-admin:
     login-id: ${AUTH_BOOTSTRAP_ADMIN_LOGIN_ID:admin}
     password: ${AUTH_BOOTSTRAP_ADMIN_PASSWORD:}

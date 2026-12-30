@@ -62,3 +62,8 @@ output "discord_webhook_param" {
   description = "discord_alerts = true 면 Discord 웹훅 주소를 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md). 아니면 null"
   value       = var.discord_alerts ? local.discord_webhook_param : null
 }
+
+output "bootstrap_admin_password_param" {
+  description = "bootstrap_admin = true 면 첫 최고 관리자의 비밀번호를 넣을 SecureString 파라미터. 값은 Terraform 밖에서 넣는다 (deploy/ec2/README.md). 아니면 null"
+  value       = var.bootstrap_admin ? local.bootstrap_admin_password_param : null
+}

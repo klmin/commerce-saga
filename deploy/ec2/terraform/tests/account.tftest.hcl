@@ -186,3 +186,31 @@ run "scopes_only_for_kakao" {
 
   expect_failures = [var.social_providers]
 }
+
+run "bootstrap_admin_off" {
+  command = apply
+
+  assert {
+    condition     = length(aws_iam_role_policy.app_bootstrap_admin) == 0 && !strcontains(aws_ssm_parameter.site_env.value, "BOOTSTRAP_ADMIN")
+    error_message = "켜지 않으면 권한도 사이트 설정도 없다"
+  }
+}
+
+run "bootstrap_admin_on" {
+  command = apply
+
+  variables {
+    bootstrap_admin = true
+  }
+
+  assert {
+    condition = (contains(split("\n", aws_ssm_parameter.site_env.value), "BOOTSTRAP_ADMIN_PASSWORD_PARAM=/commerce-saga/ec2/bootstrap-admin-password")
+    && output.bootstrap_admin_password_param == "/commerce-saga/ec2/bootstrap-admin-password")
+    error_message = "사이트 설정에는 파라미터 이름만"
+  }
+  assert {
+    condition = (one(data.aws_iam_policy_document.app_bootstrap_admin[0].statement[0].resources)
+    == "arn:aws:ssm:ap-northeast-2:123456789012:parameter/commerce-saga/ec2/bootstrap-admin-password")
+    error_message = "역할은 그 파라미터 하나만 읽는다"
+  }
+}
