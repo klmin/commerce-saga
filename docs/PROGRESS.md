@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #421 | Kafka Connect 가 Kafka 보다 먼저 뜨면 1분 뒤 스스로 종료해 재시작되던 것을 5분까지 기다리게 함 (`default.api.timeout.ms`) |
 | #420 | EKS 에서 앱이 한꺼번에 뜰 때 ArgoCD repo-server 와 Kafka Connect 가 재시작을 되풀이하지 않게 프로브 여유를 늘림 (`deploy/argocd/values.yaml`) |
 | #419 | 가입이 거절돼도 비밀번호·코드까지 입력이 모두 남고(화면이 `POST /signup` 을 JSON 으로 보냄), 아이디 형식을 입력하는 동안 알려 줌 ([ADR 0044](adr/0044-social-login-email-verification.md)) |
 | #418 | 관리자가 아닌 사용자에게는 관리자 화면의 메뉴를 숨기고, 안내에 "쇼핑몰로 가기"(`/api/me` 의 `shopUrl`)와 "다른 계정으로 로그인" 버튼을 보임 |
