@@ -33,12 +33,15 @@ spec:
     producer.acks: all
     producer.enable.idempotence: true
     offset.flush.interval.ms: 1000
+    # 처음 뜰 때 브로커를 5분까지 기다린다. 기본값(1분)이면 Kafka 가 늦게 뜰 때 스스로 종료해 재시작된다
+    default.api.timeout.ms: 300000
   resources: {{- toYaml .Values.debezium.resources | nindent 4 }}
   {{- with .Values.debezium.jvmOptions }}
   jvmOptions: {{- toYaml . | nindent 4 }}
   {{- end }}
   # 서비스의 startupProbe 처럼 뜨는 데 약 5분까지 준다. Strimzi 에는 startupProbe 가 없어 liveness 를 늦게 시작한다.
-  # 기본값(60초 뒤부터 3번)은 CPU 가 좁은 노드에서 한꺼번에 뜰 때 다 뜨기 전에 재시작시킨다. 준비됐는지는 readiness 가 따로 본다
+  # 브로커를 기다리는 동안(default.api.timeout.ms)에는 /health 가 답하지 않아 기본값(60초 뒤부터 3번)이면 재시작된다.
+  # 준비됐는지는 readiness 가 따로 본다
   livenessProbe:
     initialDelaySeconds: 240
     timeoutSeconds: 10
