@@ -20,6 +20,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -162,6 +163,31 @@ class GatewayRoutingTest {
                         .statusCode())
                 .isEqualTo(401);
         assertThat(LAST_REQUEST.get()).isNull();
+    }
+
+    /** 같은 SSO 를 쓰는 다른 서비스(차트라인 등)에 나간 토큰은 서명·발급자가 맞아도 쇼핑몰 API 에 쓰지 못한다 (ADR 0069) */
+    @Test
+    void 쇼핑몰_클라이언트에_나간_토큰만_받는다() throws Exception {
+        String user = "01900000-0000-7000-8001-000000000069";
+        LAST_REQUEST.set(null);
+        for (String audience : Arrays.asList("chartline", null)) {
+            assertThat(get("/api/orders/abc", token(KEY, user, List.of("USER"), 300, audience))
+                            .statusCode())
+                    .as("aud=%s", audience)
+                    .isEqualTo(401);
+            assertThat(get("/api/admin/visitors", token(KEY, user, List.of("ADMIN"), 300, audience))
+                            .statusCode())
+                    .as("aud=%s", audience)
+                    .isEqualTo(401);
+        }
+        assertThat(LAST_REQUEST.get()).as("거절한 요청은 서비스로 가지 않는다").isNull();
+
+        for (String audience : List.of("gateway-web", "gateway-admin", "scripts")) {
+            assertThat(get("/api/orders/abc", token(KEY, user, List.of("USER"), 300, audience))
+                            .statusCode())
+                    .as("aud=%s", audience)
+                    .isEqualTo(200);
+        }
     }
 
     @Test
@@ -417,9 +443,16 @@ class GatewayRoutingTest {
     }
 
     private static String token(RSAKey key, String subject, List<String> roles, long ttlSeconds) throws Exception {
+        return token(key, subject, roles, ttlSeconds, "scripts");
+    }
+
+    /** audience 가 null 이면 aud 없는 토큰 */
+    private static String token(RSAKey key, String subject, List<String> roles, long ttlSeconds, String audience)
+            throws Exception {
         Instant now = Instant.now();
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .issuer(ISSUER)
+                .audience(audience)
                 .subject(subject)
                 .claim("roles", roles)
                 .issueTime(Date.from(now))
