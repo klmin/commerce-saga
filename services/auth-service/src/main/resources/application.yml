@@ -110,7 +110,7 @@ auth:
         batch-size: 50
     # 고정 등록하는 클라이언트 (DCR 아님). 시작할 때 DB 에 upsert 한다. 주소는 정확히 일치해야 한다(쉼표로 여럿).
     # Gateway 는 공유 시크릿 없이 private_key_jwt 로 인증한다: 공개키는 Gateway 의 /bff/jwks 내부 주소에서 읽는다 (ADR 0033).
-    # 쇼핑몰 API 를 부르는 클라이언트를 더하면 Gateway 와 서비스의 resourceserver.jwt.audiences 에도 넣는다 (ADR 0069).
+    # 쇼핑몰 API 를 부르는 클라이언트를 더하면 아래 roles-clients 와, Gateway 와 서비스의 resourceserver.jwt.audiences 에도 넣는다 (ADR 0069).
     # 기기를 로그아웃하면 backchannel-logout-uri(Gateway 내부 주소)로 logout token 을 보내 그 기기의 Gateway 세션을 끝낸다 (ADR 0034)
     clients:
       gateway-web:
@@ -124,6 +124,15 @@ auth:
         backchannel-logout-uri: ${GATEWAY_INTERNAL_URL:http://localhost:8000}/logout/connect/back-channel/gateway-admin
         redirect-uris: ${ADMIN_REDIRECT_URI:http://localhost:5174/login/oauth2/code/gateway-admin}
         post-logout-redirect-uris: ${ADMIN_POST_LOGOUT_REDIRECT_URIS:http://localhost:5174/}
+      # 이 계정을 함께 쓰는 다른 서비스 (ADR 0070). 서버와 저장소가 따로라 공개 주소로 부르고, 그 서비스가 있는 운영(EC2)에서만 켠다
+      chartline:
+        enabled: ${AUTH_CHARTLINE_ENABLED:false}
+        jwk-set-url: https://chart.klmin.dev/api/auth/jwks
+        backchannel-logout-uri: https://chart.klmin.dev/api/auth/backchannel-logout
+        redirect-uris: https://chart.klmin.dev/api/auth/callback
+        post-logout-redirect-uris: https://chart.klmin.dev/
+    # 토큰에 쇼핑몰 권한(roles)을 넣는 클라이언트. 다른 서비스의 권한은 그 서비스가 따로 둔다 (ADR 0070)
+    roles-clients: gateway-web,gateway-admin,scripts
     # 시나리오 스크립트(scripts/lib/auth.sh)가 curl 로 사용자 토큰을 받는 공개 클라이언트 (PKCE, 루프백 redirect, 후속 5-3c).
     # 개발용 시드 사용자가 없는 운영(EKS)에서는 끈다
     scripts-client:
