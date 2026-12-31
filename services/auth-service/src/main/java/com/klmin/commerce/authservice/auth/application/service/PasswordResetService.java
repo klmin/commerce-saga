@@ -12,11 +12,10 @@ import com.klmin.commerce.authservice.auth.domain.EmailAddress;
 import com.klmin.commerce.authservice.auth.domain.EmailCodePurpose;
 import com.klmin.commerce.authservice.auth.domain.PasswordPolicy;
 import com.klmin.commerce.authservice.auth.domain.User;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-
-import java.util.Optional;
 
 /** 비밀번호 찾기 (ADR 0044 6절) */
 @Service
@@ -31,8 +30,13 @@ public class PasswordResetService implements ResetPasswordUseCase {
     private final DeviceService devices;
     private final AccountService accounts;
 
-    public PasswordResetService(UserPort users, PasswordHasher passwordHasher, LoginAttemptPort loginAttempts,
-                                EmailVerificationService emailVerification, DeviceService devices, AccountService accounts) {
+    public PasswordResetService(
+            UserPort users,
+            PasswordHasher passwordHasher,
+            LoginAttemptPort loginAttempts,
+            EmailVerificationService emailVerification,
+            DeviceService devices,
+            AccountService accounts) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.loginAttempts = loginAttempts;
@@ -50,8 +54,11 @@ public class PasswordResetService implements ResetPasswordUseCase {
         EmailAddress email = EmailAddress.of(command.email());
         Optional<User> found = users.findByEmail(email);
         if (found.isPresent() && !found.get().hasPassword()) {
-            emailVerification.send(EmailCodePurpose.PASSWORD_RESET, email, command.clientIp(), (code, ttl) ->
-                    new Mail(email.value(), "[Orderly] 비밀번호 재설정 안내", """
+            emailVerification.send(
+                    EmailCodePurpose.PASSWORD_RESET,
+                    email,
+                    command.clientIp(),
+                    (code, ttl) -> new Mail(email.value(), "[klmin.dev] 비밀번호 재설정 안내", """
                             소셜 로그인으로 가입한 계정이라 비밀번호가 없습니다.
 
                             로그인 화면에서 가입할 때 쓴 소셜 로그인 버튼을 눌러 주세요.
@@ -59,16 +66,21 @@ public class PasswordResetService implements ResetPasswordUseCase {
                             """));
             return;
         }
-        emailVerification.send(EmailCodePurpose.PASSWORD_RESET, email, command.clientIp(), (code, ttl) -> found
-                .map(user -> new Mail(email.value(), "[Orderly] 비밀번호 재설정 인증 코드 " + code, """
-                        Orderly 비밀번호 재설정 인증 코드: %s
+        emailVerification.send(
+                EmailCodePurpose.PASSWORD_RESET,
+                email,
+                command.clientIp(),
+                (code, ttl) -> found.map(
+                                user -> new Mail(email.value(), "[klmin.dev] 비밀번호 재설정 인증 코드 " + code, """
+                        klmin.dev 비밀번호 재설정 인증 코드: %s
                         아이디: %s
 
                         %d분 안에 비밀번호 재설정 화면에 입력해 주세요.
                         직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다. 비밀번호는 바뀌지 않습니다.
-                        """.formatted(code, user.loginId(), ttl.toMinutes())))
-                .orElseGet(() -> new Mail(email.value(), "[Orderly] 비밀번호 재설정 안내", """
-                        이 이메일로 가입된 Orderly 계정이 없습니다.
+                        """.formatted(
+                                                code, user.loginId(), ttl.toMinutes())))
+                        .orElseGet(() -> new Mail(email.value(), "[klmin.dev] 비밀번호 재설정 안내", """
+                        이 이메일로 가입된 klmin.dev 계정이 없습니다.
 
                         다른 이메일로 가입했는지 확인해 주세요. 이메일을 등록하지 않은 계정은 비밀번호를 재설정할 수 없습니다.
                         직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다.
@@ -84,7 +96,8 @@ public class PasswordResetService implements ResetPasswordUseCase {
         // 코드는 한 번만 쓸 수 있으므로 비밀번호 규칙을 먼저 본다
         PasswordPolicy.validate(command.newPassword());
         EmailAddress email = emailVerification
-                .verify(EmailCodePurpose.PASSWORD_RESET, command.email(), command.emailCode()).address();
+                .verify(EmailCodePurpose.PASSWORD_RESET, command.email(), command.emailCode())
+                .address();
         // 가입되지 않았거나 비밀번호가 없는(소셜 전용) 이메일의 코드는 보낸 적이 없다. 우연히 맞혀도 틀린 코드와 같게 답한다
         User user = users.findByEmail(email).filter(User::hasPassword).orElseThrow(InvalidEmailCodeException::new);
         accounts.changePassword(user.id(), passwordHasher.hash(command.newPassword()));

@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #424 | 인증 화면·인증 메일을 쇼핑몰이 아닌 **klmin.dev 계정**(여러 서비스가 함께 쓰는 로그인)으로, 처리방침·약관을 계정용과 쇼핑몰용으로 나눔 ([ADR 0070](adr/0070-shared-klmin-account.md)) |
 | #423 | Gateway 와 모든 서비스가 쇼핑몰 클라이언트에 나간 access token 만 받음(`aud` 확인). 같은 로그인을 쓰는 다른 서비스의 토큰은 401 ([ADR 0069](adr/0069-access-token-audience.md)) |
 | #422 | kafka-exporter 가 Kafka 보다 먼저 뜨면 바로 종료해 5~6번 재시작하던 것을 initContainer 로 기다리게 함 |
 | #421 | Kafka Connect 가 Kafka 보다 먼저 뜨면 1분 뒤 스스로 종료해 재시작되던 것을 5분까지 기다리게 함 (`default.api.timeout.ms`) |

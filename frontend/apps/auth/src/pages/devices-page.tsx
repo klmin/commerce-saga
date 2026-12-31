@@ -1,4 +1,3 @@
-import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
 import { useDocumentTitle } from "@commerce/ui/page";
@@ -11,6 +10,8 @@ import {
   NotSignedInError,
   type Device,
 } from "@/lib/devices";
+
+import { AccountBrand } from "./account-brand";
 
 type State =
   | { status: "loading" }
@@ -86,7 +87,7 @@ export function DevicesPage({
   return (
     <div className="flex min-h-svh flex-1 flex-col bg-muted/30">
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-8">
-        <Brand label="계정" labelClassName="bg-primary/10 text-primary" />
+        <AccountBrand />
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">로그인 기기</h1>
           <p className="text-sm text-muted-foreground">

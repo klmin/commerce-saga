@@ -2,10 +2,10 @@ import { useEffect } from "react";
 import { createBrowserRouter } from "react-router";
 
 import { routerBasename } from "@/lib/base";
-import { PrivacyPolicy, TermsOfService } from "@commerce/ui/legal";
 import { Page } from "@commerce/ui/page";
 import { AccountPage } from "@/pages/account-page";
 import { DevicesPage } from "@/pages/devices-page";
+import { PrivacyPolicy, TermsOfService } from "@/pages/legal-documents";
 import { PasswordResetPage } from "@/pages/password-reset-page";
 import { RegisterPage } from "@/pages/register-page";
 import { SignInPage } from "@/pages/signin-page";

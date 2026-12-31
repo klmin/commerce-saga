@@ -20,13 +20,12 @@ import com.klmin.commerce.authservice.auth.domain.SocialProvider;
 import com.klmin.commerce.authservice.auth.domain.User;
 import com.klmin.commerce.authservice.auth.domain.UserId;
 import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 가입한 회원의 정보와 로그인 수단을 고친다 (ADR 0044 5절). 고칠 때는 늘 회원 행을 먼저 잠근다: 동시에 온 다른 변경(비밀번호 재설정 등)을
@@ -40,7 +39,8 @@ public class AccountService implements ManageAccountUseCase {
     private final EmailVerificationService emailVerification;
     private final Clock clock;
 
-    public AccountService(UserPort users, SocialIdentityPort identities, EmailVerificationService emailVerification, Clock clock) {
+    public AccountService(
+            UserPort users, SocialIdentityPort identities, EmailVerificationService emailVerification, Clock clock) {
         this.users = users;
         this.identities = identities;
         this.emailVerification = emailVerification;
@@ -51,8 +51,11 @@ public class AccountService implements ManageAccountUseCase {
     @Transactional(readOnly = true)
     public AccountResult account(UUID userId) {
         User user = active(users.findById(UserId.of(userId)));
-        return new AccountResult(user.nickname().value(), user.loginId(),
-                user.email() == null ? null : user.email().address().value(), identities.findProviders(user.id()));
+        return new AccountResult(
+                user.nickname().value(),
+                user.loginId(),
+                user.email() == null ? null : user.email().address().value(),
+                identities.findProviders(user.id()));
     }
 
     @Override
@@ -68,9 +71,13 @@ public class AccountService implements ManageAccountUseCase {
     public void sendEmailCode(UUID userId, SendEmailCodeCommand command) {
         requireNoEmail(active(users.findById(UserId.of(userId))));
         EmailAddress email = EmailAddress.of(command.email());
-        emailVerification.send(EmailCodePurpose.ACCOUNT, email, command.clientIp(), (code, ttl) ->
-                new Mail(email.value(), "[Orderly] 이메일 등록 인증 코드 " + code, """
-                        Orderly 이메일 등록 인증 코드: %s
+        emailVerification.send(
+                EmailCodePurpose.ACCOUNT,
+                email,
+                command.clientIp(),
+                (code, ttl) -> new Mail(
+                        email.value(), "[klmin.dev] 이메일 등록 인증 코드 " + code, """
+                        klmin.dev 이메일 등록 인증 코드: %s
 
                         %d분 안에 내 계정 화면에 입력해 주세요.
                         등록한 이메일로 비밀번호를 재설정할 수 있습니다. 코드를 다른 사람에게 알려 주지 마세요.

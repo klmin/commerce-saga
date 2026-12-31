@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { routerBasename } from "@/lib/base";
+import { PrivacyPolicy, TermsOfService } from "./legal-documents";
 import { PasswordResetPage } from "./password-reset-page";
 import { RegisterPage } from "./register-page";
 import { SignInPage } from "./signin-page";
@@ -53,6 +54,22 @@ function csrfOk({ signedIn = false, emailVerification = false } = {}) {
 }
 
 describe("로그인 화면", () => {
+  it("쇼핑몰이 아니라 klmin.dev 계정으로 보인다", () => {
+    csrfOk();
+    const { container } = renderAt("/signin");
+    expect(container).toHaveTextContent("klmin.dev 의 모든 서비스를.");
+    expect(container).not.toHaveTextContent(/Orderly|쇼핑/);
+  });
+
+  it.each([
+    ["처리방침", PrivacyPolicy],
+    ["약관", TermsOfService],
+  ])("계정의 %s에는 특정 서비스의 내용이 없다", (_, Document) => {
+    const { container } = render(<Document />);
+    expect(container).toHaveTextContent("klmin.dev 계정");
+    expect(container).not.toHaveTextContent(/Orderly|쇼핑|주문|리뷰/);
+  });
+
   it.each(["/signin", "/register"])("%s 아래에 처리방침·약관 링크가 있다", (path) => {
     csrfOk();
     renderAt(path);
