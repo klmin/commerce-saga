@@ -63,6 +63,8 @@ class OAuthFlowIntegrationTest {
     static final String CLIENT = "gateway-web";
     static final String REDIRECT = "http://localhost:5173/login/oauth2/code/gateway-web";
     static final String SESSION = "AUTH_SESSION";
+    static final String CHART_REDIRECT = "https://chart.klmin.dev/api/auth/callback";
+    static final String CHART_HOME = "https://chart.klmin.dev/";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Autowired
@@ -709,10 +711,9 @@ class OAuthFlowIntegrationTest {
     /** 같은 계정을 쓰는 다른 서비스 (ADR 0070) */
     @Test
     void 쇼핑몰에_로그인한_브라우저는_차트라인에_바로_로그인되고_토큰에_roles_가_없으며_로그아웃은_모두에_알린다() throws Exception {
-        String redirect = "https://chart.klmin.dev/api/auth/callback";
         Browser browser = new Browser();
         browser.loginAndExchange(loginId, "password1");
-        Tokens tokens = browser.signIn("chartline", redirect);
+        Tokens tokens = browser.signIn("chartline", CHART_REDIRECT);
 
         Jwt id = decode(tokens.idToken());
         assertThat(id.getSubject()).isEqualTo(userId.toString());
@@ -748,7 +749,112 @@ class OAuthFlowIntegrationTest {
                 .isEqualTo(sid);
     }
 
+    // ---- SSO 세션이 id_token_hint 의 로그인과 다른 로그아웃 (ADR 0071) ----
+
+    @Test
+    void SSO_세션이_끝난_뒤의_로그아웃도_그_로그인의_인가_기록을_지우고_모두에_알린다() throws Exception {
+        Browser browser = new Browser();
+        Tokens shop = browser.loginAndExchange(loginId, "password1");
+        Tokens chart = browser.signIn("chartline", CHART_REDIRECT);
+        browser.forgetSession();
+
+        assertThat(location(browser.perform(chartLogout(chart.idToken())))).isEqualTo(CHART_HOME);
+
+        assertThat(authorizations()).isZero();
+        mvc.perform(refresh(shop.refreshToken())).andExpect(status().isBadRequest());
+        assertThat(logoutsOfThisUser()).containsExactlyInAnyOrderElementsOf(everyClient(shop));
+    }
+
+    @Test
+    void 다시_로그인한_뒤_옛_ID_token_으로_로그아웃하면_옛_로그인과_지금_로그인을_모두_끝낸다() throws Exception {
+        Browser browser = new Browser();
+        browser.loginAndExchange(loginId, "password1");
+        Tokens old = browser.signIn("chartline", CHART_REDIRECT);
+        browser.forgetSession();
+        Tokens current = browser.loginAndExchange(loginId, "password1");
+        Tokens otherDevice = new Browser().loginAndExchange(loginId, "password1");
+
+        assertThat(location(browser.perform(chartLogout(old.idToken())))).isEqualTo(CHART_HOME);
+
+        mvc.perform(refresh(current.refreshToken())).andExpect(status().isBadRequest());
+        assertThat(location(browser.perform(authorize(new Pkce())))).isEqualTo("/signin");
+        mvc.perform(refresh(otherDevice.refreshToken())).andExpect(status().isOk());
+        List<String> expected = new java.util.ArrayList<>(everyClient(old));
+        expected.addAll(everyClient(current));
+        assertThat(logoutsOfThisUser()).containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    @Test
+    void 인가_기록이_이미_지워진_ID_token_으로도_로그아웃은_돌아갈_주소로_끝난다() throws Exception {
+        Browser browser = new Browser();
+        browser.loginAndExchange(loginId, "password1");
+        Tokens chart = browser.signIn("chartline", CHART_REDIRECT);
+        jdbc.sql("delete from oauth2_authorization where principal_name = ?")
+                .param(userId.toString())
+                .update();
+
+        assertThat(location(browser.perform(chartLogout(chart.idToken())))).isEqualTo(CHART_HOME);
+        assertThat(location(browser.perform(authorize(new Pkce())))).isEqualTo("/signin");
+    }
+
+    @Test
+    void 다른_회원이_로그인한_브라우저에서_옛_ID_token_으로_로그아웃하면_지금_회원은_그대로다() throws Exception {
+        Browser browser = new Browser();
+        Tokens old = browser.loginAndExchange(loginId, "password1");
+        browser.forgetSession();
+        String other = "x" + loginId.substring(1);
+        signUp.signUp(new SignUpCommand(other, "password1", null, null));
+        Tokens current = browser.loginAndExchange(other, "password1");
+
+        assertThat(location(browser.perform(logout(old.idToken(), "http://localhost:5173/"))))
+                .isEqualTo("http://localhost:5173/");
+
+        mvc.perform(refresh(old.refreshToken())).andExpect(status().isBadRequest());
+        mvc.perform(refresh(current.refreshToken())).andExpect(status().isOk());
+        assertThat(location(browser.perform(authorize(new Pkce())))).startsWith(REDIRECT + "?code=");
+    }
+
+    @Test
+    void 등록하지_않은_주소_고친_토큰_access_token_으로는_로그아웃하지_않고_400() throws Exception {
+        Browser browser = new Browser();
+        Tokens tokens = browser.loginAndExchange(loginId, "password1");
+        String[] parts = tokens.idToken().split("\\.");
+        String forged = parts[0] + "." + parts[1] + "." + new StringBuilder(parts[2]).reverse();
+        String home = "http://localhost:5173/";
+
+        for (MockHttpServletRequestBuilder request : List.of(
+                logout(tokens.idToken(), "https://evil.example/"),
+                // 다른 클라이언트에 등록된 주소
+                logout(tokens.idToken(), CHART_HOME),
+                logout(forged, home),
+                logout(tokens.accessToken(), home),
+                logout("not-a-token", home))) {
+            assertThat(browser.perform(request).getResponse().getStatus()).isEqualTo(400);
+        }
+        mvc.perform(refresh(tokens.refreshToken())).andExpect(status().isOk());
+        assertThat(location(browser.perform(authorize(new Pkce())))).startsWith(REDIRECT + "?code=");
+    }
+
     // ---- helpers ----
+
+    private static MockHttpServletRequestBuilder chartLogout(String idToken) {
+        return logout(idToken, CHART_HOME);
+    }
+
+    private static MockHttpServletRequestBuilder logout(String idToken, String home) {
+        return get(UriComponentsBuilder.fromPath("/connect/logout")
+                .queryParam("id_token_hint", idToken)
+                .queryParam("post_logout_redirect_uri", home)
+                .encode()
+                .build()
+                .toUri());
+    }
+
+    /** 이 로그인이 끝났다는 알림이 클라이언트마다 하나씩 */
+    private List<String> everyClient(Tokens login) throws Exception {
+        String sid = decode(login.idToken()).getClaimAsString("sid");
+        return List.of("gateway-web " + sid, "gateway-admin " + sid, "chartline " + sid);
+    }
 
     /**
      * 이 테스트 사용자에게 온 Back-Channel Logout 을 "클라이언트 sid" 로. logout token 은 auth-service 키로 검증하고
@@ -882,6 +988,11 @@ class OAuthFlowIntegrationTest {
 
         Browser(String forwardedFor) {
             this.forwardedFor = forwardedFor;
+        }
+
+        /** SSO 세션이 끝났다(유휴 30분): 쿠키가 있어도 서버에 세션이 없는 것과 같다 */
+        void forgetSession() {
+            session = null;
         }
 
         MvcResult perform(MockHttpServletRequestBuilder request) throws Exception {

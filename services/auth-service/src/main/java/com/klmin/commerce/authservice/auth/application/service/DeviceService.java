@@ -8,10 +8,6 @@ import com.klmin.commerce.authservice.auth.application.port.out.DevicePort;
 import com.klmin.commerce.authservice.auth.application.port.out.DevicePort.DeviceRecord;
 import com.klmin.commerce.authservice.auth.application.port.out.SsoSessionPort;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -24,6 +20,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
 
 /**
  * 로그인 기기 (후속 5-6). 기기 = SSO 세션. 기기의 인가 기록은 SAS 인가 기록의 {@code device_id} 속성으로 찾는다.
@@ -43,8 +42,12 @@ public class DeviceService implements ManageDevicesUseCase {
     private final BackChannelLogoutService backChannel;
     private final Clock clock;
 
-    public DeviceService(DevicePort devices, SsoSessionPort sessions, AuthorizationRecordPort authorizations,
-                         BackChannelLogoutService backChannel, Clock clock) {
+    public DeviceService(
+            DevicePort devices,
+            SsoSessionPort sessions,
+            AuthorizationRecordPort authorizations,
+            BackChannelLogoutService backChannel,
+            Clock clock) {
         this.devices = devices;
         this.sessions = sessions;
         this.authorizations = authorizations;
@@ -72,10 +75,15 @@ public class DeviceService implements ManageDevicesUseCase {
                 continue;
             }
             Instant lastSeen = latest(device.loginAt(), sessionSeen.orElse(null), tokenSeen);
-            result.add(new DeviceResult(device.deviceId(), device.deviceId().equals(currentDeviceId),
-                    device.userAgent(), device.loginAt(), lastSeen));
+            result.add(new DeviceResult(
+                    device.deviceId(),
+                    device.deviceId().equals(currentDeviceId),
+                    device.userAgent(),
+                    device.loginAt(),
+                    lastSeen));
         }
-        result.sort(Comparator.comparing(DeviceResult::current).reversed()
+        result.sort(Comparator.comparing(DeviceResult::current)
+                .reversed()
                 .thenComparing(DeviceResult::lastSeenAt, Comparator.reverseOrder()));
         return result;
     }
@@ -117,13 +125,21 @@ public class DeviceService implements ManageDevicesUseCase {
     }
 
     @Override
+    public void endLogin(UUID userId, String sid) {
+        devices.findAll(userId).stream()
+                .filter(device -> sid(device.sessionId()).equals(sid))
+                .findFirst()
+                .ifPresentOrElse(device -> end(userId, device), () -> backChannel.loggedOut(userId, sid));
+    }
+
+    @Override
     public Optional<String> sid(UUID userId, String deviceId) {
         return find(userId, deviceId).map(d -> sid(d.sessionId()));
     }
 
     /**
-     * OIDC {@code sid}(SSO 세션 식별자) = SSO 세션 id 의 SHA-256, base64url(패딩 없음). SAS 가 ID token 에 넣는 값과 같은 식이다
-     * (그래야 SAS 의 OIDC 로그아웃이 id_token_hint 의 sid 를 지금 세션과 맞춰 본다). 세션 id 원문(쿠키 값)은 내보내지 않는다
+     * OIDC {@code sid}(SSO 세션 식별자) = SSO 세션 id 의 SHA-256, base64url(패딩 없음). SAS 가 ID token 에 넣는 값과 같은 식이다.
+     * OIDC 로그아웃이 id_token_hint 의 sid 로 기기를 찾는다 (ADR 0071). 세션 id 원문(쿠키 값)은 내보내지 않는다
      */
     static String sid(String sessionId) {
         try {
@@ -135,7 +151,9 @@ public class DeviceService implements ManageDevicesUseCase {
     }
 
     private Optional<DeviceRecord> find(UUID userId, String deviceId) {
-        return devices.findAll(userId).stream().filter(d -> d.deviceId().equals(deviceId)).findFirst();
+        return devices.findAll(userId).stream()
+                .filter(d -> d.deviceId().equals(deviceId))
+                .findFirst();
     }
 
     @Override
@@ -153,7 +171,7 @@ public class DeviceService implements ManageDevicesUseCase {
         int deleted = authorizations.deleteByDevice(principal(userId), device.deviceId());
         sessions.delete(device.sessionId());
         devices.remove(userId, device.deviceId());
-        log.info("다른 기기 로그아웃: 인가 기록 {}건과 SSO 세션 삭제 (userId={})", deleted, userId);
+        log.info("로그인 끝냄: 인가 기록 {}건과 SSO 세션 삭제 (userId={})", deleted, userId);
         backChannel.loggedOut(userId, sid(device.sessionId()));
     }
 

@@ -1,5 +1,8 @@
 package com.klmin.commerce.authservice.auth.application.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.klmin.commerce.authservice.auth.application.DeviceNotFoundException;
 import com.klmin.commerce.authservice.auth.application.port.in.DeviceResult;
 import com.klmin.commerce.authservice.auth.application.port.out.AuthorizationRecordPort;
@@ -8,9 +11,6 @@ import com.klmin.commerce.authservice.auth.application.port.out.DevicePort;
 import com.klmin.commerce.authservice.auth.application.port.out.SsoSessionPort;
 import com.klmin.commerce.authservice.common.error.DomainValidationException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,9 +22,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 class DeviceServiceTest {
 
@@ -37,6 +36,7 @@ class DeviceServiceTest {
     final List<String> deletedSessions = new ArrayList<>();
     /** deviceId → 마지막 토큰 발급 시각 (refresh 가 살아 있는 인가 기록) */
     final Map<String, Instant> liveTokens = new HashMap<>();
+
     final List<String> revokedDevices = new ArrayList<>();
     final List<UUID> extended = new ArrayList<>();
     /** Gateway 에 보낸 Back-Channel Logout: "userId sid" (ADR 0034) */
@@ -56,7 +56,8 @@ class DeviceServiceTest {
 
             @Override
             public List<DeviceRecord> findAll(UUID userId) {
-                return new ArrayList<>(deviceStore.getOrDefault(userId, Map.of()).values());
+                return new ArrayList<>(
+                        deviceStore.getOrDefault(userId, Map.of()).values());
             }
 
             @Override
@@ -119,9 +120,15 @@ class DeviceServiceTest {
                 return true;
             }
         };
-        BackChannelLogoutService logouts = new BackChannelLogoutService(sender,
-                new BackChannelLogoutServiceTest.InMemoryRetries(), Clock.fixed(NOW, ZoneOffset.UTC),
-                new SimpleMeterRegistry(), Duration.ofMinutes(15), Duration.ofSeconds(60), Duration.ofSeconds(30), 50);
+        BackChannelLogoutService logouts = new BackChannelLogoutService(
+                sender,
+                new BackChannelLogoutServiceTest.InMemoryRetries(),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                new SimpleMeterRegistry(),
+                Duration.ofMinutes(15),
+                Duration.ofSeconds(60),
+                Duration.ofSeconds(30),
+                50);
         service = new DeviceService(devices, sessions, authorizations, logouts, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -197,8 +204,9 @@ class DeviceServiceTest {
 
         assertThat(service.logoutOthers(USER, mine)).isEqualTo(2);
         assertThat(deletedSessions).containsExactlyInAnyOrder("s-2", "s-3");
-        assertThat(backChannel).containsExactlyInAnyOrder(USER + " " + DeviceService.sid("s-2"),
-                USER + " " + DeviceService.sid("s-3"));
+        assertThat(backChannel)
+                .containsExactlyInAnyOrder(
+                        USER + " " + DeviceService.sid("s-2"), USER + " " + DeviceService.sid("s-3"));
         assertThat(service.devices(USER, mine)).extracting(DeviceResult::id).containsExactly(mine);
     }
 
@@ -241,6 +249,20 @@ class DeviceServiceTest {
         assertThat(deviceStore.get(USER)).isEmpty();
         // 같은 브라우저의 다른 화면(호스트 방식의 관리자 화면) Gateway 세션도 끝낸다
         assertThat(backChannel).containsExactly(USER + " " + DeviceService.sid("s-mine"));
+    }
+
+    @Test
+    void sid_로_끝낸_로그인은_그_기기만_지우고_기기_기록이_없어도_알린다() {
+        String old = login("s-old", "A");
+        String mine = login("s-mine", "A");
+
+        service.endLogin(USER, DeviceService.sid("s-old"));
+        service.endLogin(USER, "gone");
+
+        assertThat(revokedDevices).containsExactly(old);
+        assertThat(deviceStore.get(USER)).containsOnlyKeys(mine);
+        assertThat(liveSessions).doesNotContainKey("s-old").containsKey("s-mine");
+        assertThat(backChannel).containsExactly(USER + " " + DeviceService.sid("s-old"), USER + " gone");
     }
 
     @Test
