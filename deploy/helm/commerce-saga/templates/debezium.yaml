@@ -37,6 +37,12 @@ spec:
   {{- with .Values.debezium.jvmOptions }}
   jvmOptions: {{- toYaml . | nindent 4 }}
   {{- end }}
+  # 서비스의 startupProbe 처럼 뜨는 데 약 5분까지 준다. Strimzi 에는 startupProbe 가 없어 liveness 를 늦게 시작한다.
+  # 기본값(60초 뒤부터 3번)은 CPU 가 좁은 노드에서 한꺼번에 뜰 때 다 뜨기 전에 재시작시킨다. 준비됐는지는 readiness 가 따로 본다
+  livenessProbe:
+    initialDelaySeconds: 240
+    timeoutSeconds: 10
+    failureThreshold: 6
   template:
     {{- if .Values.externalSecrets.enabled }}
     # 서비스와 같은 이유 (templates/services.yaml)
