@@ -131,6 +131,12 @@ auth:
         backchannel-logout-uri: https://chart.klmin.dev/api/auth/backchannel-logout
         redirect-uris: https://chart.klmin.dev/api/auth/callback
         post-logout-redirect-uris: https://chart.klmin.dev/
+      eodiya:
+        enabled: ${AUTH_EODIYA_ENABLED:false}
+        jwk-set-url: https://eodiya.klmin.dev/api/login/sso/jwks
+        backchannel-logout-uri: https://eodiya.klmin.dev/api/login/sso/logout
+        redirect-uris: https://eodiya.klmin.dev/api/login/sso/callback
+        post-logout-redirect-uris: https://eodiya.klmin.dev/login
     # 토큰에 쇼핑몰 권한(roles)을 넣는 클라이언트. 다른 서비스의 권한은 그 서비스가 따로 둔다 (ADR 0070)
     roles-clients: gateway-web,gateway-admin,scripts
     # 시나리오 스크립트(scripts/lib/auth.sh)가 curl 로 사용자 토큰을 받는 공개 클라이언트 (PKCE, 루프백 redirect, 후속 5-3c).
