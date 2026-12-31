@@ -1,0 +1,18 @@
+# ArgoCD 자체의 설정 (argo-cd Helm 차트 values). scripts/eks-argocd.sh 와 scripts/k8s-argocd.sh(kind) 가 같이 쓴다
+#
+# repo-server: 앱이 한꺼번에 뜨면 노드 CPU 가 모자란다. 차트 기본값은 CPU 요청이 없어 가장 먼저 밀리고, liveness 가 1초 안에
+# 답하지 않으면 실패로 본다 → 살아 있는데도 재시작을 되풀이했고, 그동안 Application 이 Unknown 이 됐다
+repoServer:
+  resources:
+    requests: { cpu: 200m }
+  # 재시작돼 바쁜 노드에서 다시 뜰 때 약 3분까지 기다린다
+  startupProbe:
+    enabled: true
+    timeoutSeconds: 5
+  # 1분 가까이 계속 답이 없을 때만 재시작한다
+  livenessProbe:
+    timeoutSeconds: 10
+    failureThreshold: 6
+  # 하나뿐이라 잠깐 느리다고 Service 에서 빼면 sync 가 멈춘다
+  readinessProbe:
+    timeoutSeconds: 5

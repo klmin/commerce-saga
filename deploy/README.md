@@ -354,6 +354,7 @@ Postgres WAL → Kafka Connect + Debezium → Kafka   (outbox 이벤트 · produ
 | `argocd/apps/values-eks.yaml` | GHCR, 프라이빗 ALB, S3, StorageClass, edge 호스트 방식(`app-eks`·`admin-eks`·`auth-eks.klmin.dev`) |
 | `eks/base`·`eks/infra`·`eks/cdn` | 남는 버킷·역할 / VPC·클러스터 / 앞단 CloudFront (Terraform). **명령 하나로 켜고 끄기: [eks/README.md](eks/README.md)** |
 | `scripts/eks-argocd.sh` | 처음 한 번: AWS Load Balancer Controller·ArgoCD 설치 → root apply → Synced·Healthy 대기. `ARGOCD_DISCORD_WEBHOOK` 을 주면 sync 결과 Discord 알림도 켠다 |
+| `argocd/values.yaml` | ArgoCD 자체의 설정(repo-server 의 CPU 요청·프로브). kind 와 EKS 설치 스크립트가 같이 쓴다 |
 | `argocd/notifications.yaml` | ArgoCD Notifications(배포 완료·sync 실패·Degraded → Discord) 값. 웹훅 URL 은 클러스터 Secret 에만 ([docs/ci-cd.md](../docs/ci-cd.md) "EKS 배포 결과") |
 
 ### 처음 한 번

@@ -95,7 +95,7 @@ echo "== ArgoCD (chart $ARGOCD_CHART_VERSION)"
 # UI 는 밖으로 열지 않는다. kubectl port-forward 로 본다 (아래 안내)
 helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
   --version "$ARGOCD_CHART_VERSION" -n argocd --create-namespace --wait --timeout 8m \
-  --set dex.enabled=false "${notify_args[@]}" \
+  -f deploy/argocd/values.yaml --set dex.enabled=false "${notify_args[@]}" \
   --set 'configs.params.server\.insecure=true' > /dev/null
 
 echo "== root Application (release/eks)"
