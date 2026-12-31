@@ -14,7 +14,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.LockedException;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OidcLogoutEndpointConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,7 +31,6 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
-import org.springframework.security.oauth2.server.authorization.oidc.web.authentication.OidcLogoutAuthenticationSuccessHandler;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
@@ -37,9 +38,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.ExceptionMappingAuthenticationFailureHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
-import org.springframework.security.web.authentication.logout.CompositeLogoutHandler;
-import org.springframework.security.web.authentication.logout.LogoutHandler;
-import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
@@ -76,18 +74,14 @@ public class AuthorizationServerConfig {
     SecurityFilterChain authorizationServerFilterChain(
             HttpSecurity http,
             JWKSource<SecurityContext> jwkSource,
-            LogoutHandler ssoLogoutHandler,
+            Customizer<OidcLogoutEndpointConfigurer> ssoLogout,
             AuthorizationServerSettings settings,
             Function<OidcUserInfoAuthenticationContext, OidcUserInfo> userInfo)
             throws Exception {
-        OidcLogoutAuthenticationSuccessHandler logoutSuccess = new OidcLogoutAuthenticationSuccessHandler();
-        // 인가 기록을 먼저 지우고(로그인 사용자가 필요) 세션을 끝낸다
-        logoutSuccess.setLogoutHandler(
-                new CompositeLogoutHandler(ssoLogoutHandler, new SecurityContextLogoutHandler()));
         http.oauth2AuthorizationServer(as -> {
                     http.securityMatcher(as.getEndpointsMatcher());
                     as.oidc(oidc -> oidc.userInfoEndpoint(endpoint -> endpoint.userInfoMapper(userInfo))
-                            .logoutEndpoint(logout -> logout.logoutResponseHandler(logoutSuccess)));
+                            .logoutEndpoint(ssoLogout));
                 })
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 // 브라우저(HTML)는 로그인 화면으로. 주소는 앱 기준이라 경로 방식에서는 앞 경로가 붙는다
