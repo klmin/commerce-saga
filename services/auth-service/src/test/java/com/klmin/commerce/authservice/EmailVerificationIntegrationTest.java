@@ -310,7 +310,7 @@ class EmailVerificationIntegrationTest {
                         .getResponse()
                         .getStatus())
                 .isEqualTo(202);
-        assertThat(lastMail(email).get("Subject").asString()).isEqualTo("[Orderly] 비밀번호 재설정 안내");
+        assertThat(lastMail(email).get("Subject").asString()).isEqualTo("[klmin.dev] 비밀번호 재설정 안내");
         assertThat(reset(new Session(session.cookie(), "forged"), "123456")
                         .getResponse()
                         .getStatus())

@@ -13,8 +13,6 @@ import com.klmin.commerce.authservice.auth.application.port.out.RateLimitPort;
 import com.klmin.commerce.authservice.auth.domain.EmailAddress;
 import com.klmin.commerce.authservice.auth.domain.EmailCodePurpose;
 import com.klmin.commerce.authservice.auth.domain.VerifiedEmail;
-import org.springframework.stereotype.Service;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -23,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.function.BiFunction;
+import org.springframework.stereotype.Service;
 
 /**
  * 이메일 6자리 코드 인증 (ADR 0044 3절). 코드를 받아 넣었다는 것이 그 메일함을 지금 가진 사람이라는 확인이다.
@@ -38,8 +37,12 @@ public class EmailVerificationService implements SendEmailCodeUseCase {
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
-    public EmailVerificationService(EmailCodePort codes, RateLimitPort limits, MailSenderPort mail,
-                                    EmailVerificationPolicy policy, Clock clock) {
+    public EmailVerificationService(
+            EmailCodePort codes,
+            RateLimitPort limits,
+            MailSenderPort mail,
+            EmailVerificationPolicy policy,
+            Clock clock) {
         this.codes = codes;
         this.limits = limits;
         this.mail = mail;
@@ -55,9 +58,13 @@ public class EmailVerificationService implements SendEmailCodeUseCase {
     @Override
     public void sendSignUpCode(SendEmailCodeCommand command) {
         EmailAddress email = EmailAddress.of(command.email());
-        send(EmailCodePurpose.SIGNUP, email, command.clientIp(), (code, ttl) ->
-                new Mail(email.value(), "[Orderly] 인증 코드 " + code, """
-                        Orderly 가입 인증 코드: %s
+        send(
+                EmailCodePurpose.SIGNUP,
+                email,
+                command.clientIp(),
+                (code, ttl) ->
+                        new Mail(email.value(), "[klmin.dev] 인증 코드 " + code, """
+                        klmin.dev 가입 인증 코드: %s
 
                         %d분 안에 가입 화면에 입력해 주세요.
                         직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다.
@@ -65,7 +72,8 @@ public class EmailVerificationService implements SendEmailCodeUseCase {
     }
 
     /** 코드를 만들어 저장하고 {@code compose}(코드, 수명)가 쓴 메일을 보낸다. 횟수 제한은 용도가 달라도 함께 센다 */
-    void send(EmailCodePurpose purpose, EmailAddress email, String clientIp, BiFunction<String, Duration, Mail> compose) {
+    void send(
+            EmailCodePurpose purpose, EmailAddress email, String clientIp, BiFunction<String, Duration, Mail> compose) {
         if (!policy.enabled()) {
             throw new EmailVerificationDisabledException();
         }

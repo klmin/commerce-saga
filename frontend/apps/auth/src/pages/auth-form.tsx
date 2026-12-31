@@ -1,4 +1,3 @@
-import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
 import { useDocumentTitle } from "@commerce/ui/page";
@@ -6,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { type CsrfToken, useCsrf } from "@/lib/csrf";
 
+import { AccountBrand } from "./account-brand";
 import { LegalLinks } from "./legal-links";
 import { SocialButtons } from "./social-buttons";
 
@@ -53,7 +53,7 @@ export function AuthForm({
       <div className="flex flex-1 flex-col bg-muted/30">
         <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-4 py-8">
           <div className="flex justify-center lg:hidden">
-            <Brand label="계정" labelClassName="bg-primary/10 text-primary" />
+            <AccountBrand />
           </div>
           <Card className="shadow-sm">
             <CardHeader>
@@ -125,7 +125,7 @@ export function AuthForm({
 }
 
 const ASIDE_POINTS = [
-  "한 번 로그인하면 쇼핑 화면과 관리자 화면이 함께 열립니다",
+  "한 번 로그인하면 klmin.dev 의 서비스를 함께 쓸 수 있습니다",
   "어느 기기에서 로그인했는지 보고, 기기별로 로그아웃할 수 있습니다",
   "비밀번호를 여러 번 틀리면 잠시 잠깁니다",
 ] as const;
@@ -134,21 +134,12 @@ const ASIDE_POINTS = [
 function AuthAside() {
   return (
     <aside className="relative hidden w-[44%] max-w-xl flex-col justify-between overflow-hidden bg-gradient-to-br from-violet-700 via-violet-600 to-indigo-700 p-10 text-white lg:flex">
-      <span className="flex items-center gap-2 text-lg font-bold tracking-tight">
-        <span
-          aria-hidden="true"
-          className="flex size-7 items-center justify-center rounded-md bg-white text-sm text-violet-700"
-        >
-          O
-        </span>
-        Orderly
-        <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs font-medium">계정</span>
-      </span>
+      <AccountBrand onDark />
       <div className="flex flex-col gap-6">
         <p className="text-3xl leading-tight font-semibold">
           하나의 계정으로
           <br />
-          쇼핑과 관리를.
+          klmin.dev 의 모든 서비스를.
         </p>
         <ul className="flex flex-col gap-3 text-sm text-violet-100">
           {ASIDE_POINTS.map((point) => (
@@ -159,7 +150,7 @@ function AuthAside() {
           ))}
         </ul>
       </div>
-      <p className="text-xs text-violet-200">Orderly 계정</p>
+      <p className="text-xs text-violet-200">klmin.dev 계정</p>
       {/* 장식용 원 */}
       <div
         aria-hidden="true"
