@@ -544,7 +544,7 @@ spec:
   ports:
     - { name: http, port: 9093, targetPort: http }
 ---
-# 컨슈머 그룹 lag·DLT 적재 (compose 와 같은 exporter). Kafka 가 뜨기 전에는 재시작하다가 붙는다
+# 컨슈머 그룹 lag·DLT 적재 (compose 와 같은 exporter). 첫 연결이 실패하면 바로 종료하므로 Kafka 가 뜰 때까지 기다린다
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -558,6 +558,10 @@ spec:
     metadata:
       labels: {{- include "commerce.labels" (dict "name" "kafka-exporter" "root" $root) | nindent 8 }}
     spec:
+      initContainers:
+        - name: wait-kafka
+          image: {{ $o.kafkaExporter.image }}
+          command: ["sh", "-c", "until nc -z -w 2 {{ include "commerce.kafkaBootstrap" . | replace ":" " " }}; do sleep 2; done"]
       containers:
         - name: kafka-exporter
           image: {{ $o.kafkaExporter.image }}
