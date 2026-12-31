@@ -49,6 +49,8 @@ services:
       AUTH_BOOTSTRAP_ADMIN_LOGIN_ID: orderly_owner
       AUTH_BOOTSTRAP_ADMIN_PASSWORD: ${AUTH_BOOTSTRAP_ADMIN_PASSWORD:-}
       AUTH_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # 같은 계정을 쓰는 다른 서비스 (ADR 0070)
+      AUTH_CHARTLINE_ENABLED: "true"
       # infra/docker-compose.app.yml 의 값 + CloudFront 원본 주소(사이트 설정, ADR 0039). 로그인 잠금이 실제 사용자 IP 로 센다.
       # 연결 주소는 ALB(VPC 10.0.0.0/8) 또는 Docker 게이트웨이(172.16.0.0/12)라 둘 다 이 목록에 있다
       AUTH_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8,127.0.0.1,::1,${CDN_TRUSTED_PROXIES:-}

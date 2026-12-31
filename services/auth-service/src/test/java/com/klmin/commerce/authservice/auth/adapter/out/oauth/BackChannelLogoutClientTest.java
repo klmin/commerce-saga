@@ -1,5 +1,7 @@
 package com.klmin.commerce.authservice.auth.adapter.out.oauth;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -10,11 +12,6 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
-
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -27,8 +24,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 class BackChannelLogoutClientTest {
 
@@ -46,8 +45,9 @@ class BackChannelLogoutClientTest {
         key = new RSAKeyGenerator(2048).keyID("auth-key").generate();
         gateway = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         gateway.createContext("/logout/connect/back-channel/", exchange -> {
-            received.add(exchange.getRequestURI().getPath() + " " + exchange.getRequestHeaders().getFirst("Content-Type")
-                    + " " + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            received.add(exchange.getRequestURI().getPath() + " "
+                    + exchange.getRequestHeaders().getFirst("Content-Type") + " "
+                    + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             exchange.sendResponseHeaders(200, -1);
             exchange.close();
         });
@@ -76,7 +76,8 @@ class BackChannelLogoutClientTest {
         for (String request : received) {
             String clientId = request.substring("/logout/connect/back-channel/".length(), request.indexOf(' '));
             assertThat(request).contains(" application/x-www-form-urlencoded");
-            String token = URLDecoder.decode(request.substring(request.indexOf("logout_token=") + "logout_token=".length()),
+            String token = URLDecoder.decode(
+                    request.substring(request.indexOf("logout_token=") + "logout_token=".length()),
                     StandardCharsets.UTF_8);
             SignedJWT jwt = SignedJWT.parse(token);
             assertThat(jwt.verify(new RSASSAVerifier(key.toRSAPublicKey()))).isTrue();
@@ -94,7 +95,8 @@ class BackChannelLogoutClientTest {
             assertThat(claims.getExpirationTime().toInstant()).isEqualTo(NOW.plus(Duration.ofMinutes(2)));
             assertThat(claims.getClaims()).doesNotContainKey("nonce");
         }
-        assertThat(meters.get("auth.backchannel.logout").tag("result", "ok").counters()).hasSize(2);
+        assertThat(meters.get("auth.backchannel.logout").tag("result", "ok").counters())
+                .hasSize(2);
     }
 
     @Test
@@ -113,10 +115,15 @@ class BackChannelLogoutClientTest {
         gateway.stop(0);
         String uri = "http://localhost:" + gateway.getAddress().getPort() + "/logout/connect/back-channel/gateway-web";
 
-        assertThat(client(Map.of("gateway-web", config(uri))).send("gateway-web", USER, "sid-1")).isFalse();
+        assertThat(client(Map.of("gateway-web", config(uri))).send("gateway-web", USER, "sid-1"))
+                .isFalse();
 
-        assertThat(meters.get("auth.backchannel.logout").tag("client", "gateway-web").tag("result", "failed")
-                .counter().count()).isEqualTo(1);
+        assertThat(meters.get("auth.backchannel.logout")
+                        .tag("client", "gateway-web")
+                        .tag("result", "failed")
+                        .counter()
+                        .count())
+                .isEqualTo(1);
     }
 
     @Test
@@ -126,14 +133,24 @@ class BackChannelLogoutClientTest {
     }
 
     private BackChannelLogoutClient client(Map<String, OAuthClientProperties.Client> clients) {
-        OAuthClientProperties properties = new OAuthClientProperties(new LinkedHashMap<>(clients),
-                Duration.ofMinutes(15), Duration.ofDays(14), null);
-        return new BackChannelLogoutClient(properties, new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key))),
-                ISSUER, Clock.fixed(NOW, ZoneOffset.UTC), meters, Duration.ofSeconds(1), Duration.ofSeconds(2));
+        OAuthClientProperties properties = new OAuthClientProperties(
+                new LinkedHashMap<>(clients), Duration.ofMinutes(15), Duration.ofDays(14), null);
+        return new BackChannelLogoutClient(
+                properties,
+                new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key))),
+                ISSUER,
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                meters,
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(2));
     }
 
     private static OAuthClientProperties.Client config(String backchannelLogoutUri) {
-        return new OAuthClientProperties.Client(List.of("https://example.com/cb"), List.of(),
-                "http://gateway:8000/bff/jwks", backchannelLogoutUri);
+        return new OAuthClientProperties.Client(
+                true,
+                List.of("https://example.com/cb"),
+                List.of(),
+                "http://gateway:8000/bff/jwks",
+                backchannelLogoutUri);
     }
 }
