@@ -27,6 +27,12 @@ public interface ManageDevicesUseCase {
     void loggedOut(UUID userId, String deviceId);
 
     /**
+     * 지금 브라우저의 SSO 세션이 아닌 로그인을 OIDC {@code sid} 로 끝낸다 (ADR 0071). 기기 기록이 이미 없어도 서비스에는 알린다:
+     * 서비스의 세션이 우리 기록보다 오래 남을 수 있다
+     */
+    void endLogin(UUID userId, String sid);
+
+    /**
      * 이 기기의 OIDC {@code sid}(SSO 세션 id 해시, ADR 0034). ID token 에 넣어 Gateway 가 로그인 세션을 기억하고,
      * 로그아웃 때 같은 값으로 알린다 @return 기기 기록이 없으면 비어 있음
      */
