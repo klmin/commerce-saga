@@ -149,6 +149,7 @@ class SessionStoreUnavailableTest {
         String token = sign(
                 new JWTClaimsSet.Builder()
                         .subject("01900000-0000-7000-8001-000000000061")
+                        .audience("scripts")
                         .claim("roles", List.of("USER"))
                         .claim("sid", "sid-1"),
                 JOSEObjectType.JWT);
