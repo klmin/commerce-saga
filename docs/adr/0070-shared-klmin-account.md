@@ -23,11 +23,11 @@
 
 ## 서비스 붙이기
 
-첫 서비스는 차트라인(`chart.klmin.dev`)이다. `auth.oauth.clients` 에 항목을 더하고 그 서비스가 있는 환경에서만 `enabled` 로 켠다(로컬·CI·EKS 는 꺼짐).
+지금 붙인 서비스는 차트라인(`chart.klmin.dev`)과 eodiya(`eodiya.klmin.dev`)다. `auth.oauth.clients` 에 항목을 더하고 그 서비스가 있는 환경에서만 `enabled` 로 켠다(로컬·CI·EKS 는 꺼짐).
 
 - 방식은 쇼핑몰과 같다: 인가 코드 + PKCE, `private_key_jwt`, `scope` 는 `openid`. 서버가 따로라 공개키와 로그아웃 알림은 공개 HTTPS 주소로 주고받는다
 - `roles` 는 쇼핑몰 클라이언트(`auth.oauth.roles-clients`)의 토큰에만 넣는다
-- 순서: 그 서비스가 공개키 주소를 연다 → 등록해 배포한다 → 실제 로그인을 확인한다
+- 순서: 등록과 그 서비스의 배포는 어느 쪽이 먼저여도 된다. 공개키는 그 서비스가 토큰을 받을 때 읽는다. 둘 다 끝나면 실제 로그인을 확인한다. 등록만 된 동안 그 서비스로 가는 로그아웃 알림은 실패하고 약 15분 뒤 그만둔다(로그아웃은 성공한다)
 - 껐다고 이미 등록된 행이 지워지지는 않는다. 급히 끊을 때는 `oauth2_registered_client` 에서 지운다
 
 ## 남는 것
