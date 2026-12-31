@@ -594,7 +594,8 @@ class OAuthFlowIntegrationTest {
         String phoneSid = decode(phoneTokens.idToken()).getClaimAsString("sid");
         assertThat(phoneSid).isNotEqualTo(decode(laptopTokens.idToken()).getClaimAsString("sid"));
         assertThat(logoutsOfThisUser())
-                .containsExactlyInAnyOrder("gateway-web " + phoneSid, "gateway-admin " + phoneSid);
+                .containsExactlyInAnyOrder(
+                        "gateway-web " + phoneSid, "gateway-admin " + phoneSid, "chartline " + phoneSid);
     }
 
     @Test
@@ -633,7 +634,12 @@ class OAuthFlowIntegrationTest {
         String sid2 = decode(other2.idToken()).getClaimAsString("sid");
         assertThat(logoutsOfThisUser())
                 .containsExactlyInAnyOrder(
-                        "gateway-web " + sid1, "gateway-admin " + sid1, "gateway-web " + sid2, "gateway-admin " + sid2);
+                        "gateway-web " + sid1,
+                        "gateway-admin " + sid1,
+                        "chartline " + sid1,
+                        "gateway-web " + sid2,
+                        "gateway-admin " + sid2,
+                        "chartline " + sid2);
     }
 
     @Test
@@ -696,7 +702,37 @@ class OAuthFlowIntegrationTest {
         // 우리가 넣은 sid 로도 SAS 가 id_token_hint 를 받았고(위 로그아웃이 됐다), 같은 브라우저의 다른 화면도 끝내게 알렸다
         String laptopSid = decode(laptopTokens.idToken()).getClaimAsString("sid");
         assertThat(logoutsOfThisUser())
-                .containsExactlyInAnyOrder("gateway-web " + laptopSid, "gateway-admin " + laptopSid);
+                .containsExactlyInAnyOrder(
+                        "gateway-web " + laptopSid, "gateway-admin " + laptopSid, "chartline " + laptopSid);
+    }
+
+    /** 같은 계정을 쓰는 다른 서비스 (ADR 0070) */
+    @Test
+    void 쇼핑몰에_로그인한_브라우저는_차트라인에_바로_로그인되고_토큰에_roles_가_없으며_로그아웃은_모두에_알린다() throws Exception {
+        String redirect = "https://chart.klmin.dev/api/auth/callback";
+        Browser browser = new Browser();
+        browser.loginAndExchange(loginId, "password1");
+        Tokens tokens = browser.signIn("chartline", redirect);
+
+        Jwt id = decode(tokens.idToken());
+        assertThat(id.getSubject()).isEqualTo(userId.toString());
+        assertThat(id.getAudience()).containsExactly("chartline");
+        assertThat(id.hasClaim("roles")).isFalse();
+        Jwt access = decode(tokens.accessToken());
+        // 쇼핑몰 API 는 이 aud 를 거절한다 (ADR 0069)
+        assertThat(access.getAudience()).containsExactly("chartline");
+        assertThat(access.hasClaim("roles")).isFalse();
+
+        MvcResult logout = browser.perform(get(UriComponentsBuilder.fromPath("/connect/logout")
+                .queryParam("id_token_hint", tokens.idToken())
+                .queryParam("post_logout_redirect_uri", "https://chart.klmin.dev/")
+                .encode()
+                .build()
+                .toUri()));
+        assertThat(location(logout)).isEqualTo("https://chart.klmin.dev/");
+        String sid = id.getClaimAsString("sid");
+        assertThat(logoutsOfThisUser())
+                .containsExactlyInAnyOrder("gateway-web " + sid, "gateway-admin " + sid, "chartline " + sid);
     }
 
     @Test
@@ -769,10 +805,14 @@ class OAuthFlowIntegrationTest {
 
     // SAS 는 GET 인가 요청의 값을 쿼리 문자열에서 읽는다
     static MockHttpServletRequestBuilder authorize(Pkce pkce) {
+        return authorize(pkce, CLIENT, REDIRECT);
+    }
+
+    static MockHttpServletRequestBuilder authorize(Pkce pkce, String client, String redirect) {
         URI uri = UriComponentsBuilder.fromPath("/oauth2/authorize")
                 .queryParam("response_type", "code")
-                .queryParam("client_id", CLIENT)
-                .queryParam("redirect_uri", REDIRECT)
+                .queryParam("client_id", client)
+                .queryParam("redirect_uri", redirect)
                 .queryParam("scope", "openid")
                 .queryParam("state", "st-" + UUID.randomUUID())
                 .queryParam("code_challenge", pkce.challenge())
@@ -882,19 +922,29 @@ class OAuthFlowIntegrationTest {
             String saved = location(loggedIn);
             assertThat(saved).startsWith("http://localhost/oauth2/authorize");
 
-            MvcResult authorized = perform(get(URI.create(saved)).accept(MediaType.TEXT_HTML));
-            String callback = location(authorized);
-            assertThat(callback).startsWith(REDIRECT + "?code=");
+            return exchange(get(URI.create(saved)).accept(MediaType.TEXT_HTML), pkce, CLIENT, REDIRECT);
+        }
+
+        /** 이미 로그인한 브라우저로 다른 클라이언트에 로그인한다 (SSO) */
+        Tokens signIn(String client, String redirect) throws Exception {
+            Pkce pkce = new Pkce();
+            return exchange(authorize(pkce, client, redirect), pkce, client, redirect);
+        }
+
+        private Tokens exchange(MockHttpServletRequestBuilder authorize, Pkce pkce, String client, String redirect)
+                throws Exception {
+            String callback = location(perform(authorize));
+            assertThat(callback).startsWith(redirect + "?code=");
             String code = UriComponentsBuilder.fromUriString(callback)
                     .build()
                     .getQueryParams()
                     .getFirst("code");
 
             JsonNode token = json(mvc.perform(post("/oauth2/token")
-                            .with(ClientAssertions.clientAssertion(CLIENT, ISSUER))
+                            .with(ClientAssertions.clientAssertion(client, ISSUER))
                             .param("grant_type", "authorization_code")
                             .param("code", java.net.URLDecoder.decode(code, StandardCharsets.UTF_8))
-                            .param("redirect_uri", REDIRECT)
+                            .param("redirect_uri", redirect)
                             .param("code_verifier", pkce.verifier()))
                     .andExpect(status().isOk())
                     .andReturn());

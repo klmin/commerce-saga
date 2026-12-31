@@ -4,6 +4,10 @@ import com.klmin.commerce.authservice.auth.application.InvalidCredentialsExcepti
 import com.klmin.commerce.authservice.auth.application.port.in.AuthenticatedUserResult;
 import com.klmin.commerce.authservice.auth.application.port.in.ManageDevicesUseCase;
 import com.klmin.commerce.authservice.auth.application.port.in.TokenClaimsUseCase;
+import java.util.ArrayList;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -14,11 +18,9 @@ import org.springframework.security.oauth2.server.authorization.token.JwtEncodin
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.UUID;
-
 /**
  * SAS 가 만드는 access token·ID token 에 {@code roles} 를 넣는다 (ADR 0017, 클레임은 ADR 0008 과 같다).
+ * {@code roles} 는 쇼핑몰 권한이라 쇼핑몰 클라이언트({@code auth.oauth.roles-clients})의 토큰에만 넣는다 (ADR 0070).
  * {@code sub} 는 principal 이름(= userId 의 UUID 문자열, {@link PasswordAuthenticationProvider}) 그대로다.
  * <p>
  * 역할은 로그인 때 값이 아니라 <b>토큰을 만들 때마다 DB 에서</b> 읽는다. refresh 로 새 토큰을 받을 때 역할 변경이 반영되고,
@@ -40,16 +42,22 @@ class UserClaimsTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCont
 
     private final TokenClaimsUseCase useCase;
     private final ManageDevicesUseCase devices;
+    private final Set<String> rolesClients;
 
-    UserClaimsTokenCustomizer(TokenClaimsUseCase useCase, ManageDevicesUseCase devices) {
+    UserClaimsTokenCustomizer(
+            TokenClaimsUseCase useCase,
+            ManageDevicesUseCase devices,
+            @Value("${auth.oauth.roles-clients}") Set<String> rolesClients) {
         this.useCase = useCase;
         this.devices = devices;
+        this.rolesClients = rolesClients;
     }
 
     @Override
     public void customize(JwtEncodingContext context) {
         boolean accessToken = OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType());
-        boolean idToken = OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue());
+        boolean idToken =
+                OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue());
         if (!accessToken && !idToken) {
             return;
         }
@@ -60,12 +68,17 @@ class UserClaimsTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCont
         try {
             user = useCase.currentClaims(userId);
         } catch (InvalidCredentialsException e) {
-            throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT,
-                    "사용할 수 없는 계정", null));
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT, "사용할 수 없는 계정", null));
         }
-        // 변경 가능한 ArrayList 로: SAS 는 토큰 클레임을 인가 기록(JSON)에 저장하고 다시 읽는데, 역직렬화 허용 목록에
-        // List.of 계열(ImmutableCollections)은 없다
-        context.getClaims().claim("roles", new ArrayList<>(user.roles().stream().sorted().toList()));
+        if (rolesClients.contains(context.getRegisteredClient().getClientId())) {
+            // 변경 가능한 ArrayList 로: SAS 는 토큰 클레임을 인가 기록(JSON)에 저장하고 다시 읽는데, 역직렬화 허용 목록에
+            // List.of 계열(ImmutableCollections)은 없다
+            context.getClaims()
+                    .claim(
+                            "roles",
+                            new ArrayList<>(user.roles().stream().sorted().toList()));
+        }
         if (idToken) {
             if (user.loginId() != null) {
                 context.getClaims().claim(StandardClaimNames.PREFERRED_USERNAME, user.loginId());
@@ -75,7 +88,8 @@ class UserClaimsTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCont
         if (context.getAuthorization() != null) {
             String deviceId = context.getAuthorization().getAttribute(DeviceTaggingAuthorizationService.ATTRIBUTE);
             if (deviceId != null) {
-                devices.sid(userId, deviceId).ifPresent(sid -> context.getClaims().claim("sid", sid));
+                devices.sid(userId, deviceId)
+                        .ifPresent(sid -> context.getClaims().claim("sid", sid));
             }
         }
     }
