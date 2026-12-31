@@ -1,4 +1,3 @@
-import { Brand } from "@commerce/ui/brand";
 import { Button } from "@commerce/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@commerce/ui/card";
 import { useDocumentTitle } from "@commerce/ui/page";
@@ -20,6 +19,7 @@ import { sendAccountCode } from "@/lib/email-code";
 import { linkError } from "@/lib/messages";
 import { providerName } from "@/lib/social-providers";
 
+import { AccountBrand } from "./account-brand";
 import { EmailCodeFields } from "./email-code-fields";
 import { Field } from "./fields";
 
@@ -129,7 +129,7 @@ export function AccountPage({
   return (
     <div className="flex min-h-svh flex-1 flex-col bg-muted/30">
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-8">
-        <Brand label="계정" labelClassName="bg-primary/10 text-primary" />
+        <AccountBrand />
         <h1 className="text-xl font-semibold">내 계정</h1>
         {state.status === "loading" && (
           <p className="text-sm text-muted-foreground">불러오는 중…</p>

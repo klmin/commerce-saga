@@ -1,8 +1,8 @@
 import { Brand } from "@commerce/ui/brand";
-import { PrivacyPolicy, TermsOfService } from "@commerce/ui/legal";
 import { Page } from "@commerce/ui/page";
 import { Link, Outlet } from "react-router";
 
+import { PrivacyPolicy, TermsOfService } from "@/components/legal-documents";
 import { LegalLinks } from "@/components/legal-links";
 
 /** 로그인하지 않아도 보는 화면의 틀. 지금 사용자를 확인하지 않는다(확인하면 로그인으로 넘어간다) */
