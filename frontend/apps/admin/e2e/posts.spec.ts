@@ -19,8 +19,8 @@ test("관리자가 올린 배너가 홈에 보이고, 끄면 사라진다", asyn
   const form = page.getByRole("form", { name: "게시물 올리기" });
   await choosePlacement(form, "홈 배너");
   await form.getByLabel("제목").fill(title);
-  // 다른 사이트로는 보낼 수 없다
-  await form.getByLabel("누르면 갈 주소").fill("https://example.com");
+  // 다른 사이트는 https 만 된다
+  await form.getByLabel("누르면 갈 주소").fill("http://example.com");
   await form.getByRole("button", { name: "올리기" }).click();
   await expect(form.getByRole("alert")).toContainText("이 사이트의 경로");
   await form.getByLabel("누르면 갈 주소").fill("/events");

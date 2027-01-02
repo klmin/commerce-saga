@@ -121,12 +121,12 @@ class PostControllerTest {
     }
 
     @Test
-    void 다른_사이트로_가는_배너는_400() throws Exception {
+    void 규칙에_맞지_않는_배너_주소는_400() throws Exception {
         mvc.perform(put("/admin/posts/{id}", ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BANNER.formatted("//example.com"))
                         .with(as("ADMIN")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("주소는 /로 시작하는 이 사이트의 경로여야 합니다."));
+                .andExpect(jsonPath("$.detail").value("주소는 /로 시작하는 이 사이트의 경로나 https://로 시작하는 주소여야 합니다."));
     }
 }
