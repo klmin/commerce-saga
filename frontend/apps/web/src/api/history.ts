@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { api } from "@commerce/bff/api";
+import { api, apiIfSignedIn } from "@commerce/bff/api";
 
 const payment = z.object({
   paymentId: z.string(),
@@ -43,6 +43,8 @@ const notification = z.object({
   type: z.string(),
   message: z.string(),
   createdAt: z.string(),
+  // 읽은 시각. null 이면 안 읽음, 없으면(배포 중인 옛 서버) 모름
+  readAt: z.string().nullish(),
 });
 
 export type Notification = z.infer<typeof notification>;
@@ -50,10 +52,31 @@ export type Notification = z.infer<typeof notification>;
 export const NOTIFICATIONS_PAGE_SIZE = 20;
 
 /** 내 알림 (최신순). 다음 쪽은 마지막 id(UUIDv7, id 순 = 시간 순)를 before 로 */
-export async function myNotifications(before?: string): Promise<Notification[]> {
-  const params = new URLSearchParams({ size: String(NOTIFICATIONS_PAGE_SIZE) });
+export async function myNotifications(
+  before?: string,
+  size = NOTIFICATIONS_PAGE_SIZE,
+): Promise<Notification[]> {
+  const params = new URLSearchParams({ size: String(size) });
   if (before) {
     params.set("before", before);
   }
   return z.array(notification).parse(await api<unknown>(`/api/notifications/me?${params}`));
+}
+
+/** 안 읽은 알림 개수. 뒤에서 저절로 다시 읽으므로, 세션이 끝났어도 보던 화면을 로그인으로 넘기지 않고 0 으로 본다 */
+export async function unreadNotificationCount(): Promise<number> {
+  const body = await apiIfSignedIn<unknown>("/api/notifications/me/unread-count");
+  return body === null ? 0 : z.object({ count: z.number().int() }).parse(body).count;
+}
+
+/** 알림 하나를 읽음으로 (이미 읽었어도 된다) */
+export async function readNotification(id: string): Promise<void> {
+  await api<unknown>(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "PUT" });
+}
+
+/** 모두 읽음. 화면에 보인 가장 최근 알림까지만이라, 그사이 새로 온 알림은 안 읽음으로 남는다 */
+export async function readAllNotifications(lastId: string): Promise<void> {
+  await api<unknown>(`/api/notifications/me/read?${new URLSearchParams({ lastId })}`, {
+    method: "PUT",
+  });
 }
