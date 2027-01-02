@@ -195,21 +195,15 @@ export function SiteHeader() {
   const me = useMe();
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:flex-nowrap">
+      <div className="relative mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:flex-nowrap">
         <Link to="/">
           <Brand />
         </Link>
         <HeaderSearch />
         {me.data && (
-          // 좁은 화면에서는 로고 줄의 오른쪽 끝, 메뉴는 다음 줄
-          <div className="mr-2 ml-auto md:-mr-1">
-            <NotificationBell />
-          </div>
-        )}
-        {me.data && (
           <nav
             aria-label="내 메뉴"
-            className="ml-auto flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 md:ml-0 max-[359px]:[&_[data-slot]]:px-1 min-[360px]:max-sm:[&_[data-slot]]:px-2"
+            className="ml-auto flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-[359px]:[&_[data-slot]]:px-1 min-[360px]:max-sm:[&_[data-slot]]:px-2"
           >
             <CartLink />
             <Button variant="ghost" size="sm" asChild>
@@ -218,6 +212,10 @@ export function SiteHeader() {
               </NavLink>
             </Button>
             <AccountMenu devicesUrl={me.data.devicesUrl} accountUrl={me.data.accountUrl} />
+            {/* 좁은 화면에서는 메뉴가 다음 줄이라 로고 줄의 오른쪽 끝에 둔다 */}
+            <div className="max-sm:absolute max-sm:top-2.5 max-sm:right-6 sm:mr-5 lg:mr-3">
+              <NotificationBell />
+            </div>
             <span
               className="hidden px-2 text-sm text-muted-foreground lg:inline"
               title={me.data.userId}
