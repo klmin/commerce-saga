@@ -71,6 +71,16 @@ it("하나를 닫으면 다음 것이 뜨고, 주소가 있을 때만 자세히 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("다른 사이트로 가는 자세히 보기는 도메인을 보이고 새 창으로 연다", async () => {
+  vi.mocked(fetch).mockResolvedValue(
+    Response.json([popup(1, "차트라인", "https://chart.klmin.dev/")]),
+  );
+  open();
+  const link = await screen.findByRole("link", { name: /^자세히 보기\s*chart\.klmin\.dev/ });
+  expect(link).toHaveAttribute("href", "https://chart.klmin.dev/");
+  expect(link).toHaveAttribute("target", "_blank");
+});
+
 it("닫기는 새로 열면 다시 뜨고, 오늘 하루 보지 않기는 한국의 자정이 지나야 다시 뜬다", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T14:59:00Z") });
   open();

@@ -232,7 +232,7 @@ function PostFields({ post }: { post?: AdminPost }) {
         <Labeled
           key={placement}
           label="누르면 갈 주소"
-          hint={`이 사이트의 경로. 예: /events, /?category=digital${placement === "POPUP" ? ". 비우면 자세히 보기 버튼이 없습니다." : ""}`}
+          hint={`이 사이트의 경로(/events, /?category=digital)나 https://로 시작하는 다른 사이트 주소. 다른 사이트는 새 창으로 열립니다${placement === "POPUP" ? ". 비우면 자세히 보기 버튼이 없습니다." : ""}`}
         >
           {(id) => (
             <Input

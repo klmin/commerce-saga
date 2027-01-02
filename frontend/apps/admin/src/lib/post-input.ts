@@ -53,6 +53,11 @@ function startOfKstDay(day: string): number {
   return Date.parse(`${day}T00:00:00+09:00`);
 }
 
+const LINK_MAX_LENGTH = 200;
+// 서버(PostContent)와 같은 규칙: 이 사이트의 경로나 다른 사이트의 https 주소
+const LINK =
+  /^(?:\/(?!\/)[^\s\\]*|https:\/\/(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]+(?:[/?#][^\s\\]*)?)$/;
+
 /**
  * 기간은 날로 받는다: 첫날 0시부터 마지막 날이 끝날 때까지.
  * 고칠 때(current) 날을 바꾸지 않았으면 원래 시각을 그대로 둔다
@@ -76,9 +81,13 @@ export function parsePostInput(
   // 팝업은 주소가 없어도 된다
   if (
     (banner || (placement === "POPUP" && linkPath)) &&
-    !/^\/(?!\/)[^\s\\]{0,199}$/.test(linkPath)
+    (linkPath.length > LINK_MAX_LENGTH || !LINK.test(linkPath))
   ) {
-    return { ok: false, error: "누르면 갈 주소는 /로 시작하는 이 사이트의 경로로 입력하세요." };
+    return {
+      ok: false,
+      error:
+        "누르면 갈 주소는 /로 시작하는 이 사이트의 경로나 https://로 시작하는 주소로 입력하세요.",
+    };
   }
   const sortOrder = text("sortOrder");
   if (!/^\d{1,3}$/.test(sortOrder)) {

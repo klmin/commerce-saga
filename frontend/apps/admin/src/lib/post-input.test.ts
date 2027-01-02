@@ -82,13 +82,27 @@ describe("게시물 입력", () => {
     });
   });
 
+  it.each(["https://example.com", "https://chart.klmin.dev/a?b=c#d"])(
+    "배너와 팝업은 다른 사이트 %s 로도 보낸다",
+    (linkPath) => {
+      for (const placement of ["HOME_BANNER", "POPUP"]) {
+        expect(parsePostInput(form({ placement, linkPath }))).toMatchObject({
+          ok: true,
+          value: { linkPath },
+        });
+      }
+    },
+  );
+
   it.each([
     [{ placement: "NOTICE", description: "가".repeat(1_001) }, /설명/],
-    [{ placement: "POPUP", linkPath: "https://example.com" }, /주소/],
+    [{ placement: "POPUP", linkPath: "http://example.com" }, /주소/],
     [{ title: " " }, /제목/],
     [{ title: "가".repeat(61) }, /제목/],
     [{ description: "가".repeat(301) }, /설명/],
-    [{ placement: "HOME_BANNER", linkPath: "https://example.com" }, /주소/],
+    [{ placement: "HOME_BANNER", linkPath: "javascript:alert(1)" }, /주소/],
+    [{ placement: "HOME_BANNER", linkPath: "https://example.com@evil.com" }, /주소/],
+    [{ placement: "HOME_BANNER", linkPath: `https://example.com/${"a".repeat(181)}` }, /주소/],
     [{ placement: "HOME_BANNER", linkPath: "//example.com" }, /주소/],
     [{ placement: "HOME_BANNER", linkPath: "/\\example.com" }, /주소/],
     [{ sortOrder: "1000" }, /순서/],
