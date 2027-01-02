@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
  * 게시물 내용 (ADR 0059). 만들 때와 고칠 때 같은 규칙으로 검사한다. 보이는 기간은 [startsAt, endsAt)
  *
  * @param couponId 이벤트에서 줄 쿠폰. 이벤트만, 없어도 된다
- * @param linkPath 누르면 갈 이 사이트의 경로. 배너는 꼭 있어야 하고 팝업은 없어도 된다
+ * @param linkPath 누르면 갈 이 사이트의 경로나 다른 사이트의 https 주소. 배너는 꼭 있어야 하고 팝업은 없어도 된다
  * @param tone     배너 배경색. 배너만, 꼭 있어야 한다
  */
 public record PostContent(
@@ -30,8 +30,12 @@ public record PostContent(
 
     public static final int MAX_SORT_ORDER = 999;
 
-    // 이 사이트 안의 경로만. "//다른주소"와 "/\\다른주소"는 브라우저가 다른 사이트로 읽는다
-    private static final Pattern LINK_PATH = Pattern.compile("/(?!/)[^\\s\\\\]{0,199}");
+    public static final int LINK_MAX_LENGTH = 200;
+
+    // 이 사이트의 경로나 다른 사이트의 https 주소. "//다른주소"와 "/\\다른주소"는 경로처럼 보여도 브라우저가 다른 사이트로
+    // 읽고, "https://믿는곳@다른곳"은 도메인을 속일 수 있어 받지 않는다
+    private static final Pattern LINK = Pattern.compile(
+            "/(?!/)[^\\s\\\\]*" + "|https://(?:[A-Za-z0-9-]+\\.)+[A-Za-z][A-Za-z0-9-]+(?:[/?#][^\\s\\\\]*)?");
 
     /** @throws DomainValidationException 규칙 위반 (400) */
     public PostContent {
@@ -66,8 +70,8 @@ public record PostContent(
             if (placement != Placement.HOME_BANNER && placement != Placement.POPUP) {
                 throw new DomainValidationException("주소는 배너와 팝업에만 둡니다.");
             }
-            if (!LINK_PATH.matcher(linkPath).matches()) {
-                throw new DomainValidationException("주소는 /로 시작하는 이 사이트의 경로여야 합니다.");
+            if (linkPath.length() > LINK_MAX_LENGTH || !LINK.matcher(linkPath).matches()) {
+                throw new DomainValidationException("주소는 /로 시작하는 이 사이트의 경로나 https://로 시작하는 주소여야 합니다.");
             }
         }
     }

@@ -65,9 +65,10 @@ class PostContentTest {
     }
 
     @Test
-    void 팝업은_주소가_없어도_되지만_있으면_이_사이트_안이다() {
+    void 팝업은_주소가_없어도_되고_있으면_배너와_같은_규칙이다() {
         assertThat(popup(null).linkPath()).isNull();
         assertThat(popup("/events").linkPath()).isEqualTo("/events");
+        assertThat(popup("https://example.com").linkPath()).isEqualTo("https://example.com");
 
         invalid(() -> popup("//example.com"));
         invalid(() -> new PostContent(Placement.POPUP, "팝업", "", null, null, BannerTone.BLUE, 0, START, END));
@@ -79,16 +80,47 @@ class PostContentTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/events", "/?category=digital", "/products/1"})
-    void 배너는_이_사이트_안으로만_보낸다(String path) {
+    @ValueSource(
+            strings = {
+                "/",
+                "/events",
+                "/?category=digital",
+                "/products/1",
+                "https://example.com",
+                "https://chart.klmin.dev/a?b=c#d"
+            })
+    void 배너는_이_사이트의_경로나_https_주소로_보낸다(String path) {
         assertThat(banner(path).linkPath()).isEqualTo(path);
     }
 
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"", "events", "https://example.com", "//example.com", "/\\example.com", "/a b"})
-    void 다른_사이트나_이상한_주소는_거절한다(String path) {
+    @ValueSource(
+            strings = {
+                "",
+                "events",
+                "//example.com",
+                "/\\example.com",
+                "/a b",
+                "http://example.com",
+                "javascript:alert(1)",
+                "https://",
+                "https://localhost",
+                "https://example.com@evil.com",
+                "https://example.com:8443",
+                "https://example.com\\@evil.com"
+            })
+    void 이상한_주소는_거절한다(String path) {
         invalid(() -> banner(path));
+    }
+
+    @Test
+    void 주소는_200자까지다() {
+        String site = "https://example.com/";
+        assertThat(banner(site + "a".repeat(200 - site.length())).linkPath()).hasSize(200);
+
+        invalid(() -> banner(site + "a".repeat(201 - site.length())));
+        invalid(() -> banner("/" + "a".repeat(200)));
     }
 
     private static void invalid(org.assertj.core.api.ThrowableAssert.ThrowingCallable content) {
