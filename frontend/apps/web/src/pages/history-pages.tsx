@@ -12,14 +12,20 @@ import {
   PAYMENTS_PAGE_SIZE,
 } from "@/api/history";
 import { myPointBalance, myPointHistory, POINT_HISTORY_PAGE_SIZE } from "@/api/points";
-import { productNames } from "@/api/products";
 import { CursorNav } from "@/components/cursor-nav";
 import { RestockSubscriptions } from "@/components/restock-subscriptions";
 import { LoadError, Page, Section } from "@commerce/ui/page";
 import { ListSkeleton, ValueSkeleton } from "@commerce/ui/skeletons";
 import { ToneBadge } from "@/components/tone-badge";
+import { UnreadDot } from "@/components/unread-dot";
+import {
+  NOTIFICATIONS,
+  useNotificationProductNames,
+  useReadNotifications,
+} from "@/hooks/use-notifications";
 import { uuidCursor } from "@/lib/history/cursor";
 import {
+  isUnread,
   notificationLink,
   notificationTypeLabel,
   paymentStatusLabel,
@@ -228,12 +234,23 @@ export function PaymentsPage() {
   );
 }
 
-function NotificationItem({ n, productTitle }: { n: Notification; productTitle?: string }) {
+function NotificationItem({
+  n,
+  productTitle,
+  onRead,
+}: {
+  n: Notification;
+  productTitle?: string;
+  onRead: () => void;
+}) {
   const body = (
     <>
       <div className="flex flex-1 flex-col">
         {productTitle && <span className="font-medium">{productTitle}</span>}
-        <span>{n.message}</span>
+        <span className={cn(isUnread(n) && "font-semibold")}>
+          {isUnread(n) && <UnreadDot />}
+          {n.message}
+        </span>
         <span className="text-sm text-muted-foreground">{formatTime(n.createdAt)}</span>
       </div>
       <ToneBadge {...notificationTypeLabel(n.type)} />
@@ -241,7 +258,7 @@ function NotificationItem({ n, productTitle }: { n: Notification; productTitle?:
   );
   const to = notificationLink(n);
   return to ? (
-    <Link to={to} className="flex items-center gap-4 py-3 hover:bg-muted/50">
+    <Link to={to} onClick={onRead} className="flex items-center gap-4 py-3 hover:bg-muted/50">
       {body}
     </Link>
   ) : (
@@ -253,18 +270,11 @@ export function NotificationsPage() {
   const [params] = useSearchParams();
   const before = uuidCursor(params.get("before") ?? undefined);
   const notifications = useQuery({
-    queryKey: ["notifications", before],
+    queryKey: [...NOTIFICATIONS, "page", before],
     queryFn: () => myNotifications(before),
   });
-  // 재입고 알림의 상품 이름 (notification 은 상품 이름을 모른다, ADR 0026)
-  const productIds = [
-    ...new Set((notifications.data ?? []).flatMap((n) => (n.productId ? [n.productId] : []))),
-  ];
-  const names = useQuery({
-    queryKey: ["product-names", productIds],
-    queryFn: () => productNames(productIds),
-    enabled: productIds.length > 0,
-  });
+  const names = useNotificationProductNames(notifications.data);
+  const { read } = useReadNotifications();
   return (
     <Page title="알림">
       <Section title="알림">
@@ -285,6 +295,7 @@ export function NotificationsPage() {
                     <NotificationItem
                       n={n}
                       productTitle={n.productId ? productName(n.productId, names.data) : undefined}
+                      onRead={() => read(n)}
                     />
                   </li>
                 ))}

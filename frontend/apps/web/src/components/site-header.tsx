@@ -17,6 +17,7 @@ import { useEffect, useRef } from "react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { getCart } from "@/api/cart";
+import { NotificationBell } from "@/components/notification-bell";
 import { categoryUrl, headerSearchUrl } from "@/lib/search";
 import { useCategories } from "@/hooks/use-categories";
 
@@ -200,7 +201,16 @@ export function SiteHeader() {
         </Link>
         <HeaderSearch />
         {me.data && (
-          <nav aria-label="내 메뉴" className="ml-auto flex items-center gap-1">
+          // 좁은 화면에서는 로고 줄의 오른쪽 끝, 메뉴는 다음 줄
+          <div className="mr-2 ml-auto md:-mr-1">
+            <NotificationBell />
+          </div>
+        )}
+        {me.data && (
+          <nav
+            aria-label="내 메뉴"
+            className="ml-auto flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 md:ml-0 max-[359px]:[&_[data-slot]]:px-1 min-[360px]:max-sm:[&_[data-slot]]:px-2"
+          >
             <CartLink />
             <Button variant="ghost" size="sm" asChild>
               <NavLink to="/orders" end={false}>

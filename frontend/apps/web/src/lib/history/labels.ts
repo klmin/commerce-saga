@@ -79,6 +79,16 @@ export function notificationLink(n: { orderId?: string; productId?: string }): s
   return undefined;
 }
 
+/** 안 읽은 알림인지. readAt 이 아예 없으면(배포 중인 옛 서버) 안 읽음으로 강조하지 않는다 */
+export function isUnread(n: { readAt?: string | null }): boolean {
+  return n.readAt === null;
+}
+
+/** 헤더 숫자: 99 를 넘으면 99+ */
+export function unreadBadge(count: number): string {
+  return count > 99 ? "99+" : String(count);
+}
+
 export function notificationTypeLabel(type: string): { label: string; tone: Tone } {
   return NOTIFICATION_TYPE[type] ?? { label: "알림", tone: "muted" };
 }

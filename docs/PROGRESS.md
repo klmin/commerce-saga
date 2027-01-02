@@ -95,6 +95,7 @@
 
 | PR | 내용 |
 |---|---|
+| #428 | 쇼핑몰 헤더에 알림 종(안 읽은 개수·최근 알림·모두 읽음), 알림 읽음 표시 ([ADR 0026](adr/0026-restock-notification.md) 7절) |
 | #427 | eodiya(`eodiya.klmin.dev`)를 klmin.dev 계정의 클라이언트로 등록(EC2 에서만 켬) ([ADR 0070](adr/0070-shared-klmin-account.md)) |
 | #426 | SSO 세션이 끝났거나 다시 로그인한 뒤에 다른 서비스에서 로그아웃해도 400 에서 멈추지 않고, 그 로그인의 인가 기록을 지우고 모든 서비스에 알림 ([ADR 0071](adr/0071-logout-by-id-token-hint.md)) |
 | #425 | 차트라인(`chart.klmin.dev`)을 klmin.dev 계정의 클라이언트로 등록(EC2 에서만 켬), 쇼핑몰 권한 `roles` 는 쇼핑몰 토큰에만 넣음 ([ADR 0070](adr/0070-shared-klmin-account.md)) |

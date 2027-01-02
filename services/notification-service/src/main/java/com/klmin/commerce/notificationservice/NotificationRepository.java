@@ -1,13 +1,13 @@
 package com.klmin.commerce.notificationservice;
 
 import com.github.f4b6a3.uuid.UuidCreator;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
-import javax.sql.DataSource;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 @Repository
 class NotificationRepository {
@@ -40,14 +40,15 @@ class NotificationRepository {
                         values (?, ?, ?, ?, cast(? as uuid), ?)
                         on conflict (order_id, type, cancellation_id) where order_id is not null do nothing
                         """)
-                .params(UuidCreator.getTimeOrderedEpoch(), orderId, userId, type, cancellationId, message)
-                .update() == 1;
+                        .params(UuidCreator.getTimeOrderedEpoch(), orderId, userId, type, cancellationId, message)
+                        .update()
+                == 1;
     }
 
     /** 최신순. beforeId 가 있으면 그보다 오래된 것 (커서 페이징) */
     List<Notification> findByUser(UUID userId, UUID beforeId, int size) {
         return jdbc.sql("""
-                        select id, order_id, type, message, created_at, product_id
+                        select id, order_id, type, message, created_at, product_id, read_at
                         from notifications
                         where user_id = :userId and (:beforeId::uuid is null or id < :beforeId::uuid)
                         order by id desc
@@ -60,14 +61,52 @@ class NotificationRepository {
                 .list();
     }
 
+    long countUnread(UUID userId) {
+        return jdbc.sql("select count(*) from notifications where user_id = ? and read_at is null")
+                .params(userId)
+                .query(Long.class)
+                .single();
+    }
+
+    /**
+     * 내 알림 하나를 읽음으로. 이미 읽었으면 처음 읽은 시각을 그대로 둔다 (멱등)
+     *
+     * @return 내 알림이 아니거나 없으면 false
+     */
+    boolean markRead(UUID userId, UUID id, Instant readAt) {
+        return jdbc.sql("""
+                        update notifications set read_at = coalesce(read_at, :readAt)
+                        where id = :id and user_id = :userId
+                        """)
+                        .param("readAt", Timestamp.from(readAt))
+                        .param("id", id)
+                        .param("userId", userId)
+                        .update()
+                == 1;
+    }
+
+    /** 내 안 읽은 알림 중 lastId 까지(그것 포함, id 순 = 시간 순)를 읽음으로 */
+    void markReadUpTo(UUID userId, UUID lastId, Instant readAt) {
+        jdbc.sql("""
+                        update notifications set read_at = :readAt
+                        where user_id = :userId and id <= :lastId and read_at is null
+                        """)
+                .param("readAt", Timestamp.from(readAt))
+                .param("userId", userId)
+                .param("lastId", lastId)
+                .update();
+    }
+
     /**
      * @param orderId   주문 알림의 주문. 재입고 알림(ADR 0026)은 null
      * @param productId 재입고 알림의 상품(화면이 이름·상세 링크를 붙인다). 주문 알림은 null
+     * @param readAt    읽은 시각. 안 읽었으면 null
      */
-    record Notification(UUID id, UUID orderId, String type, String message, Instant createdAt, UUID productId) {
+    record Notification(
+            UUID id, UUID orderId, String type, String message, Instant createdAt, UUID productId, Instant readAt) {
 
         Notification(UUID id, UUID orderId, String type, String message, Instant createdAt) {
-            this(id, orderId, type, message, createdAt, null);
+            this(id, orderId, type, message, createdAt, null, null);
         }
     }
 }

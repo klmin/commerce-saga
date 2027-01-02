@@ -52,6 +52,16 @@ test("가입 축하 지급과 주문 사용이 포인트 내역에, 결제가 �
       },
     );
   }).toPass({ timeout: 20_000 });
+  // 목록을 열기만 해서는 읽음이 되지 않는다. 종에서 누르면 읽음이 되고 그 주문으로 간다 (ADR 0026)
+  const header = page.getByRole("banner");
+  await header.getByRole("button", { name: "알림 (안 읽음 1개)" }).click();
+  await page.getByRole("menuitem", { name: /주문이 완료되었습니다/ }).click();
+  await expect(page).toHaveURL(orderUrl);
+  await expect(header.getByRole("button", { name: "알림", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(header.getByRole("button", { name: "알림", exact: true })).toBeVisible();
+  await page.goto("/notifications");
+  await expect(page.getByRole("main").getByRole("listitem").first()).not.toContainText("안 읽음");
   await page.getByRole("main").getByRole("listitem").first().getByRole("link").click();
   await expect(page).toHaveURL(orderUrl);
 });
