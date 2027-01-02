@@ -13,7 +13,7 @@ const PRODUCT = {
   inStock: true,
 };
 const OTHER = { ...PRODUCT, id: "01900000-0000-7000-8000-000000000003", name: "USB-C 허브" };
-const PRIVATE = /^\/api\/(me|cart|points|restock|wishes|reviews\/me)/;
+const PRIVATE = /^\/api\/(me|cart|points|notifications|wishes|reviews\/me)/;
 
 let called: string[];
 let available: number;
